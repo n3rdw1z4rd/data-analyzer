@@ -8,6 +8,9 @@ const ORBIT_SPEED: f32 = 0.005;
 const MAX_PITCH: f32 = 1.54;
 /// Vertical field of view, in radians.
 const FOV_Y: f32 = 0.8;
+/// How quickly a glide closes in: after 1 / this many seconds, about a third of
+/// the way is left.
+const GLIDE_SPEED: f32 = 9.0;
 
 /// Where the view is seen from: a distance and direction from a focus point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,6 +74,24 @@ impl OrbitCamera {
         // The narrower direction decides.
         let half = ((FOV_Y / 2.0).tan() * aspect.min(1.0)).atan();
         self.distance = (radius.max(0.01) / half.sin()) * 1.05;
+    }
+
+    /// Glide toward another focus and distance, fast at first and then slowing
+    /// down. `dt` is in seconds. Returns whether it has arrived.
+    pub fn approach(&mut self, focus: Vec3, distance: f32, dt: f32) -> bool {
+        let part = 1.0 - (-GLIDE_SPEED * dt).exp();
+        let before = self.focus;
+        self.focus = self.focus.lerp(focus, part);
+        // By ratio, so zooming in looks as even as zooming out.
+        self.distance *= (distance / self.distance).powf(part);
+        // Or the rest of the way is too small for the numbers to express.
+        let there = self.focus.distance(focus) < distance * 1e-3 || self.focus == before;
+        let close = there && (self.distance / distance - 1.0).abs() < 1e-3;
+        if close {
+            self.focus = focus;
+            self.distance = distance;
+        }
+        close
     }
 
     /// Nothing closer to the eye than this is drawn. It follows the zoom, so
@@ -178,6 +199,25 @@ mod tests {
                 assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{aspect}: {p}");
             }
         }
+    }
+
+    #[test]
+    fn gliding_arrives_at_any_frame_rate() {
+        for fps in [10.0, 60.0, 240.0] {
+            let mut c = OrbitCamera::default();
+            let (focus, mut frames) = (Vec3::new(50.0, -20.0, 5.0), 1);
+            while !c.approach(focus, 2.0, 1.0 / fps) {
+                frames += 1;
+                assert!(frames as f32 / fps < 2.0, "too slow at {fps} FPS");
+            }
+            assert_eq!((c.focus, c.distance), (focus, 2.0));
+            assert!(frames as f32 / fps > 0.3, "too sudden at {fps} FPS");
+        }
+        // Far out and zoomed in so close that rounding gets in the way.
+        let mut c = OrbitCamera::default();
+        let arrived = (0..1_000).any(|_| c.approach(Vec3::splat(3_000.3), 0.01, 0.001));
+        assert!(!arrived);
+        assert!((0..20_000).any(|_| c.approach(Vec3::splat(3_000.3), 0.01, 0.001)));
     }
 
     #[test]

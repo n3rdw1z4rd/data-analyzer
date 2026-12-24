@@ -84,7 +84,8 @@ impl Dataset {
         }
     }
 
-    fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
+    /// Make a network ready to show, with its nodes at `positions`.
+    pub fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
         let nodes = 0..network.graph.node_count();
         let radii = nodes
             .clone()

@@ -125,6 +125,8 @@ impl App {
             ui.checkbox(&mut self.show_names, "Names").on_hover_text(
                 "Names of the busiest nodes, what a search finds, or the selection's neighbours",
             );
+            ui.checkbox(&mut self.auto_frame, "Frame the selection")
+                .on_hover_text("Moves to show a selected node with its direct connections");
             ui.checkbox(&mut s.smooth, "Smooth edges");
             ui.checkbox(&mut self.fewer_when_moving, "Fewer links while moving")
                 .on_hover_text("Keeps movement smooth. All links come back when it stops.");

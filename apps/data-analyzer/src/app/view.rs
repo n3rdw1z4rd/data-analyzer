@@ -145,12 +145,12 @@ impl App {
             if r.dragged_by(egui::PointerButton::Primary) && !shift {
                 self.camera.orbit(drag);
             } else {
-                self.camera.pan(drag, rect.height());
+                self.pan(drag, rect.height());
             }
         }
         if r.hovered() {
             let (scroll, pinch) = ctx.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            self.camera.zoom((scroll * 0.004).exp() * pinch);
+            self.zoom((scroll * 0.004).exp() * pinch);
         }
         // Not while typing a number into the panel.
         if !ctx.egui_wants_keyboard_input() {
@@ -158,7 +158,7 @@ impl App {
                 self.fit();
             }
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.select(None);
+                self.clear_selection();
             }
         }
     }
@@ -207,9 +207,14 @@ impl App {
             ctx.request_repaint();
         }
         if r.clicked() && !self.turning {
-            self.select(self.hovered);
-            if let (Some(node), Some(table)) = (self.selected, &mut self.table) {
-                table.scroll_to(node);
+            match self.hovered {
+                Some(node) => {
+                    self.go_to(node);
+                    if let Some(table) = &mut self.table {
+                        table.scroll_to(node);
+                    }
+                }
+                None => self.clear_selection(),
             }
             ctx.request_repaint();
         }

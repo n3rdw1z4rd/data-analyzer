@@ -52,11 +52,19 @@ SQLite database, so other tools can read it too.
 | Scroll or pinch | Zoom |
 | Click a node, or a row in the table | Select it and highlight its links |
 | Click a column's name | Sort by it; again to reverse |
-| `F` | Fit the whole network in view |
+| `F` | Fit the selected node and its connections, or the whole network, in view |
 | `Esc` | Clear the selection |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
 | `Cmd+O` or `Ctrl+O` | Open |
 | `Cmd+S` or `Ctrl+S` | Save |
+
+The view turns and zooms around the selected node, or around the centre of the network
+when nothing is selected. Panning moves it aside until you press `F` or select something
+else.
+
+Selecting a node also moves in or out to show its direct connections. For a node with
+more than 20, that's the nearest nine in ten. Untick **Frame the selection** to keep the
+same distance instead.
 
 A search looks in names and details, and fades everything it doesn't find.
 

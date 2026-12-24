@@ -1,8 +1,10 @@
 //! The window: what it remembers, and what happens each frame.
 //!
+//! - `navigate`: where the camera looks.
 //! - `panel`: the controls on the left.
 //! - `view`: the 3D view.
 
+mod navigate;
 mod panel;
 mod view;
 
@@ -46,9 +48,12 @@ pub struct App {
     colouring: Colouring,
 
     camera: OrbitCamera,
-    /// The camera as last set by [`Self::fit`]. While it's still there, it
-    /// follows a layout as that changes shape.
-    fitted: Option<OrbitCamera>,
+    /// The focus and distance the camera is gliding to, if it is.
+    glide: Option<(Vec3, f32)>,
+    /// The view is as [`Self::fit`] left it, so it follows a running layout.
+    following: bool,
+    /// Bring a selected node's connections into view.
+    auto_frame: bool,
     /// Width over height of the 3D view.
     aspect: f32,
     settings: Settings,
@@ -122,7 +127,9 @@ impl App {
             table: None,
             colouring: Colouring::default(),
             camera: OrbitCamera::default(),
-            fitted: None,
+            glide: None,
+            following: false,
+            auto_frame: true,
             aspect: 1.5,
             settings: Settings::default(),
             links_percent: 100.0,
@@ -208,7 +215,11 @@ impl App {
 
     /// How things are being looked at, as words for the project file.
     fn view_to_save(&self) -> BTreeMap<String, String> {
-        let c = &self.camera;
+        // Where it's going, if it's on its way.
+        let mut c = self.camera;
+        if let Some((focus, distance)) = self.glide {
+            (c.focus, c.distance) = (focus, distance);
+        }
         let numbers = [c.focus.x, c.focus.y, c.focus.z, c.yaw, c.pitch, c.distance];
         let mut view = BTreeMap::new();
         let mut put = |name: &str, value: String| {
@@ -220,6 +231,7 @@ impl App {
         put("link width", self.settings.link_width.to_string());
         put("node size", self.settings.node_scale.to_string());
         put("names", self.show_names.to_string());
+        put("frame selection", self.auto_frame.to_string());
         if let Some(d) = &self.dataset {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
@@ -243,16 +255,22 @@ impl App {
         s.link_opacity = number("link opacity", 0.0, 1.0).unwrap_or(s.link_opacity);
         s.link_width = number("link width", 0.5, 4.0).unwrap_or(s.link_width);
         s.node_scale = number("node size", 0.2, 5.0).unwrap_or(s.node_scale);
-        self.show_names = view.get("names").is_none_or(|v| v != "false");
+        let ticked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
+        self.show_names = ticked("names", self.show_names);
+        self.auto_frame = ticked("frame selection", self.auto_frame);
         if let Some(camera) = view.get("camera").and_then(|text| read_camera(text)) {
             self.camera = camera;
-            self.fitted = None;
+            self.glide = None;
+            self.following = false;
         }
         let selected = view.get("selected").and_then(|name| {
             let names = &self.dataset.as_ref()?.network.names;
             Some(names.iter().position(|n| n == name)? as u32)
         });
         self.select(selected);
+        if selected.is_some() && !view.contains_key("camera") {
+            self.look_at_selection();
+        }
     }
 
     /// Take in whatever the background threads have finished.
@@ -287,15 +305,8 @@ impl App {
             if news.finished {
                 self.layout = None;
             }
-            if let (Some(places), Some(d)) = (news.places, &mut self.dataset) {
-                self.renderer.move_nodes(&self.gpu.queue, &places);
-                d.move_to(places);
-                self.nodes_moved = true;
-                self.stale = true;
-                self.picked_at = None;
-                if self.fitted == Some(self.camera) {
-                    self.fit();
-                }
+            if let Some(places) = news.places {
+                self.move_nodes(places);
             }
         }
     }
@@ -334,7 +345,7 @@ impl App {
             dataset.title
         )));
         self.dataset = Some(dataset);
-        self.fit();
+        self.jump_to_fit();
         self.restore_view(&view);
         Ok(())
     }
@@ -346,14 +357,6 @@ impl App {
             let styles = styles(d, &self.colouring, table);
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
-        }
-    }
-
-    /// Move the camera so the whole network is in view.
-    fn fit(&mut self) {
-        if let Some(d) = &self.dataset {
-            self.camera.frame(d.centre, d.radius, self.aspect);
-            self.fitted = Some(self.camera);
         }
     }
 
@@ -371,14 +374,6 @@ impl App {
         }
         self.renderer.set_chosen_links(&self.gpu.device, &chosen);
         self.stale = true;
-    }
-
-    /// Select a node and turn the camera to it.
-    fn go_to(&mut self, node: u32) {
-        if let Some(d) = &self.dataset {
-            self.camera.focus = d.place(node);
-        }
-        self.select(Some(node));
     }
 
     /// One step of a running measurement.
@@ -400,6 +395,7 @@ impl App {
             self.settings.smooth = stage.smooth;
             self.fewer_when_moving = stage.automatic;
             self.turning = true;
+            self.glide = None;
             self.camera
                 .frame(dataset.centre, dataset.radius, self.aspect);
             self.camera.distance *= stage.distance;
@@ -418,7 +414,7 @@ impl App {
         self.settings.smooth = true;
         self.fewer_when_moving = true;
         self.turning = false;
-        self.fit();
+        self.jump_to_fit();
         if self.quit_after_bench {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -533,6 +529,10 @@ impl eframe::App for App {
         if self.turning {
             // After a pause (a hidden window, say) carry on, don't jump.
             self.camera.yaw += TURN_SPEED * dt.min(0.1);
+        }
+        // The first frame after a pause is no reason to skip ahead.
+        if self.step_glide(dt.min(0.05)) {
+            ctx.request_repaint();
         }
 
         egui::Panel::left("controls")
