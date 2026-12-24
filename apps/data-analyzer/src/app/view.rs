@@ -1,0 +1,322 @@
+//! The 3D view: the picture, moving around, pointing at nodes, and names.
+
+use std::time::Instant;
+
+use da_render::{FrameInput, Settings};
+use eframe::{egui, wgpu};
+use glam::Vec2;
+
+use super::App;
+use crate::colour::swatch;
+use crate::detail::matching_opacity;
+
+/// The view counts as moving until it has kept still for this long, in seconds.
+const STILL_AFTER: f32 = 0.2;
+/// Most names shown at once.
+const MAX_NAMES: usize = 40;
+/// Longer names are cut off in the legend.
+const MAX_LEGEND: usize = 24;
+
+impl App {
+    /// The 3D view: camera, picture, pointer and legend.
+    pub(super) fn view(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let (rect, response) =
+            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let ratio = ctx.pixels_per_point();
+        let size = [rect.width(), rect.height()].map(|v| (v * ratio).round() as u32);
+        if size.contains(&0) {
+            return;
+        }
+        self.aspect = rect.aspect_ratio();
+        if self.bench.is_none() {
+            self.move_camera(&ctx, &response, rect);
+        }
+
+        let total = self.dataset.as_ref().map_or(0, |d| d.draw_links.len());
+        let shown = (total as f64 * self.links_percent as f64 / 100.0).round() as u32;
+        let wanted = FrameInput {
+            camera: self.camera,
+            size,
+            pixel_ratio: ratio,
+            settings: Settings {
+                links_shown: shown,
+                ..self.settings
+            },
+            selected: self.selected,
+        };
+        let input = self.with_detail(&ctx, wanted);
+        if self.stale || self.bench.is_some() || self.picture.is_none_or(|(_, i)| i != input) {
+            self.draw(input);
+        }
+        if let Some((id, _)) = self.picture {
+            let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            ui.painter_at(rect)
+                .image(id, rect, all, egui::Color32::WHITE);
+        }
+        if self.bench.is_none() {
+            let painter = ui.painter_at(rect);
+            self.names(&painter, rect);
+            self.point(&painter, &response, rect, input);
+        }
+        if self.bench.is_none() {
+            self.legend(ui, rect);
+        }
+    }
+
+    /// While the view moves, lower the number of links to what stays smooth.
+    fn with_detail(&mut self, ctx: &egui::Context, wanted: FrameInput) -> FrameInput {
+        let moved = self
+            .wanted
+            .is_some_and(|before| before.camera != wanted.camera)
+            || std::mem::take(&mut self.nodes_moved);
+        self.wanted = Some(wanted);
+        let was_moving = self.moved.is_some();
+        if moved {
+            self.moved = Some(Instant::now());
+        } else if self
+            .moved
+            .is_some_and(|t| t.elapsed().as_secs_f32() > STILL_AFTER)
+        {
+            self.moved = None;
+        }
+        let moving = self.moved.is_some();
+        if moving != was_moving {
+            self.detail.pause();
+        }
+        if !moving || !self.fewer_when_moving {
+            return wanted;
+        }
+        // Keep frames coming, so their times mean something and the full
+        // picture appears by itself afterwards.
+        ctx.request_repaint();
+
+        // Links cost more the more pixels they cover.
+        let (distance, size) = self.searched_at;
+        let zoomed = wanted.camera.distance / distance;
+        if !(0.7..1.4).contains(&zoomed) || size != wanted.size {
+            self.searched_at = (wanted.camera.distance, wanted.size);
+            self.detail.forget_limit();
+        }
+        let total = wanted.settings.links_shown;
+        if let Some(&frame_ms) = self.frames_ms.back() {
+            self.detail.record(frame_ms, total);
+        }
+        let shown = self.detail.links(total);
+        let link_opacity = matching_opacity(wanted.settings.link_opacity, shown, total);
+        FrameInput {
+            settings: Settings {
+                links_sampled: shown,
+                link_opacity,
+                ..wanted.settings
+            },
+            ..wanted
+        }
+    }
+
+    /// Have the renderer make a new picture, and tell egui about it.
+    fn draw(&mut self, input: FrameInput) {
+        let (device, queue) = (&self.gpu.device, &self.gpu.queue);
+        let (view, remade) = self.renderer.draw(device, queue, &input);
+        let old = self.picture.map(|(id, _)| id);
+        let filter = wgpu::FilterMode::Nearest;
+        let id = match old {
+            Some(id) if !remade => id,
+            Some(id) => {
+                let mut egui = self.gpu.renderer.write();
+                egui.update_egui_texture_from_wgpu_texture(device, view, filter, id);
+                id
+            }
+            None => self
+                .gpu
+                .renderer
+                .write()
+                .register_native_texture(device, view, filter),
+        };
+        self.picture = Some((id, input));
+        self.stale = false;
+    }
+
+    /// Apply drags, scrolling and keys.
+    fn move_camera(&mut self, ctx: &egui::Context, r: &egui::Response, rect: egui::Rect) {
+        let drag = Vec2::new(r.drag_delta().x, r.drag_delta().y);
+        let shift = ctx.input(|i| i.modifiers.shift);
+        if drag != Vec2::ZERO {
+            if r.dragged_by(egui::PointerButton::Primary) && !shift {
+                self.camera.orbit(drag);
+            } else {
+                self.camera.pan(drag, rect.height());
+            }
+        }
+        if r.hovered() {
+            let (scroll, pinch) = ctx.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
+            self.camera.zoom((scroll * 0.004).exp() * pinch);
+        }
+        // Not while typing a number into the panel.
+        if !ctx.egui_wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(egui::Key::F)) {
+                self.fit();
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.select(None);
+            }
+        }
+    }
+
+    /// Find what's under the pointer, and select it on a click.
+    fn point(
+        &mut self,
+        painter: &egui::Painter,
+        r: &egui::Response,
+        rect: egui::Rect,
+        input: FrameInput,
+    ) {
+        let ctx = painter.ctx();
+        if let Some(found) = self.renderer.take_pick() {
+            self.hovered = found;
+            ctx.request_repaint();
+        }
+        let pointer = r.hover_pos().filter(|_| !r.dragged() && !self.turning);
+        match pointer {
+            Some(p) => {
+                let at = [p.x - rect.left(), p.y - rect.top()].map(|v| v * input.pixel_ratio);
+                // The selection doesn't change what's under the pointer.
+                let now = (
+                    at,
+                    FrameInput {
+                        selected: None,
+                        ..input
+                    },
+                );
+                if self.picked_at != Some(now)
+                    && self
+                        .renderer
+                        .start_pick(&self.gpu.device, &self.gpu.queue, &input, at)
+                {
+                    self.picked_at = Some(now);
+                }
+            }
+            None if self.hovered.is_some() => {
+                self.hovered = None;
+                self.picked_at = None;
+                ctx.request_repaint();
+            }
+            None => self.picked_at = None,
+        }
+        if self.renderer.is_picking() {
+            ctx.request_repaint();
+        }
+        if r.clicked() && !self.turning {
+            self.select(self.hovered);
+            if let (Some(node), Some(table)) = (self.selected, &mut self.table) {
+                table.scroll_to(node);
+            }
+            ctx.request_repaint();
+        }
+        if let (Some(n), Some(d)) = (self.hovered, &self.dataset) {
+            let size = Vec2::new(rect.width(), rect.height());
+            // Drawn here rather than by the renderer, so pointing at nodes
+            // doesn't redraw the whole network.
+            if let Some((at, scale)) = self.camera.to_screen(d.place(n), size) {
+                let radius = d.radii[n as usize] * self.settings.node_scale * scale;
+                let centre = rect.min + egui::vec2(at.x, at.y);
+                let ring = egui::Stroke::new(1.5, egui::Color32::WHITE);
+                painter.circle_stroke(centre, radius.max(4.0) + 1.5, ring);
+            }
+            let mut text = d.network.names[n as usize].clone();
+            for column in &d.network.columns {
+                let value = column.values.show(n);
+                if !value.is_empty() {
+                    text += &format!("\n{}: {value}", column.name);
+                }
+            }
+            text += &format!("\n{} links", d.network.degree(n));
+            r.clone().on_hover_text_at_pointer(text);
+        }
+    }
+
+    /// Which nodes deserve a name just now: the selection and its neighbours, or
+    /// what a search found, or the busiest nodes. Most important first.
+    fn nodes_to_name(&self) -> Vec<u32> {
+        let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
+            return Vec::new();
+        };
+        let mut nodes = match self.selected {
+            Some(node) => {
+                let g = &d.network.graph;
+                let end = |id: &u32, end: usize| g.links()[*id as usize][end];
+                let mut nodes = vec![node];
+                nodes.extend(g.outgoing(node).iter().map(|id| end(id, 1)));
+                nodes.extend(g.incoming(node).iter().map(|id| end(id, 0)));
+                nodes
+            }
+            None if table.is_searching() => table.rows().to_vec(),
+            None => d.landmarks.clone(),
+        };
+        nodes.truncate(MAX_NAMES);
+        nodes
+    }
+
+    /// Write names beside nodes, leaving out any that would overlap.
+    fn names(&self, painter: &egui::Painter, rect: egui::Rect) {
+        let Some(d) = self.dataset.as_ref().filter(|_| self.show_names) else {
+            return;
+        };
+        let size = Vec2::new(rect.width(), rect.height());
+        let font = egui::FontId::monospace(12.0);
+        let mut taken: Vec<egui::Rect> = Vec::new();
+        for node in self.nodes_to_name() {
+            let Some((at, scale)) = self.camera.to_screen(d.place(node), size) else {
+                continue;
+            };
+            let mut radius = d.radii[node as usize] * self.settings.node_scale * scale;
+            if self.selected == Some(node) {
+                // Room for the ring around it.
+                radius = radius * 1.5 + 5.0;
+            }
+            let at = rect.min + egui::vec2(at.x + radius.max(3.0) + 3.0, at.y);
+            let name = d.network.names[node as usize].clone();
+            let text = painter.layout_no_wrap(name, font.clone(), egui::Color32::WHITE);
+            let area = egui::Align2::LEFT_CENTER.anchor_size(at, text.size());
+            if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
+                continue;
+            }
+            // A dark backing keeps it readable over bright nodes.
+            let backing = egui::Color32::from_black_alpha(150);
+            painter.rect_filled(area.expand2(egui::vec2(3.0, 0.0)), 3.0, backing);
+            painter.galley(area.min, text, egui::Color32::WHITE);
+            taken.push(area);
+        }
+    }
+
+    /// What the colours mean, and how to move around.
+    fn legend(&self, ui: &egui::Ui, rect: egui::Rect) {
+        let Some(d) = &self.dataset else { return };
+        let colouring = &self.colouring;
+        // Floats in the corner, with a backing so it's readable over the network.
+        egui::Area::new(egui::Id::unique("legend"))
+            .fixed_pos(rect.left_bottom() + egui::vec2(12.0, -12.0))
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    if let Some(column) = colouring.column {
+                        ui.horizontal(|ui| {
+                            ui.label(&d.network.columns[column].name);
+                            for (i, group) in colouring.groups.iter().enumerate() {
+                                swatch(ui, colouring.of_group(i));
+                                let short: String = group.chars().take(MAX_LEGEND).collect();
+                                ui.label(short);
+                            }
+                            if colouring.others {
+                                swatch(ui, colouring.of_group(colouring.groups.len()));
+                                ui.label("others");
+                            }
+                        });
+                    }
+                    ui.label("Drag to orbit, right-drag or Shift-drag to pan");
+                    ui.label("Scroll to zoom, F to fit, Esc to clear the selection");
+                });
+            });
+    }
+}

@@ -275,7 +275,7 @@ fn storage_buffer(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buf
     device.create_buffer_init(&BufferInitDescriptor {
         label: Some(label),
         contents,
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     })
 }
 
@@ -553,6 +553,27 @@ impl NetworkRenderer {
         });
         self.pick_stale = true;
         Ok(())
+    }
+
+    /// Move the nodes, keeping everything else. There must be one position per
+    /// node; otherwise nothing changes.
+    pub fn move_nodes(&mut self, queue: &wgpu::Queue, positions: &[[f32; 4]]) {
+        if let Some(net) = &self.network
+            && positions.len() == net.node_count as usize
+        {
+            queue.write_buffer(&net.positions, 0, bytemuck::cast_slice(positions));
+            self.pick_stale = true;
+        }
+    }
+
+    /// Change how the nodes look, keeping everything else. There must be one
+    /// style per node; otherwise nothing changes.
+    pub fn restyle_nodes(&mut self, queue: &wgpu::Queue, styles: &[NodeStyle]) {
+        if let Some(net) = &self.network
+            && styles.len() == net.node_count as usize
+        {
+            queue.write_buffer(&net.styles, 0, bytemuck::cast_slice(styles));
+        }
     }
 
     /// Links to draw brightly on top, such as the selected node's.

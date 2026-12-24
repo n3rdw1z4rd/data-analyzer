@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/da-core", "crates/da-render", "apps/data-analyzer"]
+members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "apps/data-analyzer"]
 # Plain `cargo test` skips the app, so everyday work never compiles egui.
-default-members = ["crates/da-core", "crates/da-render"]
+default-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,14 +20,24 @@ dbg_macro = "warn"
 todo = "warn"
 
 [workspace.dependencies]
+da-analysis = { path = "crates/da-analysis" }
 da-core = { path = "crates/da-core" }
+da-io = { path = "crates/da-io" }
 da-render = { path = "crates/da-render" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
+csv = "1.4"
 # wgpu must match the version eframe uses (0.38 needs 30); upgrade them together.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wayland", "wgpu", "x11"] }
+egui_extras = { version = "0.38.1", default-features = false }
 glam = "0.34.4"
 pollster = "1.0"
+rayon = "1.12"
+rfd = "0.18"
+# "bundled" compiles SQLite in, so nobody has to install it.
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+toml = "1.2"
 wgpu = "30.0"
 
 # Dependencies are built once and rarely change, so optimise them even in dev.

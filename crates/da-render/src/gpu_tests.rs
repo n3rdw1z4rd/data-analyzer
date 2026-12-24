@@ -162,6 +162,19 @@ fn draws_nodes_where_they_are() {
 }
 
 #[test]
+fn nodes_can_move_and_change_colour() {
+    let Some(mut g) = gpu() else { return };
+    g.load(&[[-20.0, 0.0, 0.0, 0.0]], &[RED], &[]);
+    g.renderer.move_nodes(&g.queue, &[[0.0; 4]]);
+    g.renderer.restyle_nodes(&g.queue, &[BLUE]);
+    // The wrong number of nodes is ignored.
+    g.renderer.move_nodes(&g.queue, &[[50.0; 4]; 2]);
+    let [r, _, b, _] = at(&g.draw(&input()), 160, 100);
+    assert!(b > 100 && r == 0, "{r} {b}");
+    assert_eq!(g.pick(&input(), [160.0, 100.0]), Some(0));
+}
+
+#[test]
 fn nearer_nodes_hide_farther_ones() {
     let Some(mut g) = gpu() else { return };
     // The far one is drawn last, so only the depth test can hide it.

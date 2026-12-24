@@ -1,0 +1,141 @@
+//! Colours nodes by one of their details.
+
+use std::collections::HashMap;
+
+use da_core::{Network, Values};
+use eframe::egui;
+
+/// The commonest values get a colour each; the rest share grey. More colours
+/// than this can't be told apart reliably.
+const COLOURS: [[u8; 3]; 8] = [
+    [0x33, 0x8c, 0xed],
+    [0xe7, 0x66, 0x24],
+    [0x00, 0xa8, 0x88],
+    [0xd2, 0x8e, 0x05],
+    [0xe2, 0x4d, 0x8b],
+    [0x0a, 0xac, 0x23],
+    [0x98, 0x87, 0xef],
+    [0xeb, 0x62, 0x63],
+];
+const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
+/// For nodes a search didn't find. Links take their nodes' colours, so they
+/// fade too.
+pub const FADED: [u8; 3] = [0x2c, 0x2e, 0x33];
+
+/// Which colour each node gets, and what the colours mean.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Colouring {
+    /// The column it's based on, if any.
+    pub column: Option<usize>,
+    /// What each colour stands for, commonest first.
+    pub groups: Vec<String>,
+    /// Whether some nodes are grey because their value isn't in `groups`.
+    pub others: bool,
+    /// Each node's place in `groups`, or one past the end.
+    group: Vec<u8>,
+}
+
+impl Colouring {
+    /// Colour by the values of a column of words, or everything grey without one.
+    pub fn new(network: &Network, column: Option<usize>) -> Self {
+        let values = column.and_then(|c| match &network.columns.get(c)?.values {
+            Values::Text(values) => Some(values),
+            Values::Number(_) => None,
+        });
+        let Some(values) = values else {
+            return Self {
+                group: vec![0; network.names.len()],
+                ..Self::default()
+            };
+        };
+        let mut counts: HashMap<&str, u32> = HashMap::new();
+        for value in values.iter().filter(|v| !v.is_empty()) {
+            *counts.entry(value).or_default() += 1;
+        }
+        // Sorted, because a HashMap's own order changes from run to run.
+        let mut common: Vec<(&str, u32)> = counts.into_iter().collect();
+        common.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        common.truncate(COLOURS.len());
+        let place: HashMap<&str, u8> = common.iter().map(|c| c.0).zip(0..).collect();
+        let other = common.len() as u8;
+        let group: Vec<u8> = values
+            .iter()
+            .map(|v| place.get(v.as_str()).copied().unwrap_or(other))
+            .collect();
+        Self {
+            column,
+            groups: common.iter().map(|c| c.0.to_string()).collect(),
+            others: group.contains(&other),
+            group,
+        }
+    }
+
+    /// A node's colour.
+    pub fn of(&self, node: u32) -> [u8; 3] {
+        self.of_group(self.group[node as usize] as usize)
+    }
+
+    /// The colour of one of `groups`; past the end is grey.
+    pub fn of_group(&self, group: usize) -> [u8; 3] {
+        if group < self.groups.len() {
+            COLOURS[group]
+        } else {
+            OTHER
+        }
+    }
+}
+
+/// A dot in a colour.
+pub fn swatch(ui: &mut egui::Ui, [r, g, b]: [u8; 3]) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+    ui.painter()
+        .circle_filled(rect.center(), 5.0, egui::Color32::from_rgb(r, g, b));
+}
+
+#[cfg(test)]
+mod tests {
+    use da_core::{Column, Graph};
+
+    use super::*;
+
+    fn network(values: &[&str]) -> Network {
+        let n = values.len();
+        Network::new(
+            Graph::new(n as u32, vec![]).unwrap(),
+            (0..n).map(|i| i.to_string()).collect(),
+            vec![],
+            vec![Column {
+                name: "kind".into(),
+                values: Values::Text(values.iter().map(|v| v.to_string()).collect()),
+            }],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn the_commonest_values_get_colours() {
+        let c = Colouring::new(&network(&["b", "a", "b", "", "c", "a", "b"]), Some(0));
+        assert_eq!(c.groups, ["b", "a", "c"]);
+        assert_eq!(c.of(0), COLOURS[0]);
+        assert_eq!(c.of(5), COLOURS[1]);
+        assert_eq!(c.of(3), OTHER, "unknown");
+        assert!(c.others);
+    }
+
+    #[test]
+    fn too_many_values_share_grey() {
+        let values: Vec<String> = (0..20).map(|i| format!("{i:02}")).collect();
+        let values: Vec<&str> = values.iter().map(String::as_str).collect();
+        let c = Colouring::new(&network(&values), Some(0));
+        assert_eq!(c.groups.len(), 8);
+        assert_eq!(c.of(19), OTHER);
+    }
+
+    #[test]
+    fn no_column_is_all_grey() {
+        for column in [None, Some(5)] {
+            let c = Colouring::new(&network(&["a"]), column);
+            assert_eq!((c.of(0), c.groups.len(), c.others), (OTHER, 0, false));
+        }
+    }
+}

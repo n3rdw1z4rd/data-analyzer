@@ -1,6 +1,6 @@
 # data-analyzer: plan
 
-Status: milestones 0 and 1 are done. Moving through 100,000 nodes and 500,000 links
+Status: milestones 0, 1 and 2 are done. Moving through 100,000 nodes and 500,000 links
 runs at 60 FPS on the reference machine, by drawing fewer links until it stops.
 
 A desktop app for investigating large networks: load entities and their links,
@@ -29,7 +29,7 @@ on the same build and data gives the same answer.
 | App and UI | eframe / egui | Mostly panels, tables and filters around one 3D view |
 | 3D | Our own wgpu renderer | A network is a few large buffers, not a scene of objects |
 | Project file | SQLite | One file, safe writes, simple migrations |
-| Import | CSV and Parquet, plus `Cargo.lock` | Covers general data and the first dataset |
+| Import | CSV and TSV links, plus `Cargo.lock`. Later: Parquet, and tables of node details | Covers general data and the first dataset |
 
 Left out until something needs them: DuckDB (if filtering gets slow), GPU layout
 (if the CPU layout misses its target), a web build, live data, multi-user work.
