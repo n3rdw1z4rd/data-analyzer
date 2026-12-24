@@ -1,0 +1,121 @@
+# Tests and builds the app on Linux for every push, on GitHub's own runners (free for
+# a public repository). To include macOS or Windows, start it by hand: Actions tab,
+# CI, Run workflow, and tick them. The builds are attached to the run.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also macOS
+        type: boolean
+        default: false
+      windows:
+        description: Also Windows
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  pick:
+    name: Pick systems
+    # A pull request from this repository was already tested when it was pushed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    outputs:
+      systems: ${{ steps.pick.outputs.systems }}
+    steps:
+      - id: pick
+        env:
+          MACOS: ${{ inputs.macos }}
+          WINDOWS: ${{ inputs.windows }}
+        run: |
+          systems='{"os":"ubuntu-latest","name":"linux-x64"}'
+          if [ "$MACOS" = true ]; then
+            systems+=',{"os":"macos-latest","name":"macos-arm64"}'
+          fi
+          if [ "$WINDOWS" = true ]; then
+            systems+=',{"os":"windows-latest","name":"windows-x64"}'
+          fi
+          echo "systems=[$systems]" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test (${{ matrix.system.name }})
+    needs: pick
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.pick.outputs.systems) }}
+    runs-on: ${{ matrix.system.os }}
+    env:
+      # Renderer tests must really draw, not skip themselves.
+      DA_REQUIRE_GPU: 1
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Install a software GPU
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Only the renderer and the app may depend on wgpu or egui
+        if: runner.os == 'Linux'
+        run: |
+          for crate in da-core; do
+            if cargo tree -p "$crate" -e normal --prefix none | grep -qE '^(wgpu|egui|eframe)'; then
+              echo "::error::$crate depends on the GPU or UI (docs/src/plan.md, rule 1)"
+              exit 1
+            fi
+          done
+
+  build:
+    name: Build (${{ matrix.system.name }})
+    needs: pick
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.pick.outputs.systems) }}
+    runs-on: ${{ matrix.system.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p data-analyzer
+      - name: Check that it starts
+        run: target/release/data-analyzer --help
+      - name: Pack
+        # A tar keeps the file runnable; artifacts alone don't.
+        shell: bash
+        run: |
+          app=data-analyzer
+          if [ "$RUNNER_OS" = Windows ]; then app+=.exe; fi
+          tar -czf data-analyzer-${{ matrix.system.name }}.tar.gz LICENSE README.md -C target/release "$app"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: data-analyzer-${{ matrix.system.name }}
+          path: data-analyzer-${{ matrix.system.name }}.tar.gz
+          retention-days: 14
+
+  docs:
+    name: Docs
+    needs: pick
+    uses: ./.github/workflows/docs-build.yml

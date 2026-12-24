@@ -1,0 +1,20 @@
+[package]
+name = "da-render"
+description = "wgpu renderer for large networks: nodes, links, picking and the camera."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file = "../../LICENSE"
+
+[dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+da-core.workspace = true
+pollster.workspace = true
+
+[lints]
+workspace = true

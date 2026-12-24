@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/da-core", "crates/da-render", "apps/data-analyzer"]
+# Plain `cargo test` skips the app, so everyday work never compiles egui.
+default-members = ["crates/da-core", "crates/da-render"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+# Everything public must be explained. CI turns these warnings into errors.
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[workspace.dependencies]
+da-core = { path = "crates/da-core" }
+da-render = { path = "crates/da-render" }
+
+bytemuck = { version = "1.25", features = ["derive"] }
+# wgpu must match the version eframe uses (0.38 needs 30); upgrade them together.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wayland", "wgpu", "x11"] }
+glam = "0.34.4"
+pollster = "1.0"
+wgpu = "30.0"
+
+# Dependencies are built once and rarely change, so optimise them even in dev.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

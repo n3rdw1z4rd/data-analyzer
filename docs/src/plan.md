@@ -1,0 +1,238 @@
+# data-analyzer: plan
+
+Status: milestones 0 and 1 are done. Moving through 100,000 nodes and 500,000 links
+runs at 60 FPS on the reference machine, by drawing fewer links until it stops.
+
+A desktop app for investigating large networks: load entities and their links,
+see their structure in 3D, find what isn't obvious, and keep the evidence.
+
+## What it must answer
+
+| Question | Tools |
+|---|---|
+| How is this connected? | centrality, bridges, shortest paths, neighbourhoods |
+| What belongs together? | community detection, with a stability score |
+| What doesn't fit? | links and nodes ranked against randomized networks |
+| What depends on what? | dependency layers, cycles, impact of losing a node |
+| What changed? | snapshot comparison, and communities that split, merge or drift |
+
+**Every finding explains itself.** It records the method, its parameters, the
+random seed, the data it ran on, and why each item was flagged. Running it again
+on the same build and data gives the same answer.
+
+## Decisions
+
+| Area | Choice | Why |
+|---|---|---|
+| Platform | Desktop only | Native threads, files and memory |
+| Language | Rust throughout | One language from data to GPU |
+| App and UI | eframe / egui | Mostly panels, tables and filters around one 3D view |
+| 3D | Our own wgpu renderer | A network is a few large buffers, not a scene of objects |
+| Project file | SQLite | One file, safe writes, simple migrations |
+| Import | CSV and Parquet, plus `Cargo.lock` | Covers general data and the first dataset |
+
+Left out until something needs them: DuckDB (if filtering gets slow), GPU layout
+(if the CPU layout misses its target), a web build, live data, multi-user work.
+
+### Versions (checked 2026-12-24)
+
+| Crate | Version | Note |
+|---|---|---|
+| eframe, egui, egui_extras | 0.38.1 | |
+| wgpu | 30 | 31 is out, but eframe 0.38.1 requires 30; move them together |
+| egui_tiles / egui_table / egui_plot | 0.19 / 0.12 / 0.39 | all target egui 0.38 |
+| glam | 0.34 | vector maths |
+| rusqlite | 0.44 | bundled SQLite |
+| csv / parquet | 1.4 / 60.2 | |
+| rayon | 1.12 | parallel loops |
+
+Each crate is added in the milestone that first uses it.
+
+## Workspace
+
+```
+crates/da-core       graph store, attributes, snapshots, random numbers, generated networks
+crates/da-io         importers, project file
+crates/da-analysis   layout, structure, communities, anomalies, change
+crates/da-quantum    quantum walk simulation, small QAOA experiments
+crates/da-render     wgpu: nodes, edges, picking, camera
+apps/data-analyzer   egui app: panels, selection, jobs
+```
+
+`da-` is a placeholder prefix.
+
+**Rules**
+
+1. Only `da-render` and the app may depend on wgpu or egui. Everything else builds
+   and tests without a GPU. CI checks this.
+2. Randomness comes from one seeded generator, with a named stream per purpose.
+3. No iterating over a `HashMap` where the order can reach a result.
+4. Imported files are untrusted: check sizes and ranges, and report bad rows.
+5. Non-obvious Rust gets a short `// Rust:` comment.
+
+## Data model
+
+- **Nodes** have a stable text key from the source and a dense `u32` index used
+  everywhere else.
+- **Links** are directed, with a kind and a weight. They are stored as compressed
+  adjacency (CSR) in both directions, so "depends on" and "used by" are both fast.
+  Methods that need undirected input use a derived view and say so.
+- **Attributes** are typed columns (number, category, text, time).
+- **Snapshots** share one set of node indices across all time. Each snapshot marks
+  which nodes and links are present, so a node keeps its identity and place.
+- **Positions** are four numbers per node from the start, so a 4D layout needs no
+  new format.
+
+## Background jobs
+
+Analysis never runs on the UI thread. A job gets an immutable, shared copy of the
+graph, reports progress, checks a cancel flag inside its loops, and returns a
+result. Results from an outdated graph are marked stale, never shown as current.
+
+## Rendering
+
+- The 3D view draws to its own texture with its own depth buffer, and egui shows
+  that texture. It redraws only when something changes.
+- Nodes are instanced quads shaded as spheres. Links are instanced thin quads.
+- Picking draws node ids to an offscreen texture and reads back the area around
+  the cursor, so its cost doesn't grow with the number of nodes on the CPU.
+- Labels are egui text, for the selection and the most important visible nodes.
+- Colour is never the only signal: selection and flags also change size or outline.
+
+**Main risk:** 500,000 overlapping transparent links. Triangle count should be
+fine; repeatedly shading the same pixels may not be. It would also look like a
+hairball. Fallbacks: show only the strongest links, bundle links between
+communities, or draw links at lower resolution.
+
+**First result** (Apple M5, 100,000 nodes, 500,000 links, 2020 x 1540 pixels):
+
+| Scene | FPS |
+|---|---:|
+| All links, whole network | 19 |
+| All links, close up | 10 |
+| All links, close up, not smooth | 23 |
+| Strongest 25%, close up | 115 |
+| Strongest 10%, close up | 190 |
+| No links, close up | 258 |
+
+Nodes are cheap and links are the whole cost. **Fallback chosen:** while the view
+moves, draw an even sample of the links, as many as keep 60 FPS, made less
+see-through so the picture looks the same. When it stops, draw them all once.
+
+**With the fallback** (same machine and network, 1960 x 1540 pixels):
+
+| Scene | FPS | Slowest frame | Links drawn |
+|---|---:|---:|---:|
+| Whole network | 60 | 17.4 ms | 134,129 |
+| Close up | 60 | 17.7 ms | 79,045 |
+
+## Analytics
+
+| Area | First version | Checked against |
+|---|---|---|
+| Layout | Force-directed with a Barnes–Hut octree, on the CPU | known shapes (grid, ring, tree) |
+| Centrality | degree, PageRank, sampled betweenness | NetworkX |
+| Structure | components, bridges, shortest paths | NetworkX |
+| Communities | Leiden; stability from repeated seeded runs | planted communities, igraph |
+| Hierarchy | cycles collapsed (SCC), then dependency layers | hand-made cases |
+| Anomalies | see below | planted anomalies |
+| Change | added / removed, community matching by overlap | planted changes |
+
+NetworkX and igraph only produce expected results for tests. The app never needs
+Python.
+
+**Anomalies.** Compare the real network with many random ones that keep every
+node's number of links. A link is unusual if it is much rarer there than chance
+allows. Testing thousands of links always turns up some "rare" ones by luck, so
+results are corrected for that (false discovery rate). An anomaly is a lead to
+check, not a verdict, and the UI says so.
+
+## 4D
+
+Two different things, kept apart in the UI:
+
+1. **Time** (main use). A scrubber over snapshots, side-by-side comparison, and
+   movement blended between them. Blended frames are labelled as in-between, since
+   they aren't data.
+2. **A fourth spatial axis** (extra lens). Lay the network out in 4D and rotate it
+   through the 3D view. It can separate groups that overlap in 3D. Distances on
+   screen are still a projection, so findings never rest on this view alone.
+
+## Quantum
+
+Everything here is simulated on ordinary hardware. **It gives no speedup**, and the
+UI says so. The question is whether it shows something ordinary methods miss.
+
+- **Quantum walks:** a walk that spreads with interference, so it can linger or
+  skip where a random walk just diffuses. Computed with a Chebyshev expansion over
+  the sparse network. A quantum walk never settles, so results are averages over
+  time.
+- **QAOA:** splitting a small selection in two, up to 20 nodes (one qubit each,
+  16 MiB of state). An experiment, not a tool for the full network.
+- **Always side by side:** each result appears next to its ordinary counterpart
+  (random walk, or the exact best split), with the difference shown.
+- **Checks:** total probability stays 1; small networks match exact solutions.
+- **Exit rule:** if it finds nothing extra on planted data, it stays labelled
+  experimental and never feeds the anomaly ranking.
+
+## VR and AR
+
+Walk around a network, or hold it in your hands: grab, turn and scale it with two
+controllers, point at a node to select it, scrub time with a thumbstick. In AR the
+network sits in the room; in VR it surrounds you.
+
+- **OpenXR** is the standard interface for headsets and controllers, and works from
+  Rust. It covers most PC headsets and Meta Quest.
+- **A Mac can't be the first target.** macOS has no headset runtime from a major
+  vendor. PC headsets need Windows or Linux, a Quest on its own needs an Android
+  build, and Apple Vision Pro uses Apple's own interface instead of OpenXR.
+- **It's demanding.** Two eyes at 72 to 120 frames a second, where a late frame can
+  make people unwell. The automatic link count is a start, but it needs a higher
+  target and must never draw a slow full picture mid-session.
+- **egui doesn't draw in 3D space.** Panels would be drawn to a texture and placed
+  in the scene.
+
+What this asks of earlier work: the renderer stays separate from the window, takes
+any eye position, and can draw into textures it's handed. Input goes through named
+actions (orbit, select, zoom) rather than mouse events, so controllers can trigger
+the same ones.
+
+## First datasets
+
+1. **Rust dependencies.** Read `Cargo.lock` through a repository's git history: a
+   real network, hierarchical, changing over time, with no private data.
+   - A node is a package name plus its compatible version line (`serde 1`), with
+     the exact version as an attribute. Otherwise every patch update would look
+     like one package leaving and another arriving.
+   - `Cargo.lock` doesn't separate normal, build and dev dependencies. The UI
+     mustn't imply that it does.
+2. **Generated networks** with planted communities, anomalies and changes, at any
+   size. These have known answers, so they measure whether the analytics work.
+
+## Milestones
+
+Each ends in something usable. Timing and visual checks need a local run on the
+reference machine, an Apple M5 laptop.
+
+| # | Delivers | Done when |
+|---|---|---|
+| 0 | Workspace, CI, seeded random numbers, generated networks | Checks pass on Linux |
+| 1 | Render test: 100,000 nodes and 500,000 links, orbit, picking | 60 FPS while orbiting on the M5, or a fallback is chosen |
+| 2 | Import, layout, search, table, selection, project file | A real `Cargo.lock` can be opened, explored, saved and reopened |
+| 3 | Structure, communities, hierarchy | Results match the references and planted communities |
+| 4 | Anomalies, with reasons, pins and notes | Precision and recall on planted data are measured and written down |
+| 5 | Time: snapshots, scrubber, comparison | A repository's dependency history can be replayed and compared |
+| 6 | 4D spatial lens | Rotates at the milestone 1 frame rate |
+| 7 | Quantum lens | Side-by-side comparison works; the exit rule has been applied |
+| 8 | Packaged Mac app | Installs and opens on a clean Mac |
+| 9 | VR and AR with controllers | Comfortable at the headset's own frame rate |
+
+100,000 nodes, 500,000 links and 60 FPS are targets, not measurements.
+
+## Open questions
+
+- Is Rust dependency data the right first dataset?
+- Which headset comes first? It decides the platform for VR and AR.
+- Which systems to test and package for? CI covers Linux on every push, and
+  macOS and Windows on request. Milestone 8 packages for the Mac.
+- Final name and crate prefix.
