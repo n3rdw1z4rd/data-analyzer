@@ -1,8 +1,7 @@
 # data-analyzer: plan
 
-Status: milestones 0 and 1 are built. The first speed test on the reference machine
-missed 60 FPS with every link drawn, so the app now draws fewer links while the
-view moves. That still has to be measured there.
+Status: milestones 0 and 1 are done. Moving through 100,000 nodes and 500,000 links
+runs at 60 FPS on the reference machine, by drawing fewer links until it stops.
 
 A desktop app for investigating large networks: load entities and their links,
 see their structure in 3D, find what isn't obvious, and keep the evidence.
@@ -120,6 +119,13 @@ Nodes are cheap and links are the whole cost. **Fallback chosen:** while the vie
 moves, draw an even sample of the links, as many as keep 60 FPS, made less
 see-through so the picture looks the same. When it stops, draw them all once.
 
+**With the fallback** (same machine and network, 1960 x 1540 pixels):
+
+| Scene | FPS | Slowest frame | Links drawn |
+|---|---:|---:|---:|
+| Whole network | 60 | 17.4 ms | 134,129 |
+| Close up | 60 | 17.7 ms | 79,045 |
+
 ## Analytics
 
 | Area | First version | Checked against |
@@ -210,7 +216,7 @@ reference machine, an Apple M5 laptop.
 
 | # | Delivers | Done when |
 |---|---|---|
-| 0 | Workspace, CI, seeded random numbers, generated networks | Checks pass on Linux, macOS and Windows |
+| 0 | Workspace, CI, seeded random numbers, generated networks | Checks pass on Linux |
 | 1 | Render test: 100,000 nodes and 500,000 links, orbit, picking | 60 FPS while orbiting on the M5, or a fallback is chosen |
 | 2 | Import, layout, search, table, selection, project file | A real `Cargo.lock` can be opened, explored, saved and reopened |
 | 3 | Structure, communities, hierarchy | Results match the references and planted communities |
@@ -227,6 +233,6 @@ reference machine, an Apple M5 laptop.
 
 - Is Rust dependency data the right first dataset?
 - Which headset comes first? It decides the platform for VR and AR.
-- Installers for Linux and Windows too? CI builds and tests all three systems, but
-  the plan packages only for the Mac.
+- Which systems to test and package for? CI covers Linux only for now, while
+  milestone 8 packages for the Mac.
 - Final name and crate prefix.

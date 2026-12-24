@@ -45,7 +45,7 @@ mdbook serve docs --open
 
 | When | What |
 |---|---|
-| Every push | Format, lint and test on Linux, macOS and Windows |
-| Every push | Build the app for all three, attached to the run for 14 days |
+| Every push | Format, lint and test on Linux |
+| Every push | Build the app for Linux, attached to the run for 14 days |
 | Every push | Build the docs, to catch broken ones |
 | Push to `main` | Publish the docs |
