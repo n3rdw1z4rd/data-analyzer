@@ -1,0 +1,317 @@
+//! The table of nodes: search it, sort it, and click a row to go there.
+
+use std::cmp::Ordering;
+
+use da_core::{Network, Values};
+use eframe::egui;
+use egui_extras::{Column, TableBuilder};
+
+/// What the rows are sorted by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Key {
+    Name,
+    LinksOut,
+    LinksIn,
+    /// One of the network's columns.
+    Detail(usize),
+}
+
+/// The table's state between frames.
+pub struct Table {
+    /// What to look for in names and details. Upper and lower case are the same.
+    pub search: String,
+    /// Put the cursor in the search box next frame.
+    pub focus_search: bool,
+    sort: Key,
+    descending: bool,
+    /// The nodes to show, in order.
+    rows: Vec<u32>,
+    /// For each node, whether the search found it. Empty without a search.
+    found: Vec<bool>,
+    /// Scroll to this row next frame.
+    scroll_to: Option<usize>,
+}
+
+/// What happened in the table this frame.
+#[derive(Default)]
+pub struct Events {
+    /// Go to this node.
+    pub go_to: Option<u32>,
+    /// The search now finds different nodes.
+    pub search_changed: bool,
+}
+
+impl Table {
+    /// A table of every node, busiest first.
+    pub fn new(network: &Network) -> Self {
+        let mut table = Self {
+            search: String::new(),
+            focus_search: false,
+            sort: Key::LinksIn,
+            descending: true,
+            rows: Vec::new(),
+            found: Vec::new(),
+            scroll_to: None,
+        };
+        table.update(network);
+        table
+    }
+
+    /// Whether a node should stand out: everything does without a search.
+    pub fn finds(&self, node: u32) -> bool {
+        self.found.get(node as usize).copied().unwrap_or(true)
+    }
+
+    /// The nodes shown, in order.
+    pub fn rows(&self) -> &[u32] {
+        &self.rows
+    }
+
+    /// Whether something is being searched for.
+    pub fn is_searching(&self) -> bool {
+        !self.found.is_empty()
+    }
+
+    /// Bring a node's row into view.
+    pub fn scroll_to(&mut self, node: u32) {
+        self.scroll_to = self.rows.iter().position(|&n| n == node);
+    }
+
+    /// Search and sort again.
+    fn update(&mut self, network: &Network) {
+        let wanted = self.search.trim().to_lowercase();
+        let nodes = 0..network.graph.node_count();
+        self.found.clear();
+        if !wanted.is_empty() {
+            let has = |text: &str| text.to_lowercase().contains(&wanted);
+            self.found.extend(nodes.clone().map(|n| {
+                has(&network.names[n as usize])
+                    || network.columns.iter().any(|c| match &c.values {
+                        Values::Text(values) => has(&values[n as usize]),
+                        Values::Number(_) => false,
+                    })
+            }));
+        }
+        self.rows = nodes.filter(|&n| self.finds(n)).collect();
+        let (sort, descending) = (self.sort, self.descending);
+        // Rust: a stable sort, so equal rows keep their order from the file.
+        self.rows.sort_by(|&a, &b| {
+            let order = compare(network, sort, a, b);
+            if descending { order.reverse() } else { order }
+        });
+    }
+
+    /// Sort by `key`, or turn the order around if it already is.
+    fn sort_by(&mut self, key: Key) {
+        // Numbers are most interesting from the top, words from A.
+        let descending = matches!(key, Key::LinksIn | Key::LinksOut);
+        self.descending = if self.sort == key {
+            !self.descending
+        } else {
+            descending
+        };
+        self.sort = key;
+    }
+
+    /// Draw it.
+    pub fn show(&mut self, ui: &mut egui::Ui, network: &Network, selected: Option<u32>) -> Events {
+        let mut events = Events::default();
+        ui.horizontal(|ui| {
+            ui.label("Search");
+            let input = egui::TextEdit::singleline(&mut self.search)
+                .hint_text("names and details")
+                .desired_width(260.0);
+            let response = ui.add(input);
+            if std::mem::take(&mut self.focus_search) {
+                response.request_focus();
+            }
+            events.search_changed = response.changed();
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if response.lost_focus() && enter {
+                events.go_to = self.rows.first().copied();
+            }
+            if !self.search.is_empty() && ui.button("Clear").clicked() {
+                self.search.clear();
+                events.search_changed = true;
+            }
+            ui.weak(format!(
+                "{} of {} nodes",
+                self.rows.len(),
+                network.names.len()
+            ));
+        });
+        if events.search_changed {
+            self.update(network);
+            // Enter pressed in the same frame should go to a node that's shown.
+            events.go_to = events.go_to.and(self.rows.first().copied());
+        }
+        ui.add_space(4.0);
+
+        let mut headings = vec![
+            ("name", Key::Name),
+            ("links in", Key::LinksIn),
+            ("links out", Key::LinksOut),
+        ];
+        let details = network.columns.iter().enumerate();
+        headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
+
+        let mut clicked_heading = None;
+        let mut table = TableBuilder::new(ui)
+            .striped(true)
+            .sense(egui::Sense::click())
+            .auto_shrink(false)
+            .column(Column::initial(260.0).clip(true).resizable(true))
+            .columns(
+                Column::initial(110.0).clip(true).resizable(true),
+                headings.len() - 1,
+            );
+        if let Some(row) = self.scroll_to.take() {
+            table = table.scroll_to_row(row, None);
+        }
+        table
+            .header(20.0, |mut header| {
+                for &(text, key) in &headings {
+                    header.col(|ui| {
+                        let arrow = match (self.sort == key, self.descending) {
+                            (false, _) => "",
+                            (true, true) => " ▼",
+                            (true, false) => " ▲",
+                        };
+                        let text = egui::RichText::new(format!("{text}{arrow}")).strong();
+                        let label = egui::Label::new(text)
+                            .selectable(false)
+                            .sense(egui::Sense::click());
+                        if ui.add(label).clicked() {
+                            clicked_heading = Some(key);
+                        }
+                    });
+                }
+            })
+            .body(|body| {
+                // Only the rows in view are made, so 100,000 are no problem.
+                body.rows(18.0, self.rows.len(), |mut row| {
+                    let node = self.rows[row.index()];
+                    row.set_selected(selected == Some(node));
+                    for &(_, key) in &headings {
+                        row.col(|ui| {
+                            let text = cell(network, key, node);
+                            // Not selectable, so clicks reach the row.
+                            ui.add(egui::Label::new(text).selectable(false).truncate());
+                        });
+                    }
+                    if row.response().clicked() {
+                        events.go_to = Some(node);
+                    }
+                });
+            });
+        if let Some(key) = clicked_heading {
+            self.sort_by(key);
+            self.update(network);
+        }
+        events
+    }
+}
+
+/// The text in one cell.
+fn cell(network: &Network, key: Key, node: u32) -> String {
+    match key {
+        Key::Name => network.names[node as usize].clone(),
+        Key::LinksOut => network.graph.outgoing(node).len().to_string(),
+        Key::LinksIn => network.graph.incoming(node).len().to_string(),
+        Key::Detail(c) => network.columns[c].values.show(node),
+    }
+}
+
+/// Which of two nodes comes first.
+fn compare(network: &Network, key: Key, a: u32, b: u32) -> Ordering {
+    let graph = &network.graph;
+    match key {
+        Key::Name => compare_text(&network.names[a as usize], &network.names[b as usize]),
+        Key::LinksOut => graph.outgoing(a).len().cmp(&graph.outgoing(b).len()),
+        Key::LinksIn => graph.incoming(a).len().cmp(&graph.incoming(b).len()),
+        Key::Detail(c) => match &network.columns[c].values {
+            Values::Text(v) => compare_text(&v[a as usize], &v[b as usize]),
+            Values::Number(v) => match (v[a as usize], v[b as usize]) {
+                (Some(a), Some(b)) => a.total_cmp(&b),
+                // Unknown counts as smallest.
+                (a, b) => a.is_some().cmp(&b.is_some()),
+            },
+        },
+    }
+}
+
+/// Alphabetical, except that whole numbers go by value: 9 before 10. They come
+/// before words, so that every pair of texts is ordered consistently.
+fn compare_text(a: &str, b: &str) -> Ordering {
+    match (a.parse::<u64>(), b.parse::<u64>()) {
+        (Ok(x), Ok(y)) => x.cmp(&y).then(a.cmp(b)),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => a.cmp(b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use da_core::Graph;
+
+    use super::*;
+
+    fn network() -> Network {
+        let numbers = Values::Number(vec![Some(2.0), None, Some(-1.0), Some(10.0)]);
+        let words = ["Local", "git", "git", ""].map(String::from).to_vec();
+        Network::new(
+            Graph::new(4, vec![[0, 1], [2, 1], [3, 0]]).unwrap(),
+            ["10", "9", "Serde", "apple"].map(String::from).to_vec(),
+            vec![1.0; 3],
+            vec![
+                da_core::Column {
+                    name: "size".into(),
+                    values: numbers,
+                },
+                da_core::Column {
+                    name: "source".into(),
+                    values: Values::Text(words),
+                },
+            ],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn starts_with_the_busiest() {
+        assert_eq!(Table::new(&network()).rows(), [1, 0, 2, 3]);
+    }
+
+    #[test]
+    fn searches_names_and_details() {
+        let network = network();
+        let mut table = Table::new(&network);
+        assert!(!table.is_searching() && table.finds(3));
+        for (search, expected) in [("SERDE", vec![2]), (" git ", vec![1, 2]), ("zzz", vec![])] {
+            table.search = search.into();
+            table.update(&network);
+            assert_eq!(table.rows(), expected, "{search}");
+            assert!(table.is_searching() && !table.finds(3));
+        }
+    }
+
+    #[test]
+    fn sorts_every_kind_of_column() {
+        let network = network();
+        let mut table = Table::new(&network);
+        for (key, expected) in [
+            (Key::Name, [1, 0, 2, 3]),
+            (Key::Detail(0), [1, 2, 0, 3]),
+            (Key::Detail(1), [3, 0, 1, 2]),
+            (Key::LinksOut, [0, 2, 3, 1]),
+        ] {
+            table.sort_by(key);
+            table.update(&network);
+            assert_eq!(table.rows(), expected, "{key:?}");
+        }
+        table.sort_by(Key::LinksOut);
+        table.update(&network);
+        assert_eq!(table.rows(), [1, 0, 2, 3], "clicking again reverses");
+    }
+}

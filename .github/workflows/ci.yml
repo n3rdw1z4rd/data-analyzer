@@ -80,7 +80,7 @@ jobs:
       - name: Only the renderer and the app may depend on wgpu or egui
         if: runner.os == 'Linux'
         run: |
-          for crate in da-core; do
+          for crate in da-core da-io da-analysis; do
             if cargo tree -p "$crate" -e normal --prefix none | grep -qE '^(wgpu|egui|eframe)'; then
               echo "::error::$crate depends on the GPU or UI (docs/src/plan.md, rule 1)"
               exit 1

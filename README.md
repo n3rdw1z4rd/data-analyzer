@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml)
 
-A desktop app for investigating large networks in 3D. Early days: it draws
-generated networks and lets you explore them.
+A desktop app for investigating large networks in 3D. Open a
+`Cargo.lock` or a table of links, explore it, search it and save your work.
 
 ```bash
-cargo run --release -p data-analyzer
+cargo run --release -p data-analyzer -- Cargo.lock
 ```
 
 - [Getting started](docs/src/getting-started.md)

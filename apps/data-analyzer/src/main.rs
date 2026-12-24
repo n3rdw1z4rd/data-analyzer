@@ -2,9 +2,13 @@
 
 mod app;
 mod bench;
+mod colour;
 mod dataset;
 mod detail;
+mod jobs;
+mod table;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use da_core::generate::Planted;
@@ -13,6 +17,11 @@ use eframe::{egui, egui_wgpu, wgpu};
 
 const HELP: &str = "\
 data-analyzer: explore large networks in 3D
+
+Usage: data-analyzer [options] [file]
+
+file is a saved .network, a Cargo.lock, or a .csv or .tsv with one link per row.
+Without one, a sample network is generated:
 
   --nodes N         nodes to generate (default 100000)
   --links N         links to generate (default 500000)
@@ -23,6 +32,7 @@ data-analyzer: explore large networks in 3D
 
 /// What the command line asked for.
 struct Args {
+    file: Option<PathBuf>,
     planted: Planted,
     bench: bool,
 }
@@ -30,6 +40,7 @@ struct Args {
 /// `Ok(None)` means help was asked for.
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     let mut out = Args {
+        file: None,
         planted: Planted::default(),
         bench: false,
     };
@@ -49,7 +60,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             "--seed" => out.planted.seed = number()?,
             "--bench" => out.bench = true,
             "--help" | "-h" => return Ok(None),
-            _ => return Err(format!("unknown option {name:?}")),
+            _ if name.starts_with('-') => return Err(format!("unknown option {name:?}")),
+            _ if out.file.is_some() => return Err("only one file can be opened".into()),
+            _ => out.file = Some(name.into()),
         }
     }
     Ok(Some(out))
@@ -90,7 +103,14 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "data-analyzer",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, args.planted, args.bench)?))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                args.file,
+                args.planted,
+                args.bench,
+            )?))
+        }),
     )
 }
 
@@ -109,6 +129,8 @@ mod tests {
             .unwrap();
         assert_eq!((a.planted.nodes, a.planted.seed, a.bench), (1000, 7, true));
         assert!(run(&["-h"]).unwrap().is_none());
+        let file = run(&["Cargo.lock"]).unwrap().unwrap().file;
+        assert_eq!(file, Some("Cargo.lock".into()));
     }
 
     #[test]
@@ -118,6 +140,7 @@ mod tests {
             &["--nodes", "x"],
             &["--links", "5000000000"],
             &["--what"],
+            &["a.csv", "b.csv"],
         ] {
             assert!(run(bad).is_err(), "{bad:?}");
         }

@@ -3,9 +3,10 @@
 A desktop app for investigating large networks: load entities and their links, see
 their structure in 3D, find what isn't obvious, and keep the evidence.
 
-It's early. Today it draws generated networks of 100,000 nodes and 500,000 links and
-lets you explore them. Importing your own data comes next, then communities,
-anomalies, change over time, 4D and simulated quantum analytics. The
+It's early. Today it opens a `Cargo.lock` or a table of links, lays it out in 3D, and
+lets you explore, search and save it, up to about 100,000 nodes and 500,000 links.
+Finding communities comes next, then anomalies, change over time, 4D and simulated
+quantum analytics. The
 [plan](plan.md) has the details.
 
 - [Getting started](getting-started.md): run it and find your way around

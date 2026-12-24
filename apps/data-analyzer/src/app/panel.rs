@@ -1,0 +1,267 @@
+//! The controls on the left.
+
+use da_core::Values;
+use eframe::egui;
+
+use super::App;
+use crate::bench::Bench;
+use crate::colour::{Colouring, swatch};
+use crate::dataset::Source;
+use crate::jobs::LayoutJob;
+
+/// Linked nodes listed for a selection; the rest are counted.
+const MAX_LISTED: usize = 200;
+
+impl App {
+    /// All the controls, from top to bottom.
+    pub(super) fn panel(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        self.network_section(ui);
+        ui.separator();
+        ui.heading("View");
+        self.view_section(ui);
+        ui.separator();
+        ui.heading("Selection");
+        self.selection_section(ui);
+        ui.separator();
+        egui::CollapsingHeader::new("Speed")
+            .default_open(self.bench.is_some())
+            .show(ui, |ui| self.speed_section(ui));
+        egui::CollapsingHeader::new("Generate a sample").show(ui, |ui| self.sample_section(ui));
+    }
+
+    /// What's open, and opening, saving and laying out.
+    fn network_section(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let title = self.dataset.as_ref().map_or("", |d| d.title.as_str());
+        ui.add(egui::Label::new(egui::RichText::new(title).heading()).truncate());
+        if let Some(d) = &self.dataset {
+            let (nodes, links) = (d.network.names.len(), d.draw_links.len());
+            ui.weak(format!("{nodes} nodes, {links} links"));
+        }
+        ui.add_enabled_ui(!self.busy(), |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Open…").clicked() {
+                    self.choose_file(&ctx);
+                }
+                if ui.button("Save").clicked() {
+                    self.save(&ctx, false);
+                }
+                if ui.button("Save as…").clicked() {
+                    self.save(&ctx, true);
+                }
+            });
+        });
+        match &self.layout {
+            Some(job) => {
+                ui.horizontal(|ui| {
+                    let bar = egui::ProgressBar::new(job.progress()).text("Laying out");
+                    ui.add(bar.desired_width(180.0));
+                    if ui.button("Stop").clicked() {
+                        job.stop();
+                    }
+                });
+            }
+            None => {
+                let ready = !self.busy();
+                let button = ui.add_enabled(ready, egui::Button::new("Lay out again"));
+                let hint = "Places linked nodes near each other, using only the links";
+                if button.on_hover_text(hint).clicked()
+                    && let Some(d) = &self.dataset
+                {
+                    self.layout = Some(LayoutJob::start(&ctx, d.network.clone()));
+                }
+            }
+        }
+        let doing = match (&self.loading, &self.saving) {
+            (Some(_), _) => Some("Opening"),
+            (_, Some(_)) => Some("Saving"),
+            _ => None,
+        };
+        if let Some(doing) = doing {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(doing);
+            });
+        }
+        if let Some(e) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        if let Some(m) = &self.message {
+            ui.weak(m);
+        }
+        let problems = self.dataset.as_ref().map(|d| &d.problems);
+        if let Some(p) = problems.filter(|p| p.count > 0) {
+            let title = egui::RichText::new(format!("{} parts left out", p.count))
+                .color(ui.visuals().warn_fg_color);
+            egui::CollapsingHeader::new(title)
+                .id_salt("problems")
+                .show(ui, |ui| {
+                    for message in &p.messages {
+                        ui.label(message);
+                    }
+                    if p.count > p.messages.len() {
+                        ui.weak(format!("and {} more", p.count - p.messages.len()));
+                    }
+                });
+        }
+    }
+
+    /// How the network is drawn.
+    fn view_section(&mut self, ui: &mut egui::Ui) {
+        ui.add_enabled_ui(self.bench.is_none(), |ui| {
+            self.colour_choice(ui);
+            let s = &mut self.settings;
+            ui.add(egui::Slider::new(&mut self.links_percent, 0.0..=100.0).text("% of links"))
+                .on_hover_text("The strongest links are kept");
+            ui.add(
+                egui::Slider::new(&mut s.link_opacity, 0.005..=1.0)
+                    .logarithmic(true)
+                    .text("link opacity"),
+            );
+            ui.add(egui::Slider::new(&mut s.link_width, 0.5..=4.0).text("link width"));
+            ui.add(egui::Slider::new(&mut s.node_scale, 0.2..=5.0).text("node size"));
+            ui.checkbox(&mut self.show_table, "Table");
+            ui.checkbox(&mut self.show_names, "Names").on_hover_text(
+                "Names of the busiest nodes, what a search finds, or the selection's neighbours",
+            );
+            ui.checkbox(&mut s.smooth, "Smooth edges");
+            ui.checkbox(&mut self.fewer_when_moving, "Fewer links while moving")
+                .on_hover_text("Keeps movement smooth. All links come back when it stops.");
+            ui.checkbox(&mut self.turning, "Orbit by itself");
+            ui.checkbox(&mut self.vsync, "Match the display's refresh rate");
+        });
+    }
+
+    /// Which detail decides the nodes' colours.
+    fn colour_choice(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
+        let columns = &d.network.columns;
+        let mut chosen = self.colouring.column;
+        let shown = chosen.map_or("nothing", |c| &columns[c].name);
+        egui::ComboBox::from_label("colour by")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen, None, "nothing");
+                for (i, column) in columns.iter().enumerate() {
+                    if matches!(column.values, Values::Text(_)) {
+                        ui.selectable_value(&mut chosen, Some(i), &column.name);
+                    }
+                }
+            });
+        if chosen != self.colouring.column {
+            self.colouring = Colouring::new(&d.network, chosen);
+            self.recolour();
+        }
+    }
+
+    /// Details of the selected node, with links to its neighbours.
+    fn selection_section(&mut self, ui: &mut egui::Ui) {
+        let (Some(node), Some(d)) = (self.selected, &self.dataset) else {
+            ui.weak("Click a node, or a row in the table.");
+            return;
+        };
+        let (g, names) = (&d.network.graph, &d.network.names);
+        ui.horizontal(|ui| {
+            swatch(ui, self.colouring.of(node));
+            let name = egui::RichText::new(&names[node as usize]).strong();
+            ui.add(egui::Label::new(name).truncate());
+        });
+        for column in &d.network.columns {
+            let value = column.values.show(node);
+            if !value.is_empty() {
+                ui.label(format!("{}: {value}", column.name));
+            }
+        }
+        let mut go = None;
+        // End 0 of a link is its source, end 1 its target.
+        for (title, links, far_end) in [
+            ("Links to", g.outgoing(node), 1),
+            ("Linked from", g.incoming(node), 0),
+        ] {
+            egui::CollapsingHeader::new(format!("{title} ({})", links.len()))
+                .id_salt(title)
+                .default_open(true)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(title)
+                        .max_height(130.0)
+                        .show(ui, |ui| {
+                            for &id in links.iter().take(MAX_LISTED) {
+                                let other = g.links()[id as usize][far_end];
+                                if ui.link(&names[other as usize]).clicked() {
+                                    go = Some(other);
+                                }
+                            }
+                            if links.len() > MAX_LISTED {
+                                ui.weak(format!("and {} more", links.len() - MAX_LISTED));
+                            }
+                        });
+                });
+        }
+        if let Some(node) = go {
+            self.go_to(node);
+            if let Some(table) = &mut self.table {
+                table.scroll_to(node);
+            }
+        }
+    }
+
+    /// How fast it's drawing, and measuring that properly.
+    fn speed_section(&mut self, ui: &mut egui::Ui) {
+        let n = self.frames_ms.len().max(1) as f32;
+        let avg = self.frames_ms.iter().sum::<f32>() / n;
+        if self.turning || self.bench.is_some() {
+            let fps = 1e3 / avg.max(1e-3);
+            ui.label(format!("{avg:.1} ms per frame ({fps:.0} FPS)"));
+        } else {
+            ui.weak("Draws only when something changes.");
+        }
+        if let Some((_, drawn)) = &self.picture {
+            ui.label(format!("{} links drawn", drawn.settings.links_drawn()));
+        }
+        if let Some(ms) = self.gpu_ms {
+            ui.label(format!("{ms:.2} ms on the GPU"));
+        }
+        ui.weak(&self.machine);
+        if let Some(b) = &self.bench {
+            ui.label(b.progress());
+            return;
+        }
+        let ready = self.dataset.is_some() && self.layout.is_none() && !self.busy();
+        let button = egui::Button::new("Measure (1 minute)");
+        if ui.add_enabled(ready, button).clicked() {
+            self.select(None);
+            self.hovered = None;
+            self.report = None;
+            self.bench = Some(Bench::new());
+        }
+    }
+
+    /// Making a network up, to try things on.
+    fn sample_section(&mut self, ui: &mut egui::Ui) {
+        ui.add_enabled_ui(!self.busy(), |ui| {
+            let p = &mut self.planted;
+            egui::Grid::new("sample").num_columns(2).show(ui, |ui| {
+                ui.label("Nodes");
+                let nodes = egui::DragValue::new(&mut p.nodes);
+                ui.add(nodes.range(1..=1_000_000).speed(500));
+                ui.end_row();
+                ui.label("Links");
+                let links = egui::DragValue::new(&mut p.links);
+                ui.add(links.range(0..=5_000_000).speed(2_000));
+                ui.end_row();
+                ui.label("Communities");
+                ui.add(egui::DragValue::new(&mut p.communities).range(1..=1_000));
+                ui.end_row();
+                ui.label("Seed");
+                ui.add(egui::DragValue::new(&mut p.seed));
+                ui.end_row();
+            });
+            if ui.button("Generate").clicked() {
+                let source = Source::Generate(self.planted.clone());
+                self.load(&ui.ctx().clone(), source);
+            }
+        });
+    }
+}
