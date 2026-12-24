@@ -10,7 +10,7 @@ cargo run --release -p data-analyzer
 
 The first build takes a few minutes. The right version of Rust installs itself.
 
-A Linux build is also attached to each run of the
+A Linux build, and sometimes macOS and Windows ones, is also attached to each run of the
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
 Downloading it needs a GitHub account.
 

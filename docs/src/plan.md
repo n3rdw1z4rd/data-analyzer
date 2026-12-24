@@ -233,6 +233,6 @@ reference machine, an Apple M5 laptop.
 
 - Is Rust dependency data the right first dataset?
 - Which headset comes first? It decides the platform for VR and AR.
-- Which systems to test and package for? CI covers Linux only for now, while
-  milestone 8 packages for the Mac.
+- Which systems to test and package for? CI covers Linux on every push, and
+  macOS and Windows on request. Milestone 8 packages for the Mac.
 - Final name and crate prefix.
