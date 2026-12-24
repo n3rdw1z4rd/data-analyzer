@@ -1,6 +1,7 @@
 //! Where the camera looks. It always orbits and zooms around something: the
 //! selected node, or the centre of the network when nothing is selected.
 
+use da_analysis::alike::Alike;
 use glam::Vec3;
 
 use super::App;
@@ -10,6 +11,9 @@ use crate::dataset::Dataset;
 const ALL_IN_VIEW: usize = 20;
 /// A node on its own is shown this many times its own size away.
 const ALONE: f32 = 40.0;
+/// Even with everyone close by, this many times its own size is in view around a
+/// node, so it doesn't fill the picture.
+const ROOM: f32 = 10.0;
 /// Room left around the whole network.
 const MARGIN: f32 = 1.12;
 /// The eye is at least this far from a whole network, even a single node.
@@ -31,7 +35,7 @@ impl App {
         let Some(d) = &self.dataset else { return };
         let mut camera = self.camera;
         if let Some(node) = self.selected {
-            let radius = reach(d, node, self.settings.node_scale);
+            let radius = reach(d, node, self.settings.node_scale, &self.matching.alike);
             camera.frame(d.place(node), radius, self.aspect);
         } else {
             camera.focus = d.centre;
@@ -148,16 +152,18 @@ impl App {
     }
 }
 
-/// The radius around a node that holds its direct connections. For busy nodes,
+/// The radius around a node that holds its direct connections and matches. For busy nodes,
 /// only the nearest nine in ten: a single distant one would shrink the rest.
-fn reach(dataset: &Dataset, node: u32, node_scale: f32) -> f32 {
+fn reach(dataset: &Dataset, node: u32, node_scale: f32, alike: &[Alike]) -> f32 {
     let centre = dataset.place(node);
     let size = |n: u32| dataset.radii[n as usize] * node_scale;
     let g = &dataset.network.graph;
     let ids = g.outgoing(node).iter().chain(g.incoming(node));
     let mut others: Vec<u32> = ids
         .flat_map(|&id| g.links()[id as usize])
-        .filter(|&n| n != node)
+        .chain(alike.iter().map(|a| a.node))
+        // Hidden nodes aren't anywhere.
+        .filter(|&n| n != node && !dataset.hidden[n as usize])
         .collect();
     // Links can go both ways, or be repeated.
     others.sort_unstable();
@@ -172,7 +178,9 @@ fn reach(dataset: &Dataset, node: u32, node_scale: f32) -> f32 {
         n => n * 9 / 10,
     };
     let farthest = distances[..kept].last().copied();
-    farthest.unwrap_or(size(node) * ALONE).max(size(node) * 2.0)
+    farthest
+        .unwrap_or(size(node) * ALONE)
+        .max(size(node) * ROOM)
 }
 
 #[cfg(test)]
@@ -201,22 +209,48 @@ mod tests {
 
     #[test]
     fn a_few_connections_all_fit() {
-        let r = reach(&star(&[10.0, 500.0, 20.0]), 0, 1.0);
+        let r = reach(&star(&[10.0, 500.0, 20.0]), 0, 1.0, &[]);
         assert!((500.0..502.0).contains(&r), "{r}");
+    }
+
+    #[test]
+    fn matches_count_as_connections_unless_hidden() {
+        let mut d = star(&[10.0, 500.0]);
+        let network = Network::new(
+            Graph::new(3, vec![]).unwrap(),
+            d.network.names.clone(),
+            vec![],
+            vec![],
+        );
+        d.network = network.unwrap().into();
+        let alike = [1, 2].map(|node| Alike {
+            node,
+            score: 1.0,
+            field: 0,
+        });
+        assert!((500.0..502.0).contains(&reach(&d, 0, 1.0, &alike)));
+        d.hidden[2] = true;
+        assert!((10.0..12.0).contains(&reach(&d, 0, 1.0, &alike)));
+    }
+
+    #[test]
+    fn close_connections_leave_room_around_the_node() {
+        let d = star(&[0.01, 0.02]);
+        assert_eq!(reach(&d, 0, 1.0, &[]), d.radii[0] * ROOM);
     }
 
     #[test]
     fn a_hub_ignores_its_farthest_connections() {
         let mut distances = vec![10.0; 95];
         distances.extend([5_000.0; 5]);
-        let r = reach(&star(&distances), 0, 1.0);
+        let r = reach(&star(&distances), 0, 1.0, &[]);
         assert!((10.0..13.0).contains(&r), "{r}");
     }
 
     #[test]
     fn a_node_without_connections_is_shown_close() {
         let d = star(&[]);
-        assert_eq!(reach(&d, 0, 1.0), d.radii[0] * ALONE);
-        assert_eq!(reach(&d, 0, 2.0), d.radii[0] * 2.0 * ALONE);
+        assert_eq!(reach(&d, 0, 1.0, &[]), d.radii[0] * ALONE);
+        assert_eq!(reach(&d, 0, 2.0, &[]), d.radii[0] * 2.0 * ALONE);
     }
 }

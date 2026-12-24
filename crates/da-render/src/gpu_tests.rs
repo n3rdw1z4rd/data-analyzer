@@ -303,6 +303,13 @@ fn the_selected_node_gets_a_ring() {
     assert!(white(&g.draw(&i)) > 50);
 }
 
+fn plain(ends: [u32; 2]) -> ChosenLink {
+    ChosenLink {
+        ends,
+        color: [0; 4],
+    }
+}
+
 #[test]
 fn the_selection_shows_through_nearer_nodes() {
     let Some(mut g) = gpu() else { return };
@@ -316,7 +323,7 @@ fn the_selection_shows_through_nearer_nodes() {
     let [r, _, b, _] = at(&g.draw(&i), 160, 100);
     assert!(b > 100 && r == 0, "covered: {r} {b}");
     i.selected = Some(0);
-    g.renderer.set_chosen_links(&g.device, &[[0, 1]]);
+    g.renderer.set_chosen_links(&g.device, &[plain([0, 1])]);
     let p = g.draw(&i);
     let [r, _, b, _] = at(&p, 160, 100);
     assert!(r > 100 && b == 0, "node: {r} {b}");
@@ -336,9 +343,33 @@ fn chosen_links_show_even_when_links_are_hidden() {
     let mut i = input();
     i.settings.links_shown = 0;
     assert_eq!(at(&g.draw(&i), 160, 100)[0], 0);
-    g.renderer.set_chosen_links(&g.device, &[[0, 1], [0, 99]]);
+    let links = [plain([0, 1]), plain([0, 99])];
+    g.renderer.set_chosen_links(&g.device, &links);
     let p = g.draw(&i);
     assert!((98..=101).any(|y| at(&p, 160, y)[0] > 100));
+}
+
+#[test]
+fn chosen_links_can_have_their_own_colour() {
+    let Some(mut g) = gpu() else { return };
+    let small = NodeStyle { radius: 0.5, ..RED };
+    let nodes = [
+        [-20.0, 0.0, 0.0, 0.0],
+        [20.0, 0.0, 0.0, 0.0],
+        [-20.0, 10.0, 0.0, 0.0],
+        [20.0, 10.0, 0.0, 0.0],
+    ];
+    g.load(&nodes, &[small; 4], &[]);
+    let green = |ends| ChosenLink {
+        ends,
+        color: [0, 255, 0, 255],
+    };
+    // The second is the one to look at, so entries can't be mixed up.
+    let links = [plain([2, 3]), green([0, 1])];
+    g.renderer.set_chosen_links(&g.device, &links);
+    let p = g.draw(&input());
+    let is_green = |[r, g, b, _]: [u8; 4]| g > 100 && r < 60 && b < 60;
+    assert!((98..=101).any(|y| is_green(at(&p, 160, y))));
 }
 
 #[test]

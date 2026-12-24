@@ -7,7 +7,7 @@ use eframe::egui;
 
 /// The commonest values get a colour each; the rest share grey. More colours
 /// than this can't be told apart reliably.
-const COLOURS: [[u8; 3]; 8] = [
+pub const COLOURS: [[u8; 3]; 8] = [
     [0x33, 0x8c, 0xed],
     [0xe7, 0x66, 0x24],
     [0x00, 0xa8, 0x88],
@@ -17,7 +17,8 @@ const COLOURS: [[u8; 3]; 8] = [
     [0x98, 0x87, 0xef],
     [0xeb, 0x62, 0x63],
 ];
-const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
+/// Everything that doesn't get one of them.
+pub const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
 /// For nodes a search didn't find. Links take their nodes' colours, so they
 /// fade too.
 pub const FADED: [u8; 3] = [0x2c, 0x2e, 0x33];

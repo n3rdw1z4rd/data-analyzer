@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::place::{self, Places};
 use da_core::generate::Planted;
@@ -99,6 +100,8 @@ pub struct Dataset {
     pub table: Option<(PathBuf, Rows)>,
     /// What each column holds.
     pub summaries: Vec<Summary>,
+    /// The details nodes can have in common.
+    pub fields: Vec<Field>,
     /// The columns with latitude and longitude, if any.
     pub coordinates: Option<(usize, usize)>,
     /// What decided the nodes' places.
@@ -211,13 +214,14 @@ impl Dataset {
         landmarks.sort_by_key(|&n| std::cmp::Reverse(network.degree(n)));
         landmarks.truncate(LANDMARKS);
 
-        let summaries = network.columns.iter().map(|c| c.values.summary()).collect();
+        let summaries: Vec<Summary> = network.columns.iter().map(|c| c.values.summary()).collect();
         let mut dataset = Self {
             title,
             saved_at: None,
             problems: Problems::default(),
             view: BTreeMap::new(),
             table: None,
+            fields: alike::fields(&network, &summaries),
             summaries,
             coordinates: network.coordinates(),
             arrangement: Arrangement::Links,

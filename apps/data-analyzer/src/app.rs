@@ -1,11 +1,13 @@
 //! The window: what it remembers, and what happens each frame.
 //!
 //! - `arrange`: where nodes go, and when they show.
+//! - `matching`: connecting nodes with similar details.
 //! - `navigate`: where the camera looks.
 //! - `panel`: the controls on the left.
 //! - `view`: the 3D view.
 
 mod arrange;
+mod matching;
 mod navigate;
 mod panel;
 mod view;
@@ -51,6 +53,8 @@ pub struct App {
     colouring: Colouring,
     /// The column used as time, if one is.
     timeline: Option<Timeline>,
+    /// Which details connect the selected node to others.
+    matching: matching::Matching,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -134,6 +138,7 @@ impl App {
             table: None,
             colouring: Colouring::default(),
             timeline: None,
+            matching: matching::Matching::default(),
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -247,6 +252,7 @@ impl App {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
             }
+            self.matching.save(&mut put);
             put("arrangement", d.arrangement.word().into());
             if d.arrangement == Arrangement::Axes {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
@@ -303,6 +309,7 @@ impl App {
             t.building = view.get("time builds up").is_none_or(|v| v != "false");
             self.recolour();
         }
+        self.matching.restore(view);
         let selected = view.get("selected").and_then(|name| {
             let names = &self.dataset.as_ref()?.network.names;
             Some(names.iter().position(|n| n == name)? as u32)
@@ -390,6 +397,7 @@ impl App {
             "{} - data-analyzer",
             dataset.title
         )));
+        self.matching = matching::Matching::new(&dataset);
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
@@ -404,6 +412,10 @@ impl App {
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
+        // Other matches may show now, and there's only room for some.
+        if !self.matching.alike.is_empty() {
+            self.connect();
+        }
     }
 
     /// Select a node and highlight its links, or clear the selection.
@@ -412,14 +424,7 @@ impl App {
             return;
         }
         self.selected = node;
-        let mut chosen = Vec::new();
-        if let (Some(n), Some(d)) = (node, &self.dataset) {
-            let g = &d.network.graph;
-            let ids = g.outgoing(n).iter().chain(g.incoming(n));
-            chosen.extend(ids.map(|&id| g.links()[id as usize]));
-        }
-        self.renderer.set_chosen_links(&self.gpu.device, &chosen);
-        self.stale = true;
+        self.scan();
     }
 
     /// One step of a running measurement.
@@ -601,6 +606,17 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.panel(ui));
             });
+        // Always there, even with nothing selected, so that selecting something
+        // doesn't resize the view.
+        if self.bench.is_none() {
+            egui::Panel::right("selection")
+                .default_size(300.0)
+                .show(ui, |ui| {
+                    ui.add_space(6.0);
+                    ui.heading("Selection");
+                    egui::ScrollArea::vertical().show(ui, |ui| self.selection_section(ui));
+                });
+        }
         if self.show_table && self.bench.is_none() {
             egui::Panel::bottom("table")
                 .resizable(true)

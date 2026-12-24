@@ -217,7 +217,7 @@ Real data often has no links. Finding them comes before analysing them.
 2. **Done:** any table can be opened, with its columns recognised and coordinates put on
    a globe.
 3. **Done:** any column can decide x, y, z or time, with a time slider.
-4. Scan for shared values, and tick a node's details to show who else has them.
+4. **Done:** tick a node's details to connect it to every node that shares them.
 5. Turn a rule into links for every node, with a count first and limits.
 
 ## Milestones

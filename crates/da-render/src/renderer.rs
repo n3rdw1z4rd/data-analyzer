@@ -33,6 +33,16 @@ pub struct NodeStyle {
     pub radius: f32,
 }
 
+/// A line drawn on top of everything, such as a link of the selected node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChosenLink {
+    /// The nodes it joins.
+    pub ends: [u32; 2],
+    /// Red, green, blue and alpha. With an alpha of 0 it takes the colours of its
+    /// ends instead, and stands out.
+    pub color: [u8; 4],
+}
+
 /// How to draw the network.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -577,10 +587,12 @@ impl NetworkRenderer {
     }
 
     /// Links to draw brightly on top, such as the selected node's.
-    pub fn set_chosen_links(&mut self, device: &wgpu::Device, links: &[[u32; 2]]) {
+    pub fn set_chosen_links(&mut self, device: &wgpu::Device, links: &[ChosenLink]) {
         let Some(net) = &self.network else { return };
-        let valid = |l: &&[u32; 2]| l.iter().all(|&n| n < net.node_count);
-        let links: Vec<[u32; 2]> = links.iter().filter(valid).copied().collect();
+        let valid = |l: &&ChosenLink| l.ends.iter().all(|&n| n < net.node_count);
+        // Two entries each, as the shader expects.
+        let entries = |l: &ChosenLink| [l.ends, [u32::from_le_bytes(l.color), 0]];
+        let links: Vec<[[u32; 2]; 2]> = links.iter().filter(valid).map(entries).collect();
         let buffer = storage_buffer(device, "chosen links", bytemuck::cast_slice(&links));
         let group = self.bind(device, &self.view, [&net.positions, &net.styles, &buffer]);
         if let Some(net) = &mut self.network {

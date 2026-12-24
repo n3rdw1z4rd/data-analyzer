@@ -265,6 +265,7 @@ impl App {
                 let mut nodes = vec![node];
                 nodes.extend(g.outgoing(node).iter().map(|id| end(id, 1)));
                 nodes.extend(g.incoming(node).iter().map(|id| end(id, 0)));
+                nodes.extend(self.matching.alike.iter().map(|a| a.node));
                 nodes
             }
             None if table.is_searching() => table.rows().to_vec(),

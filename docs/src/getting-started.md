@@ -66,6 +66,28 @@ If the app guesses wrong about links or nodes, change **each row is** in the pan
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
 
+## Find connections
+
+Select a node to see everything known about it on the right. Behind each detail is the
+number of other nodes that share it. Tick one, and lines go to all of them, in the colour
+of that detail's name.
+
+- **Words** match when they're the same, whatever their capitals.
+- **Dates, numbers and places** match when they're near. How near is up to you: tick one
+  and set **within**. A place is latitude and longitude together.
+- With several ticked, choose whether nodes have to match on **any** or **all** of them.
+- **Matches** lists the nodes, most alike first. Sharing something rare counts for more:
+  the same minute says a lot, the same country hardly anything.
+- Ticks stay on when you go to another node, so you can follow a trail by clicking.
+
+At most 2,000 lines are drawn: the most alike, then an even sample of the rest. The
+numbers always count everyone, including nodes that aren't shown just now.
+
+A match is only a lead. Two nodes can share a detail by chance, and a common detail will
+match thousands.
+
+These lines belong to the selected node, and aren't links: they don't affect the layout.
+
 ## Choose what decides positions
 
 Under **Axes**, each of x, y and z can be:

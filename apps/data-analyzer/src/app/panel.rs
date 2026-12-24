@@ -24,9 +24,6 @@ impl App {
         ui.heading("Axes");
         ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
         ui.separator();
-        ui.heading("Selection");
-        self.selection_section(ui);
-        ui.separator();
         egui::CollapsingHeader::new("Columns").show(ui, |ui| self.columns_section(ui));
         egui::CollapsingHeader::new("Speed")
             .default_open(self.bench.is_some())
@@ -230,29 +227,33 @@ impl App {
     }
 
     /// Details of the selected node, with links to its neighbours.
-    fn selection_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn selection_section(&mut self, ui: &mut egui::Ui) {
         let (Some(node), Some(d)) = (self.selected, &self.dataset) else {
             ui.weak("Click a node, or a row in the table.");
             return;
         };
-        let (g, names) = (&d.network.graph, &d.network.names);
+        let names = &d.network.names;
         ui.horizontal(|ui| {
             swatch(ui, self.colouring.of(node));
             let name = egui::RichText::new(&names[node as usize]).strong();
             ui.add(egui::Label::new(name).truncate());
         });
-        for column in &d.network.columns {
-            let value = column.values.show(node);
-            if !value.is_empty() {
-                ui.label(format!("{}: {value}", column.name));
-            }
-        }
         if d.hidden[node as usize] {
             ui.weak("It has no value to place it by, so it isn't shown.");
         }
         if self.timeline.as_ref().is_some_and(|t| !t.shows(node)) {
             ui.weak("It isn't shown at this moment.");
         }
+        self.details(ui, node);
+        // Clicking a match may have selected another.
+        let Some(d) = self
+            .dataset
+            .as_ref()
+            .filter(|_| self.selected == Some(node))
+        else {
+            return;
+        };
+        let (g, names) = (&d.network.graph, &d.network.names);
         if g.links().is_empty() {
             return;
         }
