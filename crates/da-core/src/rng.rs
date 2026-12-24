@@ -8,6 +8,7 @@ use crate::hash::{key, mix64};
 
 const MULTIPLIER: u64 = 6_364_136_223_846_793_005;
 
+/// A stream of random numbers, decided entirely by how it was seeded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pcg32 {
     state: u64,
@@ -34,11 +35,13 @@ impl Pcg32 {
         Self::new(k, mix64(k))
     }
 
+    /// Move to the next state.
     #[inline]
     const fn step(&mut self) {
         self.state = self.state.wrapping_mul(MULTIPLIER).wrapping_add(self.inc);
     }
 
+    /// Uniform over every `u32`.
     #[inline]
     pub fn next_u32(&mut self) -> u32 {
         let old = self.state;

@@ -74,7 +74,6 @@ fn input() -> FrameInput {
             ..Default::default()
         },
         selected: None,
-        hovered: None,
     }
 }
 
@@ -198,6 +197,27 @@ fn draws_only_the_first_links() {
     i.settings.links_shown = 1;
     let p = g.draw(&i);
     assert!(red_at(&p, 15.0) && !red_at(&p, -15.0), "only the first");
+}
+
+#[test]
+fn samples_links_evenly() {
+    let Some(mut g) = gpu() else { return };
+    let small = NodeStyle { radius: 0.5, ..RED };
+    // Four links, one above the other.
+    let heights = [24.0, 8.0, -8.0, -24.0];
+    let nodes = heights
+        .map(|y| [[-20.0, y, 0.0, 0.0], [20.0, y, 0.0, 0.0]])
+        .concat();
+    g.load(&nodes, &[small; 8], &[[0, 1], [2, 3], [4, 5], [6, 7]]);
+    let mut i = input();
+    i.settings.link_width = 3.0;
+    i.settings.links_sampled = 2;
+    let p = g.draw(&i);
+    let drawn = heights.map(|y| {
+        let [x, y] = on_screen(&i, 0.0, y);
+        at(&p, x as u32, y as u32)[0] > 100
+    });
+    assert_eq!(drawn, [true, false, true, false]);
 }
 
 #[test]

@@ -22,6 +22,7 @@ pub const COLORS: [[u8; 3]; 8] = [
 ];
 const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
 
+/// A network with everything needed to show it.
 pub struct Dataset {
     pub network: PlantedNetwork,
     pub styles: Vec<NodeStyle>,
@@ -34,6 +35,7 @@ pub struct Dataset {
 }
 
 impl Dataset {
+    /// Generate the network, then work out sizes, colours and drawing order.
     fn build(planted: &Planted) -> Result<Self, String> {
         let start = Instant::now();
         let network = planted.generate()?;
@@ -91,6 +93,7 @@ impl Dataset {
     }
 }
 
+/// The colour that stands for a community.
 pub fn color_of(community: u32) -> [u8; 3] {
     COLORS.get(community as usize).copied().unwrap_or(OTHER)
 }

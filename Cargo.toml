@@ -4,7 +4,6 @@ members = ["crates/da-core", "crates/da-render", "apps/data-analyzer"]
 # Plain `cargo test` skips the app, so everyday work never compiles egui.
 default-members = ["crates/da-core", "crates/da-render"]
 
-
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
@@ -13,6 +12,8 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_code = "warn"
+# Everything public must be explained. CI turns these warnings into errors.
+missing_docs = "warn"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"

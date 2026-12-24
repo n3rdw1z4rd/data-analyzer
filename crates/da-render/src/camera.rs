@@ -9,6 +9,7 @@ const MAX_PITCH: f32 = 1.54;
 /// Vertical field of view, in radians.
 const FOV_Y: f32 = 0.8;
 
+/// Where the view is seen from: a distance and direction from a focus point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OrbitCamera {
     /// The point it orbits.
@@ -33,14 +34,17 @@ impl Default for OrbitCamera {
 }
 
 impl OrbitCamera {
+    /// Which way the camera is turned. It looks along its own −z.
     pub fn rotation(&self) -> Quat {
         Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0)
     }
 
+    /// Where the camera is.
     pub fn eye(&self) -> Vec3 {
         self.focus + self.rotation() * Vec3::Z * self.distance
     }
 
+    /// Turn around the focus by a pointer movement, in points.
     pub fn orbit(&mut self, delta: Vec2) {
         self.yaw -= delta.x * ORBIT_SPEED;
         self.pitch = (self.pitch - delta.y * ORBIT_SPEED).clamp(-MAX_PITCH, MAX_PITCH);
@@ -78,6 +82,18 @@ impl OrbitCamera {
     /// Pixels per unit of size at distance 1, for a view `height` pixels tall.
     pub fn focal(&self, height: f32) -> f32 {
         height * 0.5 / (FOV_Y / 2.0).tan()
+    }
+
+    /// Where a point appears in a view of `size` (from its top left), and how
+    /// many units of `size` one world unit covers there. `None` if it's behind
+    /// the eye.
+    pub fn to_screen(&self, point: Vec3, size: Vec2) -> Option<(Vec2, f32)> {
+        let clip = self.view_proj(size.x / size.y) * point.extend(1.0);
+        if clip.w <= self.near() {
+            return None;
+        }
+        let place = Vec2::new(clip.x, -clip.y) / clip.w;
+        Some(((place * 0.5 + 0.5) * size, self.focal(size.y) / clip.w))
     }
 
     /// World to clip space. Depth is reversed (1 at the near plane, 0 at
@@ -123,6 +139,22 @@ mod tests {
         };
         let (near, far) = (project(&c, Vec3::Z, 1.0), project(&c, -Vec3::Z, 1.0));
         assert!(near.z > far.z && far.z > 0.0 && near.z < 1.0);
+    }
+
+    #[test]
+    fn finds_points_on_screen() {
+        let c = OrbitCamera {
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 10.0,
+            ..Default::default()
+        };
+        let size = Vec2::new(400.0, 200.0);
+        let (centre, scale) = c.to_screen(Vec3::ZERO, size).unwrap();
+        assert!((centre - Vec2::new(200.0, 100.0)).length() < 1e-3);
+        let (up_right, _) = c.to_screen(Vec3::new(1.0, 2.0, 0.0), size).unwrap();
+        assert!((up_right - centre - Vec2::new(scale, -2.0 * scale)).length() < 1e-2);
+        assert_eq!(c.to_screen(Vec3::Z * 11.0, size), None, "behind the eye");
     }
 
     #[test]

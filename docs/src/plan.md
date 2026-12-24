@@ -1,7 +1,8 @@
 # data-analyzer: plan
 
-Status: milestone 0 is built. Milestone 1 is built and waits for its speed test on
-the reference machine.
+Status: milestones 0 and 1 are built. The first speed test on the reference machine
+missed 60 FPS with every link drawn, so the app now draws fewer links while the
+view moves. That still has to be measured there.
 
 A desktop app for investigating large networks: load entities and their links,
 see their structure in 3D, find what isn't obvious, and keep the evidence.
@@ -101,8 +102,23 @@ result. Results from an outdated graph are marked stale, never shown as current.
 
 **Main risk:** 500,000 overlapping transparent links. Triangle count should be
 fine; repeatedly shading the same pixels may not be. It would also look like a
-hairball. Milestone 1 tests this first. Fallbacks: show only the strongest links,
-bundle links between communities, or draw links at lower resolution.
+hairball. Fallbacks: show only the strongest links, bundle links between
+communities, or draw links at lower resolution.
+
+**First result** (Apple M5, 100,000 nodes, 500,000 links, 2020 x 1540 pixels):
+
+| Scene | FPS |
+|---|---:|
+| All links, whole network | 19 |
+| All links, close up | 10 |
+| All links, close up, not smooth | 23 |
+| Strongest 25%, close up | 115 |
+| Strongest 10%, close up | 190 |
+| No links, close up | 258 |
+
+Nodes are cheap and links are the whole cost. **Fallback chosen:** while the view
+moves, draw an even sample of the links, as many as keep 60 FPS, made less
+see-through so the picture looks the same. When it stops, draw them all once.
 
 ## Analytics
 
@@ -153,6 +169,28 @@ UI says so. The question is whether it shows something ordinary methods miss.
 - **Exit rule:** if it finds nothing extra on planted data, it stays labelled
   experimental and never feeds the anomaly ranking.
 
+## VR and AR
+
+Walk around a network, or hold it in your hands: grab, turn and scale it with two
+controllers, point at a node to select it, scrub time with a thumbstick. In AR the
+network sits in the room; in VR it surrounds you.
+
+- **OpenXR** is the standard interface for headsets and controllers, and works from
+  Rust. It covers most PC headsets and Meta Quest.
+- **A Mac can't be the first target.** macOS has no headset runtime from a major
+  vendor. PC headsets need Windows or Linux, a Quest on its own needs an Android
+  build, and Apple Vision Pro uses Apple's own interface instead of OpenXR.
+- **It's demanding.** Two eyes at 72 to 120 frames a second, where a late frame can
+  make people unwell. The automatic link count is a start, but it needs a higher
+  target and must never draw a slow full picture mid-session.
+- **egui doesn't draw in 3D space.** Panels would be drawn to a texture and placed
+  in the scene.
+
+What this asks of earlier work: the renderer stays separate from the window, takes
+any eye position, and can draw into textures it's handed. Input goes through named
+actions (orbit, select, zoom) rather than mouse events, so controllers can trigger
+the same ones.
+
 ## First datasets
 
 1. **Rust dependencies.** Read `Cargo.lock` through a repository's git history: a
@@ -172,7 +210,7 @@ reference machine, an Apple M5 laptop.
 
 | # | Delivers | Done when |
 |---|---|---|
-| 0 | Workspace, CI, seeded random numbers, generated networks | Checks pass on Linux and macOS |
+| 0 | Workspace, CI, seeded random numbers, generated networks | Checks pass on Linux, macOS and Windows |
 | 1 | Render test: 100,000 nodes and 500,000 links, orbit, picking | 60 FPS while orbiting on the M5, or a fallback is chosen |
 | 2 | Import, layout, search, table, selection, project file | A real `Cargo.lock` can be opened, explored, saved and reopened |
 | 3 | Structure, communities, hierarchy | Results match the references and planted communities |
@@ -181,12 +219,14 @@ reference machine, an Apple M5 laptop.
 | 6 | 4D spatial lens | Rotates at the milestone 1 frame rate |
 | 7 | Quantum lens | Side-by-side comparison works; the exit rule has been applied |
 | 8 | Packaged Mac app | Installs and opens on a clean Mac |
+| 9 | VR and AR with controllers | Comfortable at the headset's own frame rate |
 
 100,000 nodes, 500,000 links and 60 FPS are targets, not measurements.
 
 ## Open questions
 
 - Is Rust dependency data the right first dataset?
-- Mac only at first, or Linux too? The plan builds and tests on both but packages
-  only for the Mac.
+- Which headset comes first? It decides the platform for VR and AR.
+- Installers for Linux and Windows too? CI builds and tests all three systems, but
+  the plan packages only for the Mac.
 - Final name and crate prefix.

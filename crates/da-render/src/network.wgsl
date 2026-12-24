@@ -14,8 +14,8 @@ struct View {
     link_width: f32,      // pixels
     link_opacity: f32,
     selected: u32,        // node index, or NONE
-    hovered: u32,
     pixel_ratio: f32,
+    link_step: f32,       // draw every nth link; 1 draws them all
     pad: u32,
 }
 
@@ -63,7 +63,7 @@ fn node_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: 
     }
     // Never smaller than a pixel or so, or distant nodes would flicker.
     var radius = max(style.radius * view.node_scale * view.focal / clip.w, 0.8);
-    if id == view.selected || id == view.hovered {
+    if id == view.selected {
         radius = max(radius * 1.25, 7.0 * view.pixel_ratio);
     }
     let offset = out.uv * radius * 2.0 / view.viewport * clip.w;
@@ -86,11 +86,9 @@ fn node_fragment(in: Node) -> @location(0) vec4<f32> {
     let normal = vec3<f32>(in.uv, sqrt(max(1.0 - d * d, 0.0)));
     let light = 0.55 + 0.5 * max(dot(normal, vec3<f32>(-0.4, 0.55, 0.73)), 0.0);
     var color = in.color * light;
-    // A ring, not only a colour, marks the selected and hovered nodes.
+    // A ring, not only a colour, marks the selected node.
     if in.id == view.selected && d > 0.68 {
         color = vec3<f32>(1.0);
-    } else if in.id == view.hovered && d > 0.82 {
-        color = vec3<f32>(0.85);
     }
     // With multisampling on, alpha becomes coverage and smooths the rim.
     return vec4<f32>(color, clamp((1.0 - d) / max(edge, 1e-4) + 0.5, 0.0, 1.0));
@@ -153,7 +151,8 @@ fn link_corner(vertex: u32, id: u32, width: f32) -> Link {
 
 @vertex
 fn link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: u32) -> Link {
-    var out = link_corner(vertex, id, view.link_width);
+    let link = u32(f32(id) * view.link_step);
+    var out = link_corner(vertex, link, view.link_width);
     out.opacity *= view.link_opacity;
     return out;
 }

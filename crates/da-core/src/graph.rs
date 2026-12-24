@@ -5,10 +5,14 @@
 pub enum GraphError {
     /// A link names a node that doesn't exist.
     NoSuchNode {
+        /// The link's position in the list.
         link: usize,
+        /// The node it names.
         node: u32,
+        /// How many nodes there are.
         node_count: u32,
     },
+    /// More links than a `u32` can number.
     TooManyLinks(usize),
 }
 
@@ -64,6 +68,7 @@ impl Rows {
         }
     }
 
+    /// The link ids of one node.
     fn of(&self, node: u32) -> &[u32] {
         let n = node as usize;
         &self.links[self.offsets[n] as usize..self.offsets[n + 1] as usize]
@@ -71,6 +76,17 @@ impl Rows {
 }
 
 /// An immutable directed graph. A link's id is its position in [`Graph::links`].
+///
+/// ```
+/// use da_core::Graph;
+///
+/// // Node 0 links to nodes 1 and 2.
+/// let graph = Graph::new(3, vec![[0, 1], [0, 2]])?;
+/// assert_eq!(graph.outgoing(0), [0, 1]); // link ids, not nodes
+/// assert_eq!(graph.links()[1], [0, 2]);
+/// assert_eq!(graph.incoming(2), [1]);
+/// # Ok::<(), da_core::GraphError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Graph {
     node_count: u32,
@@ -102,6 +118,7 @@ impl Graph {
         })
     }
 
+    /// How many nodes there are.
     pub fn node_count(&self) -> u32 {
         self.node_count
     }

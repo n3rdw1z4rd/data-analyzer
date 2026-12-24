@@ -27,21 +27,29 @@ const NONE: u32 = u32::MAX;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct NodeStyle {
+    /// Red, green, blue and alpha. Alpha is ignored: nodes are solid.
     pub color: [u8; 4],
     /// World units.
     pub radius: f32,
 }
 
+/// How to draw the network.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     /// How many links to draw, from the start of the list.
     pub links_shown: u32,
+    /// Draw at most this many of those, spread evenly over them. The picture
+    /// looks much the same with fewer, and takes less time.
+    pub links_sampled: u32,
+    /// From 0 (invisible) to 1 (solid).
     pub link_opacity: f32,
     /// Points (scaled by the display's pixel ratio).
     pub link_width: f32,
+    /// Multiplies every node's radius.
     pub node_scale: f32,
     /// Smooth edges by drawing four samples per pixel.
     pub smooth: bool,
+    /// Red, green and blue, from 0 to 1.
     pub background: [f32; 3],
 }
 
@@ -49,6 +57,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             links_shown: u32::MAX,
+            links_sampled: u32::MAX,
             link_opacity: 0.06,
             link_width: 1.0,
             node_scale: 1.0,
@@ -58,16 +67,26 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// How many links these settings draw, if the network has enough.
+    pub fn links_drawn(&self) -> u32 {
+        self.links_shown.min(self.links_sampled)
+    }
+}
+
 /// Everything one frame depends on. If two are equal, so are the pictures.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameInput {
+    /// Where it's seen from.
     pub camera: OrbitCamera,
     /// Pixels.
     pub size: [u32; 2],
+    /// Pixels per point; 2 on most Retina displays.
     pub pixel_ratio: f32,
+    /// How to draw it.
     pub settings: Settings,
+    /// Drawn larger, with a ring, and in front of everything.
     pub selected: Option<u32>,
-    pub hovered: Option<u32>,
 }
 
 /// The GPU can't run this renderer.
@@ -96,8 +115,9 @@ struct ViewUniform {
     link_width: f32,
     link_opacity: f32,
     selected: u32,
-    hovered: u32,
     pixel_ratio: f32,
+    link_step: f32,
+    /// Uniform buffers come in multiples of 16 bytes.
     pad: u32,
 }
 
@@ -116,8 +136,8 @@ impl ViewUniform {
             link_width: s.link_width * input.pixel_ratio,
             link_opacity: s.link_opacity,
             selected: input.selected.unwrap_or(NONE),
-            hovered: input.hovered.unwrap_or(NONE),
             pixel_ratio: input.pixel_ratio,
+            link_step: 1.0,
             pad: 0,
         }
     }
@@ -134,6 +154,7 @@ impl ViewUniform {
     }
 }
 
+/// The three things a frame draws, compiled for one level of smoothing.
 struct Pipelines {
     nodes: wgpu::RenderPipeline,
     links: wgpu::RenderPipeline,
@@ -204,6 +225,7 @@ impl Readback {
     }
 }
 
+/// Measures how long the GPU takes, on GPUs that can tell.
 struct Timer {
     queries: wgpu::QuerySet,
     resolved: wgpu::Buffer,
@@ -211,6 +233,7 @@ struct Timer {
     ns_per_tick: f32,
 }
 
+/// One network's buffers, ready to draw.
 struct Network {
     node_count: u32,
     link_count: u32,
@@ -223,6 +246,10 @@ struct Network {
     pick: wgpu::BindGroup,
 }
 
+/// Draws one network into a texture, and finds the node under the pointer.
+///
+/// Give it a network with [`set_network`](Self::set_network), then call
+/// [`draw`](Self::draw) whenever the [`FrameInput`] changes.
 pub struct NetworkRenderer {
     layout: wgpu::BindGroupLayout,
     view: wgpu::Buffer,
@@ -241,6 +268,7 @@ pub struct NetworkRenderer {
     target: Option<Target>,
 }
 
+/// A buffer the shaders can read, filled with `bytes`.
 fn storage_buffer(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buffer {
     // An empty buffer can't be bound, so keep room for one unused element.
     let contents = if bytes.is_empty() { &[0u8; 16] } else { bytes };
@@ -251,6 +279,7 @@ fn storage_buffer(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buf
     })
 }
 
+/// A texture to draw into.
 fn texture(
     device: &wgpu::Device,
     label: &str,
@@ -275,10 +304,12 @@ fn texture(
     })
 }
 
+/// A handle to a whole texture, which is what drawing needs.
 fn view_of(texture: &wgpu::Texture) -> wgpu::TextureView {
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
+/// What every pipeline shares.
 struct PipelineParts<'a> {
     device: &'a wgpu::Device,
     layout: &'a wgpu::PipelineLayout,
@@ -286,6 +317,7 @@ struct PipelineParts<'a> {
 }
 
 impl PipelineParts<'_> {
+    /// Compile one pair of shader functions. `solid` things hide what's behind.
     fn build(
         &self,
         [vertex, fragment]: [&str; 2],
@@ -329,6 +361,7 @@ impl PipelineParts<'_> {
             })
     }
 
+    /// The pipelines for drawing with this many samples per pixel.
     fn drawing(&self, samples: u32) -> Pipelines {
         // Alpha is never written: the picture stays opaque when egui shows it.
         let solid = wgpu::ColorTargetState {
@@ -353,6 +386,8 @@ impl NetworkRenderer {
     /// GPU features worth asking for if the adapter has them: timing.
     pub const OPTIONAL_FEATURES: wgpu::Features = wgpu::Features::TIMESTAMP_QUERY;
 
+    /// Prepare everything that doesn't depend on the network: shaders,
+    /// pipelines and the picking texture.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Self, UnsupportedGpu> {
         let available = device.limits().max_storage_buffers_per_shader_stage;
         if available < 3 {
@@ -449,6 +484,7 @@ impl NetworkRenderer {
         })
     }
 
+    /// Tie buffers to the numbered slots the shaders read them from.
     fn bind(
         &self,
         device: &wgpu::Device,
@@ -550,7 +586,14 @@ impl NetworkRenderer {
             Some(t) if !remade => t,
             _ => Self::make_target(device, input.size, smooth),
         };
-        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&ViewUniform::new(&input)));
+        let available = self.network.as_ref().map_or(0, |net| net.link_count);
+        let shown = available.min(input.settings.links_shown);
+        let sampled = shown.min(input.settings.links_sampled);
+        let view = ViewUniform {
+            link_step: shown as f32 / sampled.max(1) as f32,
+            ..ViewUniform::new(&input)
+        };
+        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
 
         let mut encoder = device.create_command_encoder(&Default::default());
         // Time this frame unless an earlier timing is still on its way back.
@@ -599,7 +642,7 @@ impl NetworkRenderer {
                 pass.set_pipeline(&pipelines.nodes);
                 pass.draw(0..6, 0..net.node_count);
                 pass.set_pipeline(&pipelines.links);
-                pass.draw(0..6, 0..net.link_count.min(input.settings.links_shown));
+                pass.draw(0..6, 0..sampled);
                 if net.chosen_count > 0 {
                     pass.set_bind_group(0, &net.chosen, &[]);
                     pass.set_pipeline(&pipelines.chosen_links);
@@ -619,6 +662,7 @@ impl NetworkRenderer {
         (&target.color, remade)
     }
 
+    /// Make the textures for a view of this size.
     fn make_target(device: &wgpu::Device, size: [u32; 2], smooth: bool) -> Target {
         let none = wgpu::TextureUsages::empty();
         let shown = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
@@ -667,10 +711,9 @@ impl NetworkRenderer {
         if self.pick_readback.pending.is_some() {
             return false;
         }
-        // Without the enlarged selected and hovered nodes, which could cover others.
+        // Without the enlarged selected node, which could cover others.
         let input = FrameInput {
             selected: None,
-            hovered: None,
             size: input.size.map(|v| v.max(1)),
             ..*input
         };

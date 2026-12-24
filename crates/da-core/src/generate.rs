@@ -15,11 +15,15 @@ const LINKS: u64 = purpose("links");
 /// What to generate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planted {
+    /// How many nodes.
     pub nodes: u32,
+    /// How many links; at most [`Planted::max_links`].
     pub links: u32,
+    /// How many communities, from 1 to `nodes`.
     pub communities: u32,
     /// Chance, in percent, that a link stays inside its source's community.
     pub internal_percent: u32,
+    /// The same seed and settings give the same network everywhere.
     pub seed: u64,
 }
 
@@ -39,6 +43,7 @@ impl Default for Planted {
 /// A generated network and its known answers.
 #[derive(Clone, Debug)]
 pub struct PlantedNetwork {
+    /// The nodes and links themselves.
     pub graph: Graph,
     /// Each node's community. Community 0 is the largest.
     pub community: Vec<u32>,
@@ -105,6 +110,7 @@ impl Planted {
         starts
     }
 
+    /// Scatter each community's nodes around a centre of its own.
     fn place(&self, starts: &[u32], community: &[u32]) -> Vec<[f32; 4]> {
         // Space for each node, so bigger networks spread out instead of packing.
         let space = 100.0 * (self.nodes as f32 / 100_000.0).cbrt_exact();

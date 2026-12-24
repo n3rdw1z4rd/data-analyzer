@@ -1,0 +1,33 @@
+# Builds the docs site. CI uses it to check them, and "Docs" to publish them.
+name: Docs build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  MDBOOK_VERSION: 0.5.4
+  MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Install mdBook
+        run: |
+          file="mdbook-v$MDBOOK_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sfLO "https://github.com/rust-lang/mdBook/releases/download/v$MDBOOK_VERSION/$file"
+          echo "$MDBOOK_SHA256  $file" | sha256sum --check
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$file" -C "$HOME/.local/bin"
+          rm "$file"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: docs/build.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/site

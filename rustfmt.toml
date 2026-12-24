@@ -1,2 +1,4 @@
+# Rust's standard style. rustfmt's defaults are the standard, so nothing is
+# overridden here; `cargo fmt` applies it and CI checks it.
 edition = "2024"
-max_width = 100
+style_edition = "2024"

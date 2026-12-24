@@ -11,12 +11,16 @@ use glam::{Vec2, Vec3};
 
 use crate::bench::Bench;
 use crate::dataset::{COLORS, Dataset, color_of};
+use crate::detail::{Detail, matching_opacity};
 
 /// Radians per second when the camera orbits by itself.
 const TURN_SPEED: f32 = 0.35;
+/// The view counts as moving until it has kept still for this long, in seconds.
+const STILL_AFTER: f32 = 0.2;
 /// Linked nodes listed for a selection; the rest are counted.
 const MAX_LISTED: usize = 200;
 
+/// Everything the window remembers between frames.
 pub struct App {
     gpu: egui_wgpu::RenderState,
     renderer: NetworkRenderer,
@@ -30,6 +34,15 @@ pub struct App {
     camera: OrbitCamera,
     settings: Settings,
     links_percent: f32,
+    /// Draw fewer links while the view moves, to keep it smooth.
+    fewer_when_moving: bool,
+    detail: Detail,
+    /// When the view last changed.
+    moved: Option<Instant>,
+    /// What was asked for last frame, to notice changes. Links drawn may differ.
+    wanted: Option<FrameInput>,
+    /// The eye distance and view size `detail` last searched at.
+    searched_at: (f32, [u32; 2]),
     turning: bool,
     vsync: bool,
     selected: Option<u32>,
@@ -51,6 +64,7 @@ pub struct App {
 }
 
 impl App {
+    /// Open with a generated network, and measure drawing speed if asked.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         planted: Planted,
@@ -63,6 +77,7 @@ impl App {
         let renderer = NetworkRenderer::new(&gpu.device, &gpu.queue)?;
         let info = gpu.adapter.get_info();
         cc.egui_ctx.set_theme(egui::Theme::Dark);
+        cc.egui_ctx.set_fonts(monospaced());
         Ok(Self {
             machine: format!(
                 "{} ({:?}), {}",
@@ -79,6 +94,11 @@ impl App {
             camera: OrbitCamera::default(),
             settings: Settings::default(),
             links_percent: 100.0,
+            fewer_when_moving: true,
+            detail: Detail::new(),
+            moved: None,
+            wanted: None,
+            searched_at: (0.0, [0, 0]),
             turning: false,
             vsync: true,
             selected: None,
@@ -95,10 +115,12 @@ impl App {
         })
     }
 
+    /// Whether to hold off starting anything new.
     fn busy(&self) -> bool {
         self.loading.is_some() || self.bench.is_some()
     }
 
+    /// Show the network once the background thread has made it.
     fn receive_dataset(&mut self) {
         let Some(receiver) = &self.loading else {
             return;
@@ -140,12 +162,14 @@ impl App {
         }
     }
 
+    /// Move the camera so the whole network is in view.
     fn fit(&mut self, aspect: f32) {
         if let Some(d) = &self.dataset {
             self.camera.frame(d.centre, d.radius, aspect);
         }
     }
 
+    /// Select a node and highlight its links, or clear the selection.
     fn select(&mut self, node: Option<u32>) {
         if self.selected == node {
             return;
@@ -172,9 +196,10 @@ impl App {
         };
         let focused = ctx.input(|i| i.focused);
         let aspect = drawn.size[0] as f32 / drawn.size[1] as f32;
-        if let Some(stage) = bench.next(gpu_ms, focused) {
+        if let Some(stage) = bench.next(gpu_ms, focused, drawn.settings.links_drawn()) {
             self.links_percent = stage.links_percent;
             self.settings.smooth = stage.smooth;
+            self.fewer_when_moving = stage.automatic;
             self.turning = true;
             self.camera.frame(dataset.centre, dataset.radius, aspect);
             self.camera.distance *= stage.distance;
@@ -191,6 +216,7 @@ impl App {
         self.bench = None;
         self.links_percent = 100.0;
         self.settings.smooth = true;
+        self.fewer_when_moving = true;
         self.turning = false;
         self.fit(aspect);
         if self.quit_after_bench {
@@ -198,6 +224,7 @@ impl App {
         }
     }
 
+    /// The controls on the left.
     fn panel(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.heading("Generated network");
@@ -254,6 +281,8 @@ impl App {
             ui.add(egui::Slider::new(&mut s.link_width, 0.5..=4.0).text("link width"));
             ui.add(egui::Slider::new(&mut s.node_scale, 0.2..=5.0).text("node size"));
             ui.checkbox(&mut s.smooth, "Smooth edges");
+            ui.checkbox(&mut self.fewer_when_moving, "Fewer links while moving")
+                .on_hover_text("Keeps movement smooth. All links come back when it stops.");
             ui.checkbox(&mut self.turning, "Orbit by itself");
             ui.checkbox(&mut self.vsync, "Match the display's refresh rate");
         });
@@ -274,6 +303,9 @@ impl App {
         } else {
             ui.weak("Draws only when something changes.");
         }
+        if let Some((_, drawn)) = &self.picture {
+            ui.label(format!("{} links drawn", drawn.settings.links_drawn()));
+        }
         if let Some(ms) = self.gpu_ms {
             ui.label(format!("{ms:.2} ms on the GPU"));
         }
@@ -288,7 +320,7 @@ impl App {
             None => {
                 let ready = self.dataset.is_some() && !self.busy();
                 if ui
-                    .add_enabled(ready, egui::Button::new("Measure (40 s)"))
+                    .add_enabled(ready, egui::Button::new("Measure (1 minute)"))
                     .clicked()
                 {
                     self.select(None);
@@ -300,6 +332,7 @@ impl App {
         }
     }
 
+    /// Details of the selected node, with links to its neighbours.
     fn selection(&mut self, ui: &mut egui::Ui) {
         let (Some(node), Some(d)) = (self.selected, &self.dataset) else {
             ui.weak("Click a node to see its links.");
@@ -347,6 +380,7 @@ impl App {
         }
     }
 
+    /// The 3D view: camera, picture, pointer and legend.
     fn view(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let (rect, response) =
@@ -362,7 +396,7 @@ impl App {
 
         let total = self.dataset.as_ref().map_or(0, |d| d.draw_links.len());
         let shown = (total as f64 * self.links_percent as f64 / 100.0).round() as u32;
-        let input = FrameInput {
+        let wanted = FrameInput {
             camera: self.camera,
             size,
             pixel_ratio: ratio,
@@ -371,8 +405,8 @@ impl App {
                 ..self.settings
             },
             selected: self.selected,
-            hovered: self.hovered,
         };
+        let input = self.with_detail(&ctx, wanted);
         if self.stale || self.bench.is_some() || self.picture.is_none_or(|(_, i)| i != input) {
             self.draw(input);
         }
@@ -382,11 +416,62 @@ impl App {
                 .image(id, rect, all, egui::Color32::WHITE);
         }
         if self.bench.is_none() {
-            self.point(&ctx, &response, rect, input);
+            let painter = ui.painter_at(rect);
+            self.point(&painter, &response, rect, input);
         }
         self.legend(ui, rect);
     }
 
+    /// While the view moves, lower the number of links to what stays smooth.
+    fn with_detail(&mut self, ctx: &egui::Context, wanted: FrameInput) -> FrameInput {
+        let moved = self
+            .wanted
+            .is_some_and(|before| before.camera != wanted.camera);
+        self.wanted = Some(wanted);
+        let was_moving = self.moved.is_some();
+        if moved {
+            self.moved = Some(Instant::now());
+        } else if self
+            .moved
+            .is_some_and(|t| t.elapsed().as_secs_f32() > STILL_AFTER)
+        {
+            self.moved = None;
+        }
+        let moving = self.moved.is_some();
+        if moving != was_moving {
+            self.detail.pause();
+        }
+        if !moving || !self.fewer_when_moving {
+            return wanted;
+        }
+        // Keep frames coming, so their times mean something and the full
+        // picture appears by itself afterwards.
+        ctx.request_repaint();
+
+        // Links cost more the more pixels they cover.
+        let (distance, size) = self.searched_at;
+        let zoomed = wanted.camera.distance / distance;
+        if !(0.7..1.4).contains(&zoomed) || size != wanted.size {
+            self.searched_at = (wanted.camera.distance, wanted.size);
+            self.detail.forget_limit();
+        }
+        let total = wanted.settings.links_shown;
+        if let Some(&frame_ms) = self.frames_ms.back() {
+            self.detail.record(frame_ms, total);
+        }
+        let shown = self.detail.links(total);
+        let link_opacity = matching_opacity(wanted.settings.link_opacity, shown, total);
+        FrameInput {
+            settings: Settings {
+                links_sampled: shown,
+                link_opacity,
+                ..wanted.settings
+            },
+            ..wanted
+        }
+    }
+
+    /// Have the renderer make a new picture, and tell egui about it.
     fn draw(&mut self, input: FrameInput) {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         let (view, remade) = self.renderer.draw(device, queue, &input);
@@ -409,6 +494,7 @@ impl App {
         self.stale = false;
     }
 
+    /// Apply drags, scrolling and keys.
     fn move_camera(&mut self, ctx: &egui::Context, r: &egui::Response, rect: egui::Rect) {
         let drag = Vec2::new(r.drag_delta().x, r.drag_delta().y);
         let shift = ctx.input(|i| i.modifiers.shift);
@@ -437,11 +523,12 @@ impl App {
     /// Find what's under the pointer, and select it on a click.
     fn point(
         &mut self,
-        ctx: &egui::Context,
+        painter: &egui::Painter,
         r: &egui::Response,
         rect: egui::Rect,
         input: FrameInput,
     ) {
+        let ctx = painter.ctx();
         if let Some(found) = self.renderer.take_pick() {
             self.hovered = found;
             ctx.request_repaint();
@@ -450,11 +537,10 @@ impl App {
         match pointer {
             Some(p) => {
                 let at = [p.x - rect.left(), p.y - rect.top()].map(|v| v * input.pixel_ratio);
-                // The hover highlight itself doesn't change what's there.
+                // The selection doesn't change what's under the pointer.
                 let now = (
                     at,
                     FrameInput {
-                        hovered: None,
                         selected: None,
                         ..input
                     },
@@ -482,6 +568,16 @@ impl App {
             ctx.request_repaint();
         }
         if let (Some(n), Some(d)) = (self.hovered, &self.dataset) {
+            let [x, y, z, _] = d.network.positions[n as usize];
+            let size = Vec2::new(rect.width(), rect.height());
+            // Drawn here rather than by the renderer, so pointing at nodes
+            // doesn't redraw the whole network.
+            if let Some((at, scale)) = self.camera.to_screen(Vec3::new(x, y, z), size) {
+                let radius = d.styles[n as usize].radius * self.settings.node_scale * scale;
+                let centre = rect.min + egui::vec2(at.x, at.y);
+                let ring = egui::Stroke::new(1.5, egui::Color32::WHITE);
+                painter.circle_stroke(centre, radius.max(4.0) + 1.5, ring);
+            }
             let g = &d.network.graph;
             let community = d.network.community[n as usize];
             let links = g.outgoing(n).len() + g.incoming(n).len();
@@ -490,6 +586,7 @@ impl App {
         }
     }
 
+    /// What the colours mean, and how to move around.
     fn legend(&self, ui: &egui::Ui, rect: egui::Rect) {
         let Some(d) = &self.dataset else { return };
         let communities = d.network.community.last().map_or(0, |c| c + 1);
@@ -518,6 +615,15 @@ impl App {
     }
 }
 
+/// egui's own fonts, with the fixed-width one used for all text.
+fn monospaced() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    let fixed = fonts.families[&egui::FontFamily::Monospace].clone();
+    fonts.families.insert(egui::FontFamily::Proportional, fixed);
+    fonts
+}
+
+/// A dot in a community's colour.
 fn swatch(ui: &mut egui::Ui, community: u32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
     let [r, g, b] = color_of(community);
@@ -542,9 +648,10 @@ impl eframe::App for App {
         self.gpu_ms = gpu_ms.or(self.gpu_ms);
         self.step_bench(&ctx, gpu_ms);
 
-        // Measuring runs as fast as it can.
+        // Measuring a fixed scene runs as fast as it can.
+        let full_speed = self.bench.as_ref().is_some_and(|b| !b.is_automatic());
         let mut surface = egui_wgpu::SurfaceConfig::LOW_LATENCY;
-        if !self.vsync || self.bench.is_some() {
+        if !self.vsync || full_speed {
             surface.present_mode = wgpu::PresentMode::AutoNoVsync;
         }
         frame.set_wgpu_surface_config(surface);
@@ -554,7 +661,7 @@ impl eframe::App for App {
         }
 
         egui::Panel::left("controls")
-            .default_size(270.0)
+            .default_size(300.0)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.panel(ui));
             });

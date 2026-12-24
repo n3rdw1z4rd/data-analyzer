@@ -3,6 +3,7 @@
 mod app;
 mod bench;
 mod dataset;
+mod detail;
 
 use std::sync::Arc;
 
@@ -17,9 +18,10 @@ data-analyzer: explore large networks in 3D
   --links N         links to generate (default 500000)
   --communities N   planted communities (default 40)
   --seed N          random seed (default 1)
-  --bench           measure drawing speed (about 40 seconds), print it and quit
+  --bench           measure drawing speed (about a minute), print it and quit
 ";
 
+/// What the command line asked for.
 struct Args {
     planted: Planted,
     bench: bool,

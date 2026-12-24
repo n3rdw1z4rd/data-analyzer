@@ -1,0 +1,16 @@
+# The guide, built with mdBook. `docs/build.sh` adds the API reference beside it.
+[book]
+title = "data-analyzer"
+description = "Explore large networks in 3D"
+language = "en"
+src = "src"
+
+[build]
+build-dir = "../target/site"
+
+[output.html]
+site-url = "/data-analyzer/"
+default-theme = "ayu"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/n3rdw1z4rd/data-analyzer"
+edit-url-template = "https://github.com/n3rdw1z4rd/data-analyzer/edit/main/docs/{path}"
