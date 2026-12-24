@@ -1,0 +1,11 @@
+[package]
+name = "da-core"
+description = "Graph store, seeded random numbers and generated networks. No GPU or UI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file = "../../LICENSE"
+
+[lints]
+workspace = true

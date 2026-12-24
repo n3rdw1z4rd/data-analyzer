@@ -1,6 +1,7 @@
 # data-analyzer: plan
 
-Status: draft for review. No code exists yet.
+Status: milestone 0 is built. Milestone 1 is built and waits for its speed test on
+the reference machine.
 
 A desktop app for investigating large networks: load entities and their links,
 see their structure in 3D, find what isn't obvious, and keep the evidence.
@@ -50,13 +51,12 @@ Each crate is added in the milestone that first uses it.
 ## Workspace
 
 ```
-crates/da-core       ids, graph store, attributes, snapshots, hash and random numbers
+crates/da-core       graph store, attributes, snapshots, random numbers, generated networks
 crates/da-io         importers, project file
 crates/da-analysis   layout, structure, communities, anomalies, change
 crates/da-quantum    quantum walk simulation, small QAOA experiments
 crates/da-render     wgpu: nodes, edges, picking, camera
 apps/data-analyzer   egui app: panels, selection, jobs
-xtask                generated datasets, benchmark reports
 ```
 
 `da-` is a placeholder prefix.

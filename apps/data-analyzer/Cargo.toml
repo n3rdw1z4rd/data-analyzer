@@ -1,0 +1,17 @@
+[package]
+name = "data-analyzer"
+description = "Desktop app for investigating large networks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file = "../../LICENSE"
+
+[dependencies]
+da-core.workspace = true
+da-render.workspace = true
+eframe.workspace = true
+glam.workspace = true
+
+[lints]
+workspace = true

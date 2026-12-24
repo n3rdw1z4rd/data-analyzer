@@ -1,0 +1,162 @@
+//! A camera that orbits a focus point.
+
+use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
+
+/// Radians per point of mouse travel.
+const ORBIT_SPEED: f32 = 0.005;
+/// Pitch stops just short of straight up or down.
+const MAX_PITCH: f32 = 1.54;
+/// Vertical field of view, in radians.
+const FOV_Y: f32 = 0.8;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrbitCamera {
+    /// The point it orbits.
+    pub focus: Vec3,
+    /// Radians; 0 looks toward −z.
+    pub yaw: f32,
+    /// Radians, up positive.
+    pub pitch: f32,
+    /// How far the eye is from the focus.
+    pub distance: f32,
+}
+
+impl Default for OrbitCamera {
+    fn default() -> Self {
+        Self {
+            focus: Vec3::ZERO,
+            yaw: 0.6,
+            pitch: -0.35,
+            distance: 300.0,
+        }
+    }
+}
+
+impl OrbitCamera {
+    pub fn rotation(&self) -> Quat {
+        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0)
+    }
+
+    pub fn eye(&self) -> Vec3 {
+        self.focus + self.rotation() * Vec3::Z * self.distance
+    }
+
+    pub fn orbit(&mut self, delta: Vec2) {
+        self.yaw -= delta.x * ORBIT_SPEED;
+        self.pitch = (self.pitch - delta.y * ORBIT_SPEED).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// Drag the network with the pointer. `view_height` is in the same units as
+    /// `delta`, so what's at the focus stays under the pointer.
+    pub fn pan(&mut self, delta: Vec2, view_height: f32) {
+        let per_point = 2.0 * self.distance * (FOV_Y / 2.0).tan() / view_height.max(1.0);
+        let r = self.rotation();
+        self.focus += (r * Vec3::NEG_X * delta.x + r * Vec3::Y * delta.y) * per_point;
+    }
+
+    /// Move closer (`factor` above 1) or farther away.
+    pub fn zoom(&mut self, factor: f32) {
+        if factor.is_finite() && factor > 0.0 {
+            self.distance = (self.distance / factor).clamp(0.01, 1.0e7);
+        }
+    }
+
+    /// Show all of a sphere.
+    pub fn frame(&mut self, centre: Vec3, radius: f32, aspect: f32) {
+        self.focus = centre;
+        // The narrower direction decides.
+        let half = ((FOV_Y / 2.0).tan() * aspect.min(1.0)).atan();
+        self.distance = (radius.max(0.01) / half.sin()) * 1.05;
+    }
+
+    /// Nothing closer to the eye than this is drawn. It follows the zoom, so
+    /// precision holds at any scale.
+    pub fn near(&self) -> f32 {
+        self.distance * 0.001
+    }
+
+    /// Pixels per unit of size at distance 1, for a view `height` pixels tall.
+    pub fn focal(&self, height: f32) -> f32 {
+        height * 0.5 / (FOV_Y / 2.0).tan()
+    }
+
+    /// World to clip space. Depth is reversed (1 at the near plane, 0 at
+    /// infinity), which keeps far-apart depths distinct in floating point.
+    pub fn view_proj(&self, aspect: f32) -> Mat4 {
+        let f = 1.0 / (FOV_Y / 2.0).tan();
+        let proj = Mat4::from_cols(
+            Vec4::new(f / aspect, 0.0, 0.0, 0.0),
+            Vec4::new(0.0, f, 0.0, 0.0),
+            Vec4::new(0.0, 0.0, 0.0, -1.0),
+            Vec4::new(0.0, 0.0, self.near(), 0.0),
+        );
+        proj * Mat4::from_rotation_translation(self.rotation(), self.eye()).inverse()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Position on screen (−1..1) and depth.
+    fn project(c: &OrbitCamera, p: Vec3, aspect: f32) -> Vec3 {
+        let v = c.view_proj(aspect) * p.extend(1.0);
+        v.truncate() / v.w
+    }
+
+    #[test]
+    fn the_focus_is_centred() {
+        let c = OrbitCamera {
+            focus: Vec3::new(3.0, -2.0, 9.0),
+            ..Default::default()
+        };
+        assert!(project(&c, c.focus, 1.6).truncate().length() < 1e-4);
+    }
+
+    #[test]
+    fn nearer_things_have_greater_depth() {
+        let c = OrbitCamera {
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 10.0,
+            ..Default::default()
+        };
+        let (near, far) = (project(&c, Vec3::Z, 1.0), project(&c, -Vec3::Z, 1.0));
+        assert!(near.z > far.z && far.z > 0.0 && near.z < 1.0);
+    }
+
+    #[test]
+    fn panning_keeps_the_focus_under_the_pointer() {
+        let mut c = OrbitCamera::default();
+        let start = c.focus;
+        // A tenth of the view's height to the right, then down.
+        c.pan(Vec2::new(80.0, 40.0), 800.0);
+        let p = project(&c, start, 1.0);
+        assert!((p.x - 0.2).abs() < 1e-3 && (p.y + 0.1).abs() < 1e-3, "{p}");
+    }
+
+    #[test]
+    fn framing_fits_a_sphere_in_wide_and_tall_views() {
+        for aspect in [0.5, 1.0, 2.0] {
+            let mut c = OrbitCamera::default();
+            c.frame(Vec3::ONE, 50.0, aspect);
+            let r = c.rotation();
+            for side in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
+                let p = project(&c, c.focus + r * side * 50.0, aspect);
+                assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{aspect}: {p}");
+            }
+        }
+    }
+
+    #[test]
+    fn zoom_and_pitch_stay_in_range() {
+        let mut c = OrbitCamera::default();
+        c.orbit(Vec2::new(0.0, 1.0e6));
+        assert_eq!(c.pitch, -MAX_PITCH);
+        c.zoom(0.0);
+        c.zoom(f32::NAN);
+        assert_eq!(c.distance, 300.0);
+        c.zoom(f32::MAX);
+        assert_eq!(c.distance, 0.01);
+    }
+}
