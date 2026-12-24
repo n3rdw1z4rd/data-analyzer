@@ -120,7 +120,11 @@ pub fn read(text: &str) -> Result<Import, String> {
     let strength = vec![1.0; links.len()];
     let graph = Graph::new(packages.len() as u32, links).map_err(|e| e.to_string())?;
     let network = Network::new(graph, names, strength, columns)?;
-    Ok(Import { network, problems })
+    Ok(Import {
+        network,
+        problems,
+        rows: None,
+    })
 }
 
 /// Two packages can share a name and compatible version, if they come from
@@ -169,7 +173,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
     #[test]
     fn reads_packages_and_dependencies() {
-        let Import { network, problems } = read(SMALL).unwrap();
+        let Import {
+            network, problems, ..
+        } = read(SMALL).unwrap();
         assert_eq!(
             network.names,
             ["app 0.1", "rand 0.8", "rand 0.9", "serde 1"]
@@ -216,7 +222,9 @@ name = "b"
 version = "1.0.0"
 dependencies = ["a 1.0.0 (git+https://example.com/a)", "a"]
 "#;
-        let Import { network, problems } = read(text).unwrap();
+        let Import {
+            network, problems, ..
+        } = read(text).unwrap();
         assert_ne!(network.names[0], network.names[1]);
         assert_eq!(network.graph.links(), [[2, 1]]);
         assert_eq!(problems.count, 1, "plain \"a\" could be either");
@@ -233,7 +241,9 @@ dependencies = ["a 1.0.0 (git+https://example.com/a)", "a"]
     #[test]
     fn reads_a_real_file() {
         let text = include_str!("../../../Cargo.lock");
-        let Import { network, problems } = read(text).unwrap();
+        let Import {
+            network, problems, ..
+        } = read(text).unwrap();
         assert_eq!(problems, Problems::default());
         assert_eq!(network.names.len(), text.matches("[[package]]").count());
         assert!(network.names.iter().any(|n| n == "da-core 0.1"));

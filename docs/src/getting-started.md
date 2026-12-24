@@ -22,12 +22,14 @@ Use **Open…**, drop a file on the window, or give its name on the command line
 | File | What it becomes |
 |---|---|
 | `Cargo.lock` | A Rust project's packages. A link means "depends on". |
-| `.csv`, `.tsv` | A table with one link per row |
+| `.csv`, `.tsv` | A table where each row is a link, or a node |
 | `.network` | A project you saved |
 
-A table needs a first row naming its columns. `source` and `target` (or `from` and
-`to`) hold the names of the two nodes; without those, the first two columns do. A
-`weight` or `strength` column is optional:
+### Tables of links
+
+The first row names the columns. `source` and `target` (or `from` and
+`to`) hold the names of the two nodes. A table with just two columns is read this way
+whatever they're called. A `weight` or `strength` column is optional:
 
 ```csv
 source,target,weight
@@ -37,11 +39,103 @@ bo,cy,1.5
 
 Rows that make no sense are left out and listed under the file's name.
 
-New data is then laid out: linked nodes pull together, the rest push apart. You can
+The nodes are then laid out: linked nodes pull together, the rest push apart. You can
 look around meanwhile, or stop it early. The same file always gets the same layout.
+
+### Tables of anything else
+
+Any other table gets one node per row, with every column as a detail. The app works out
+what each column holds; see **Columns** in the panel:
+
+- **Number**: amounts. Codes with leading zeros, like the postcode 02134, stay text.
+- **Date**: `2020-03-04`, `3/4/2020 5:30 PM`, `4.3.2020` and similar, with a four-digit
+  year. If day and month could be either way around in the whole column, it's read as
+  month first, and the app says so.
+- **Place**: columns called latitude and longitude (or lat, lon, lng).
+- **Category**: words that repeat, like countries. Good for colours.
+- **Text**: everything else.
+
+Empty cells, `NA`, `N/A`, `NULL` and `NaN` count as missing. A value that doesn't fit the
+rest of its column becomes missing too, and is listed under the file's name.
+
+With coordinates, nodes go on a globe, and those without any are hidden and counted.
+Without coordinates they're scattered at random, so their places mean nothing yet.
+
+If the app guesses wrong about links or nodes, change **each row is** in the panel.
 
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
+
+## Find connections
+
+Select a node to see everything known about it on the right. Behind each detail is the
+number of other nodes that share it. Tick one, and lines go to all of them, in the colour
+of that detail's name.
+
+- **Words** match when they're the same, whatever their capitals.
+- **Dates, numbers and places** match when they're near. How near is up to you: tick one
+  and set **within**. A place is latitude and longitude together.
+- With several ticked, choose whether nodes have to match on **any** or **all** of them.
+- **Matches** lists the nodes, most alike first. Sharing something rare counts for more:
+  the same minute says a lot, the same country hardly anything.
+- Ticks stay on when you go to another node, so you can follow a trail by clicking.
+
+At most 2,000 lines are drawn: the most alike, then an even sample of the rest. The
+numbers always count everyone, including nodes that aren't shown just now.
+
+A match is only a lead. Two nodes can share a detail by chance, and a common detail will
+match thousands.
+
+These lines belong to the selected node, and aren't links: they don't affect the layout.
+
+### Connect everyone
+
+**Apply to everyone** turns what's ticked into real links, between all nodes that match in
+that way. It counts them first, and nothing changes until you press **Make links**.
+
+- A million links is the most. For more, tick something rarer, set a smaller distance, or
+  match on **all**.
+- Rare matches make stronger links, so **% of links** keeps those longest.
+- The new links have no direction. Links from the file stay, and pairs that already have
+  one don't get another.
+- One rule holds at a time: applying another replaces its links. **Remove these links**
+  takes them away again.
+- **Lay out by links** then groups nodes by what they share. Usually many nodes have no
+  links at all; tick **Hide … without links** to leave them out.
+
+The rule and its links are saved with the project.
+
+## Choose what decides positions
+
+Under **Axes**, each of x, y and z can be:
+
+- **from links**: linked nodes pull together
+- **flat**: every node is level
+- **any column**, with its values marked along a line
+
+You can mix them. With a date along x and the rest from links, clusters spread out along
+a timeline. Two buttons set all three at once: **Put on a globe** and **Flat map**.
+
+- **Dates** can go by the hour, the day of the week or the month alone, to look for
+  patterns that repeat.
+- **Words** are evenly spaced, with the commonest first.
+- **log** makes each power of ten equally long, for numbers that run from tiny to huge.
+  It's ticked for you when a column needs it, and leaves out anything that isn't above 0.
+- **Nodes without a value** for one of the axes are hidden and counted.
+- **Pull apart nodes at the same spot** moves them slightly, so you can see how many there
+  are. Untick it for exact places.
+
+## Move through time
+
+Under **Axes**, choose a date or number column as **time**. A strip appears under the
+picture; its bars show how much there is at each moment, with quiet times drawn a
+little taller than they really are. Press **Play**, or drag along it.
+
+- **Build up** shows everything up to that moment.
+- **Moving window** shows only the latest stretch, as long as you choose.
+
+A link shows only while both its nodes do. Nodes without a time never show, and the strip
+counts them. Time doesn't move anything, so any arrangement can be played.
 
 ## Move around
 
@@ -52,11 +146,19 @@ SQLite database, so other tools can read it too.
 | Scroll or pinch | Zoom |
 | Click a node, or a row in the table | Select it and highlight its links |
 | Click a column's name | Sort by it; again to reverse |
-| `F` | Fit the whole network in view |
+| `F` | Fit the selected node and its connections, or the whole network, in view |
 | `Esc` | Clear the selection |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
 | `Cmd+O` or `Ctrl+O` | Open |
 | `Cmd+S` or `Ctrl+S` | Save |
+
+The view turns and zooms around the selected node, or around the centre of the network
+when nothing is selected. Panning moves it aside until you press `F` or select something
+else.
+
+Selecting a node also moves in or out to show its direct connections. For a node with
+more than 20, that's the nearest nine in ten. Untick **Frame the selection** to keep the
+same distance instead.
 
 A search looks in names and details, and fades everything it doesn't find.
 
@@ -66,7 +168,8 @@ A selected node and its links show through whatever is in front of them.
 
 - **Colour** is the detail chosen under "colour by". Its eight commonest values get a
   colour each; the rest are grey.
-- **Position** has no meaning of its own. Only being near or far does, roughly.
+- **Position** means whatever the axes say. From links, it has no meaning of its own: only
+  being near or far does, roughly.
 - **Size** grows with a node's number of links.
 - **Names** are those of the busiest nodes, what a search found, or the selected node's
   neighbours.

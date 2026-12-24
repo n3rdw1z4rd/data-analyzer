@@ -1,9 +1,17 @@
 //! The window: what it remembers, and what happens each frame.
 //!
+//! - `arrange`: where nodes go, and when they show.
+//! - `matching`: connecting nodes with similar details.
+//! - `navigate`: where the camera looks.
 //! - `panel`: the controls on the left.
+//! - `rule`: turning what's ticked into links between all nodes.
 //! - `view`: the 3D view.
 
+mod arrange;
+mod matching;
+mod navigate;
 mod panel;
+mod rule;
 mod view;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -16,11 +24,12 @@ use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
 
 use crate::bench::Bench;
-use crate::colour::{Colouring, FADED};
-use crate::dataset::{Dataset, PROJECT, Source};
+use crate::colour::{Colouring, FADED, best_column};
+use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::table::Table;
+use crate::timeline::Timeline;
 
 /// Radians per second when the camera orbits by itself.
 const TURN_SPEED: f32 = 0.35;
@@ -44,11 +53,22 @@ pub struct App {
     dataset: Option<Dataset>,
     table: Option<Table>,
     colouring: Colouring,
+    /// The column used as time, if one is.
+    timeline: Option<Timeline>,
+    /// Which details connect the selected node to others.
+    matching: matching::Matching,
+    /// Links for everyone, being worked out.
+    rule: rule::Rule,
+    /// Nodes gliding to a new arrangement.
+    moving: Option<arrange::Moving>,
 
     camera: OrbitCamera,
-    /// The camera as last set by [`Self::fit`]. While it's still there, it
-    /// follows a layout as that changes shape.
-    fitted: Option<OrbitCamera>,
+    /// The focus and distance the camera is gliding to, if it is.
+    glide: Option<(Vec3, f32)>,
+    /// The view is as [`Self::fit`] left it, so it follows a running layout.
+    following: bool,
+    /// Bring a selected node's connections into view.
+    auto_frame: bool,
     /// Width over height of the 3D view.
     aspect: f32,
     settings: Settings,
@@ -121,8 +141,14 @@ impl App {
             dataset: None,
             table: None,
             colouring: Colouring::default(),
+            timeline: None,
+            matching: matching::Matching::default(),
+            rule: rule::Rule::default(),
+            moving: None,
             camera: OrbitCamera::default(),
-            fitted: None,
+            glide: None,
+            following: false,
+            auto_frame: true,
             aspect: 1.5,
             settings: Settings::default(),
             links_percent: 100.0,
@@ -164,7 +190,9 @@ impl App {
         self.message = None;
         self.loading = Some(Job::start(ctx, move || {
             Dataset::load(&source).map_err(|e| match &source {
-                Source::File(path) => format!("Can't open {}: {e}", path.display()),
+                Source::File(path) | Source::Table(path, _) => {
+                    format!("Can't open {}: {e}", path.display())
+                }
                 Source::Generate(_) => format!("Can't generate that: {e}"),
             })
         }));
@@ -208,7 +236,11 @@ impl App {
 
     /// How things are being looked at, as words for the project file.
     fn view_to_save(&self) -> BTreeMap<String, String> {
-        let c = &self.camera;
+        // Where it's going, if it's on its way.
+        let mut c = self.camera;
+        if let Some((focus, distance)) = self.glide {
+            (c.focus, c.distance) = (focus, distance);
+        }
         let numbers = [c.focus.x, c.focus.y, c.focus.z, c.yaw, c.pitch, c.distance];
         let mut view = BTreeMap::new();
         let mut put = |name: &str, value: String| {
@@ -220,9 +252,29 @@ impl App {
         put("link width", self.settings.link_width.to_string());
         put("node size", self.settings.node_scale.to_string());
         put("names", self.show_names.to_string());
+        put("frame selection", self.auto_frame.to_string());
         if let Some(d) = &self.dataset {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
+            }
+            if let Some(rule) = &d.rule {
+                put("rule links from", rule.from.to_string());
+                put("rule", rule.text.clone());
+            }
+            self.matching.save(&mut put);
+            put("hide unlinked", d.hides_unlinked().to_string());
+            put("arrangement", d.arrangement.word().into());
+            if d.arrangement == Arrangement::Axes {
+                for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
+                    put(name, d.write_along(along));
+                }
+                put("spread", d.spread.to_string());
+            }
+            if let Some(t) = &self.timeline {
+                put("time", d.network.columns[t.column].name.clone());
+                put("time at", t.at.to_string());
+                put("time width", t.width.to_string());
+                put("time builds up", t.building.to_string());
             }
             if let Some(c) = self.colouring.column {
                 put("colour by", d.network.columns[c].name.clone());
@@ -243,16 +295,39 @@ impl App {
         s.link_opacity = number("link opacity", 0.0, 1.0).unwrap_or(s.link_opacity);
         s.link_width = number("link width", 0.5, 4.0).unwrap_or(s.link_width);
         s.node_scale = number("node size", 0.2, 5.0).unwrap_or(s.node_scale);
-        self.show_names = view.get("names").is_none_or(|v| v != "false");
+        let ticked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
+        self.show_names = ticked("names", self.show_names);
+        self.auto_frame = ticked("frame selection", self.auto_frame);
         if let Some(camera) = view.get("camera").and_then(|text| read_camera(text)) {
             self.camera = camera;
-            self.fitted = None;
+            self.glide = None;
+            self.following = false;
         }
+        let time = view.get("time").and_then(|name| {
+            let columns = &self.dataset.as_ref()?.network.columns;
+            columns.iter().position(|c| c.name == *name)
+        });
+        if time.is_some() {
+            self.set_time(time);
+        }
+        if let Some(t) = &mut self.timeline {
+            let number = |name: &str| view.get(name)?.parse().ok().filter(|v: &f64| v.is_finite());
+            if let Some(width) = number("time width") {
+                t.width = width.clamp(*t.widths().start(), *t.widths().end());
+            }
+            t.go_to(number("time at").unwrap_or(t.at));
+            t.building = view.get("time builds up").is_none_or(|v| v != "false");
+            self.recolour();
+        }
+        self.matching.restore(view);
         let selected = view.get("selected").and_then(|name| {
             let names = &self.dataset.as_ref()?.network.names;
             Some(names.iter().position(|n| n == name)? as u32)
         });
         self.select(selected);
+        if selected.is_some() && !view.contains_key("camera") {
+            self.look_at_selection();
+        }
     }
 
     /// Take in whatever the background threads have finished.
@@ -287,42 +362,46 @@ impl App {
             if news.finished {
                 self.layout = None;
             }
-            if let (Some(places), Some(d)) = (news.places, &mut self.dataset) {
-                self.renderer.move_nodes(&self.gpu.queue, &places);
-                d.move_to(places);
-                self.nodes_moved = true;
-                self.stale = true;
-                self.picked_at = None;
-                if self.fitted == Some(self.camera) {
-                    self.fit();
+            if let (Some(mut places), Some(d)) = (news.places, &self.dataset) {
+                if d.arrangement == Arrangement::Axes {
+                    places = d.along_axes(places);
                 }
+                self.move_nodes(places);
             }
         }
     }
 
     /// Replace what's in the window with another network.
     fn show(&mut self, ctx: &egui::Context, dataset: Dataset) -> Result<(), String> {
-        // The first column of words says the most, in every kind of file so far.
         let colour_by = dataset
             .view
             .get("colour by")
             .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
-            .or((!dataset.network.columns.is_empty()).then_some(0));
+            .or_else(|| best_column(&dataset.network, &dataset.summaries));
         let colouring = Colouring::new(&dataset.network, colour_by);
-        let table = Table::new(&dataset.network);
+        let table = Table::new(&dataset.network, dataset.rule.is_some());
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
-            &styles(&dataset, &colouring, &table),
+            &styles(&dataset, &colouring, &table, None),
             &dataset.draw_links,
         )?;
         // Replacing a running layout also stops it.
         self.layout = None;
         if dataset.needs_layout {
-            self.layout = Some(LayoutJob::start(ctx, dataset.network.clone()));
+            self.layout = Some(LayoutJob::start(
+                ctx,
+                dataset.network.clone(),
+                [true; 3],
+                false,
+            ));
+        } else if dataset.arrangement == Arrangement::Globe {
+            self.camera.face(dataset.centre);
         }
         self.colouring = colouring;
         self.table = Some(table);
+        self.timeline = None;
+        self.moving = None;
         self.settings.link_opacity = dataset.link_opacity();
         self.selected = None;
         self.hovered = None;
@@ -333,8 +412,10 @@ impl App {
             "{} - data-analyzer",
             dataset.title
         )));
+        self.matching = matching::Matching::new(&dataset);
+        self.forget_rule();
         self.dataset = Some(dataset);
-        self.fit();
+        self.jump_to_fit();
         self.restore_view(&view);
         Ok(())
     }
@@ -343,17 +424,13 @@ impl App {
     /// column.
     fn recolour(&mut self) {
         if let (Some(d), Some(table)) = (&self.dataset, &self.table) {
-            let styles = styles(d, &self.colouring, table);
+            let styles = styles(d, &self.colouring, table, self.timeline.as_ref());
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
-    }
-
-    /// Move the camera so the whole network is in view.
-    fn fit(&mut self) {
-        if let Some(d) = &self.dataset {
-            self.camera.frame(d.centre, d.radius, self.aspect);
-            self.fitted = Some(self.camera);
+        // Other matches may show now, and there's only room for some.
+        if !self.matching.alike.is_empty() {
+            self.connect();
         }
     }
 
@@ -363,22 +440,7 @@ impl App {
             return;
         }
         self.selected = node;
-        let mut chosen = Vec::new();
-        if let (Some(n), Some(d)) = (node, &self.dataset) {
-            let g = &d.network.graph;
-            let ids = g.outgoing(n).iter().chain(g.incoming(n));
-            chosen.extend(ids.map(|&id| g.links()[id as usize]));
-        }
-        self.renderer.set_chosen_links(&self.gpu.device, &chosen);
-        self.stale = true;
-    }
-
-    /// Select a node and turn the camera to it.
-    fn go_to(&mut self, node: u32) {
-        if let Some(d) = &self.dataset {
-            self.camera.focus = d.place(node);
-        }
-        self.select(Some(node));
+        self.scan();
     }
 
     /// One step of a running measurement.
@@ -400,6 +462,7 @@ impl App {
             self.settings.smooth = stage.smooth;
             self.fewer_when_moving = stage.automatic;
             self.turning = true;
+            self.glide = None;
             self.camera
                 .frame(dataset.centre, dataset.radius, self.aspect);
             self.camera.distance *= stage.distance;
@@ -418,7 +481,7 @@ impl App {
         self.settings.smooth = true;
         self.fewer_when_moving = true;
         self.turning = false;
-        self.fit();
+        self.jump_to_fit();
         if self.quit_after_bench {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -467,12 +530,20 @@ impl App {
 }
 
 /// How each node looks: its size, and its colour unless a search fades it.
-fn styles(dataset: &Dataset, colouring: &Colouring, table: &Table) -> Vec<NodeStyle> {
+fn styles(
+    dataset: &Dataset,
+    colouring: &Colouring,
+    table: &Table,
+    timeline: Option<&Timeline>,
+) -> Vec<NodeStyle> {
+    let is_shown =
+        |node: u32| !dataset.hidden[node as usize] && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
         let found = table.finds(node);
         let [r, g, b] = if found { colouring.of(node) } else { FADED };
         NodeStyle {
-            color: [r, g, b, 255],
+            // No opacity hides it, and its links with it.
+            color: [r, g, b, if is_shown(node) { 255 } else { 0 }],
             radius,
         }
     };
@@ -517,6 +588,7 @@ impl eframe::App for App {
         self.frames_ms.push_back(dt * 1e3);
 
         self.receive(&ctx);
+        self.receive_rule(&ctx);
         self.shortcuts(&ctx);
         self.renderer.update(&self.gpu.device);
         let gpu_ms = self.renderer.take_gpu_ms();
@@ -534,12 +606,34 @@ impl eframe::App for App {
             // After a pause (a hidden window, say) carry on, don't jump.
             self.camera.yaw += TURN_SPEED * dt.min(0.1);
         }
+        let played = self.timeline.as_mut().is_some_and(|t| t.step(dt.min(0.1)));
+        if played {
+            self.recolour();
+        }
+        if self.step_moving() || played {
+            ctx.request_repaint();
+        }
+        // The first frame after a pause is no reason to skip ahead.
+        if self.step_glide(dt.min(0.05)) {
+            ctx.request_repaint();
+        }
 
         egui::Panel::left("controls")
             .default_size(300.0)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.panel(ui));
             });
+        // Always there, even with nothing selected, so that selecting something
+        // doesn't resize the view.
+        if self.bench.is_none() {
+            egui::Panel::right("selection")
+                .default_size(300.0)
+                .show(ui, |ui| {
+                    ui.add_space(6.0);
+                    ui.heading("Selection");
+                    egui::ScrollArea::vertical().show(ui, |ui| self.selection_section(ui));
+                });
+        }
         if self.show_table && self.bench.is_none() {
             egui::Panel::bottom("table")
                 .resizable(true)
@@ -548,6 +642,13 @@ impl eframe::App for App {
                     ui.add_space(6.0);
                     self.table(ui);
                 });
+        }
+        if self.timeline.is_some() && self.bench.is_none() {
+            egui::Panel::bottom("time").show(ui, |ui| {
+                ui.add_space(4.0);
+                self.time_strip(ui);
+                ui.add_space(4.0);
+            });
         }
         egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
 

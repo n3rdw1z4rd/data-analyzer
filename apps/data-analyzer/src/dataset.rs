@@ -4,9 +4,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use da_core::Network;
+use da_analysis::alike::{self, Field};
+use da_analysis::axes::{Axis, Part};
+use da_analysis::place::{self, Places};
 use da_core::generate::Planted;
-use da_io::{Problems, Project};
+use da_core::{Network, Summary, Values};
+use da_io::{Problems, Project, Rows};
 use glam::Vec3;
 
 /// The ending of saved projects.
@@ -21,6 +24,109 @@ pub enum Source {
     Generate(Planted),
     /// Import a file, or open a project.
     File(PathBuf),
+    /// Import a table, saying what its rows are.
+    Table(PathBuf, Rows),
+}
+
+/// What decided where the nodes are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrangement {
+    /// Their links, or whoever made the file.
+    Links,
+    /// Their latitude and longitude.
+    Globe,
+    /// Columns along x, y and z.
+    Axes,
+    /// Nothing: they're scattered at random.
+    Scattered,
+}
+
+/// What decides where nodes go in one direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Along {
+    /// Nothing: they're all level.
+    Flat,
+    /// Their links.
+    Links,
+    /// A column.
+    Column {
+        /// Which one.
+        column: usize,
+        /// Which part, if it holds dates.
+        part: Part,
+        /// Whether powers of ten are equally far apart.
+        log: bool,
+    },
+}
+
+/// A column laid out along one direction.
+pub struct Lane {
+    /// What to call it.
+    pub title: String,
+    at: Vec<Option<f32>>,
+    /// It goes this far either side of the middle.
+    pub half: f32,
+    /// Places worth marking, from -1 to 1, and their labels.
+    pub ticks: Vec<(f32, String)>,
+}
+
+impl Arrangement {
+    /// The word for it in project files.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Links => "links",
+            Self::Globe => "globe",
+            Self::Axes => "axes",
+            Self::Scattered => "scattered",
+        }
+    }
+}
+
+/// Links that were made by a rule rather than read from a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleLinks {
+    /// The first of them. All links after it are from the rule as well.
+    pub from: usize,
+    /// The rule in words.
+    pub text: String,
+}
+
+/// What a network's links decide about how it's drawn.
+pub struct Looks {
+    radii: Vec<f32>,
+    draw_links: Vec<[u32; 2]>,
+    landmarks: Vec<u32>,
+    unlinked: usize,
+}
+
+impl Looks {
+    /// Takes a moment for a big network.
+    pub fn new(network: &Network) -> Self {
+        let nodes = 0..network.graph.node_count();
+        let radii = nodes
+            .clone()
+            .map(|n| 0.12 + 0.07 * (network.degree(n) as f32).sqrt())
+            .collect();
+
+        let strength = |id: u32| network.strength[id as usize];
+        let mut order: Vec<u32> = (0..network.strength.len() as u32).collect();
+        order.sort_unstable_by(|&a, &b| strength(b).total_cmp(&strength(a)).then(a.cmp(&b)));
+        let links = network.graph.links();
+        let draw_links = order.iter().map(|&id| links[id as usize]).collect();
+
+        let mut landmarks: Vec<u32> = nodes.collect();
+        // Without links, no node stands out.
+        landmarks.retain(|&n| network.degree(n) > 0);
+        let unlinked = network.names.len() - landmarks.len();
+        landmarks.sort_by_key(|&n| std::cmp::Reverse(network.degree(n)));
+        landmarks.truncate(LANDMARKS);
+        Self {
+            radii,
+            draw_links,
+            landmarks,
+            unlinked,
+        }
+    }
 }
 
 /// A network with everything needed to show it.
@@ -37,6 +143,34 @@ pub struct Dataset {
     pub problems: Problems,
     /// How it was being looked at when it was saved.
     pub view: BTreeMap<String, String>,
+    /// The table it's from and how its rows were read, if it's from one.
+    pub table: Option<(PathBuf, Rows)>,
+    /// What each column holds.
+    pub summaries: Vec<Summary>,
+    /// The details nodes can have in common.
+    pub fields: Vec<Field>,
+    /// The columns with latitude and longitude, if any.
+    pub coordinates: Option<(usize, usize)>,
+    /// The links that a rule made, if any.
+    pub rule: Option<RuleLinks>,
+    /// What decided the nodes' places.
+    pub arrangement: Arrangement,
+    /// What decides x, y and z, used when arranged along axes.
+    pub along: [Along; 3],
+    /// The columns along x, y and z. `None` where it isn't a column.
+    pub lanes: [Option<Lane>; 3],
+    /// The lowest x, y and z of any node.
+    lowest: Vec3,
+    /// Pull apart nodes that would share a spot on the axes.
+    pub spread: bool,
+    /// Whether each node has nothing to place it by.
+    pub missing: Vec<bool>,
+    /// Leave out nodes without links, unless no node has any.
+    hide_unlinked: bool,
+    /// How many nodes have no links.
+    pub unlinked: usize,
+    /// Whether each node is left out of the picture, for either reason.
+    pub hidden: Vec<bool>,
     /// Whether the nodes still need proper places.
     pub needs_layout: bool,
     pub positions: Vec<[f32; 4]>,
@@ -66,77 +200,407 @@ impl Dataset {
                     positions,
                     view,
                 } = da_io::project::open(path)?;
-                Ok(Self {
-                    saved_at: Some(path.clone()),
-                    view,
-                    ..Self::new(title_of(path), network, positions)
-                })
+                let mut dataset = Self::new(title_of(path), network, positions);
+                dataset.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
+                match view.get("arrangement").map(String::as_str) {
+                    // The file doesn't say who's hidden, but the columns do.
+                    Some("globe") => {
+                        dataset.place_on_globe();
+                    }
+                    Some("axes") => {
+                        dataset.spread = view.get("spread").is_none_or(|v| v != "false");
+                        let along = ["axis x", "axis y", "axis z"].map(|name| {
+                            let text = view.get(name).map_or("flat", String::as_str);
+                            dataset.read_along(text)
+                        });
+                        let places = dataset.positions.clone();
+                        dataset.place_on_axes(along, places);
+                    }
+                    other => {
+                        if other == Some("scattered") {
+                            dataset.arrangement = Arrangement::Scattered;
+                        }
+                        // Measured again, without the hidden ones.
+                        dataset.move_to(dataset.positions.clone());
+                    }
+                }
+                dataset.rule = view.get("rule links from").and_then(|from| {
+                    let from = from.parse().ok()?;
+                    let text = view.get("rule").cloned().unwrap_or_default();
+                    (from < dataset.draw_links.len()).then_some(RuleLinks { from, text })
+                });
+                dataset.saved_at = Some(path.clone());
+                dataset.view = view;
+                Ok(dataset)
             }
-            Source::File(path) => {
-                let import = da_io::import(path)?;
-                let positions = vec![[0.0; 4]; import.network.names.len()];
-                Ok(Self {
-                    problems: import.problems,
-                    needs_layout: true,
-                    ..Self::new(title_of(path), import.network, positions)
-                })
-            }
+            Source::File(path) => Self::import(path, None),
+            Source::Table(path, rows) => Self::import(path, Some(*rows)),
         }
     }
 
-    fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
-        let nodes = 0..network.graph.node_count();
-        let radii = nodes
-            .clone()
-            .map(|n| 0.12 + 0.07 * (network.degree(n) as f32).sqrt())
-            .collect();
-
-        let strength = |id: u32| network.strength[id as usize];
-        let mut order: Vec<u32> = (0..network.strength.len() as u32).collect();
-        order.sort_unstable_by(|&a, &b| strength(b).total_cmp(&strength(a)).then(a.cmp(&b)));
-        let links = network.graph.links();
-        let draw_links = order.iter().map(|&id| links[id as usize]).collect();
-
-        let mut landmarks: Vec<u32> = nodes.collect();
-        landmarks.sort_by_key(|&n| std::cmp::Reverse(network.degree(n)));
-        landmarks.truncate(LANDMARKS);
-
+    /// Import a file and find places for its nodes.
+    fn import(path: &Path, rows: Option<Rows>) -> Result<Self, String> {
+        let import = da_io::import(path, rows)?;
+        let (count, links) = (
+            import.network.names.len(),
+            import.network.graph.links().len(),
+        );
+        let positions = vec![[0.0; 4]; count];
         let mut dataset = Self {
-            network: Arc::new(network),
+            problems: import.problems,
+            table: import.rows.map(|rows| (path.to_path_buf(), rows)),
+            ..Self::new(title_of(path), import.network, positions)
+        };
+        let is_placed = dataset.place_on_globe();
+        dataset.needs_layout = !is_placed && links > 0;
+        if !is_placed && links == 0 {
+            dataset.scatter();
+        }
+        Ok(dataset)
+    }
+
+    /// Make a network ready to show, with its nodes at `positions`.
+    pub fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
+        let looks = Looks::new(&network);
+
+        let summaries: Vec<Summary> = network.columns.iter().map(|c| c.values.summary()).collect();
+        let mut dataset = Self {
             title,
             saved_at: None,
             problems: Problems::default(),
             view: BTreeMap::new(),
+            table: None,
+            fields: alike::fields(&network, &summaries),
+            summaries,
+            coordinates: network.coordinates(),
+            arrangement: Arrangement::Links,
+            rule: None,
+            along: if looks.draw_links.is_empty() {
+                [Along::Flat; 3]
+            } else {
+                [Along::Links; 3]
+            },
+            lanes: [None, None, None],
+            spread: true,
+            missing: vec![false; network.names.len()],
+            hide_unlinked: false,
+            unlinked: looks.unlinked,
+            hidden: vec![false; network.names.len()],
             needs_layout: false,
             positions: Vec::new(),
-            radii,
-            draw_links,
-            landmarks,
+            radii: looks.radii,
+            draw_links: looks.draw_links,
+            landmarks: looks.landmarks,
+            lowest: Vec3::ZERO,
             centre: Vec3::ZERO,
             radius: 1.0,
+            network: Arc::new(network),
         };
         dataset.move_to(positions);
         dataset
     }
 
-    /// Give the nodes new places.
+    /// Give the same nodes other links. They stay where they are.
+    pub fn relink(&mut self, network: Network, looks: Looks, rule: Option<RuleLinks>) {
+        self.network = Arc::new(network);
+        self.radii = looks.radii;
+        self.draw_links = looks.draw_links;
+        self.landmarks = looks.landmarks;
+        self.unlinked = looks.unlinked;
+        self.rule = rule;
+        self.update_hidden();
+        // The centre depends on who's shown.
+        self.move_to(self.positions.clone());
+    }
+
+    /// Scatter the nodes at random, for lack of anything better.
+    pub fn scatter(&mut self) {
+        self.arrangement = Arrangement::Scattered;
+        self.along = [Along::Flat; 3];
+        self.set_missing(vec![false; self.positions.len()]);
+        self.move_to(place::in_ball(self.positions.len(), 1));
+    }
+
+    /// Put the nodes on a globe by their coordinates, hiding any without.
+    /// Returns whether there are coordinates to go by.
+    pub fn place_on_globe(&mut self) -> bool {
+        let Some((lat, lon)) = self.coordinates else {
+            return false;
+        };
+        let columns = &self.network.columns;
+        let (Values::Number(lat), Values::Number(lon)) =
+            (&columns[lat].values, &columns[lon].values)
+        else {
+            return false;
+        };
+        let places = place::on_globe(lat, lon);
+        self.arrangement = Arrangement::Globe;
+        self.set_missing(places.missing);
+        self.move_to(places.at);
+        true
+    }
+
+    /// Put nodes along x, y and z as `along` says, hiding any without a value for
+    /// one of them. Directions that come from links are taken from `places`.
+    pub fn place_on_axes(&mut self, along: [Along; 3], places: Vec<[f32; 4]>) {
+        let count = self.network.names.len();
+        let mut missing = vec![false; count];
+        let half = self.half_size();
+        let axes = along.map(|a| self.axis(a));
+        // Degrees are equally long both ways on a map, or it would look
+        // stretched. Toward the poles, a degree of longitude covers less ground.
+        let mut halves = [half; 3];
+        if let Some((lat, lon)) = self.coordinates {
+            let find = |wanted| {
+                let is_it = |a: &Along| matches!(a, Along::Column { column, log: false, .. } if *column == wanted);
+                let i = along.iter().position(is_it)?;
+                Some((i, axes[i].as_ref()?))
+            };
+            if let (Some((y, lat)), Some((x, lon))) = (find(lat), find(lon)) {
+                let (tall, wide) = (lat.span(), lon.span() * lat.middle().to_radians().cos());
+                let most = tall.max(wide).max(f64::MIN_POSITIVE);
+                halves[y] = half * (tall / most) as f32;
+                halves[x] = half * (wide / most) as f32;
+            }
+        }
+        for (i, axis) in axes.into_iter().enumerate() {
+            self.lanes[i] = axis.map(|axis| Lane {
+                title: self.title_along(along[i]),
+                ticks: axis.ticks(),
+                at: axis.at,
+                half: halves[i],
+            });
+        }
+        for lane in self.lanes.iter().flatten() {
+            for (missing, at) in missing.iter_mut().zip(&lane.at) {
+                *missing |= at.is_none();
+            }
+        }
+        self.set_missing(missing);
+        self.along = along;
+        self.arrangement = Arrangement::Axes;
+        let places = self.along_axes(places);
+        self.move_to(places);
+    }
+
+    /// The column along one direction, if it's a column.
+    fn axis(&self, along: Along) -> Option<Axis> {
+        let Along::Column { column, part, log } = along else {
+            return None;
+        };
+        let values = &self.network.columns[column].values;
+        let limit = match self.coordinates {
+            Some((lat, _)) if lat == column => 90.0,
+            Some((_, lon)) if lon == column => 180.0,
+            _ => return Some(Axis::new(values, part, log)),
+        };
+        let Values::Number(degrees) = values else {
+            return None;
+        };
+        // Typos like a latitude of 5,000 would squash the rest.
+        let real = degrees.iter().map(|d| d.filter(|d| d.abs() <= limit));
+        Some(Axis::new(&Values::Number(real.collect()), part, log))
+    }
+
+    fn title_along(&self, along: Along) -> String {
+        match along {
+            Along::Flat => "flat".into(),
+            Along::Links => "links".into(),
+            Along::Column { column, part, log } => {
+                let name = &self.network.columns[column].name;
+                let detail = if log { "log" } else { part.word() };
+                if detail.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{name} ({detail})")
+                }
+            }
+        }
+    }
+
+    /// Put nodes in line with the axes, keeping `places` only in the directions
+    /// that come from links.
+    pub fn along_axes(&self, mut places: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+        for (node, place) in places.iter_mut().enumerate() {
+            for i in 0..3 {
+                match (&self.lanes[i], self.along[i]) {
+                    (Some(lane), _) => place[i] = lane.at[node].map_or(0.0, |at| at * lane.half),
+                    (None, Along::Links) => {}
+                    (None, _) => place[i] = 0.0,
+                }
+            }
+        }
+        // Links already keep nodes apart.
+        if !self.spread || self.along.contains(&Along::Links) {
+            return places;
+        }
+        let mut places = Places {
+            at: places,
+            missing: self.missing.clone(),
+        };
+        place::spread(&mut places);
+        places.at
+    }
+
+    /// How far axes go either side of the middle: more for more nodes.
+    fn half_size(&self) -> f32 {
+        (0.35 * (self.network.names.len() as f32).sqrt()).clamp(15.0, 400.0)
+    }
+
+    /// Where the axes meet: the low end of each.
+    pub fn corner(&self) -> [f32; 3] {
+        std::array::from_fn(|i| match (&self.lanes[i], self.along[i]) {
+            (Some(lane), _) => -lane.half,
+            (None, Along::Links) => self.lowest[i],
+            _ => 0.0,
+        })
+    }
+
+    /// Whether a column's numbers are so uneven that a log scale shows them best.
+    pub fn suits_log(&self, column: usize) -> bool {
+        let Values::Number(values) = &self.network.columns[column].values else {
+            return false;
+        };
+        let mut known: Vec<f64> = values.iter().flatten().copied().collect();
+        if known.is_empty() || known.iter().any(|v| *v < 0.0) {
+            return false;
+        }
+        let middle = known.len() / 2;
+        let (_, &mut median, _) = known.select_nth_unstable_by(middle, f64::total_cmp);
+        let most = known.iter().copied().fold(0.0, f64::max);
+        median > 0.0 && most > 1_000.0 * median
+    }
+
+    /// Write down what decides one direction, for project files.
+    pub fn write_along(&self, along: Along) -> String {
+        match along {
+            Along::Flat => "flat".into(),
+            Along::Links => "links".into(),
+            Along::Column { column, part, log } => {
+                let name = &self.network.columns[column].name;
+                let scale = if log { "log" } else { "even" };
+                format!("column|{}|{scale}|{name}", part.word())
+            }
+        }
+    }
+
+    /// The reverse of [`Self::write_along`]. Anything senseless is flat.
+    fn read_along(&self, text: &str) -> Along {
+        if text == "links" {
+            return Along::Links;
+        }
+        let parts: Vec<&str> = text.splitn(4, '|').collect();
+        let ["column", part, scale, name] = parts[..] else {
+            return Along::Flat;
+        };
+        let column = self.network.columns.iter().position(|c| c.name == name);
+        let part = Part::ALL.into_iter().find(|p| p.word() == part);
+        match (column, part) {
+            (Some(column), Some(part)) => {
+                // Only dates have parts, and only numbers have a log scale.
+                let values = &self.network.columns[column].values;
+                let is_date = matches!(values, Values::Time(_));
+                Along::Column {
+                    column,
+                    part: if is_date { part } else { Part::Whole },
+                    log: scale == "log" && matches!(values, Values::Number(_)),
+                }
+            }
+            _ => Along::Flat,
+        }
+    }
+
+    /// Say which nodes have nothing to place them by.
+    pub fn set_missing(&mut self, missing: Vec<bool>) {
+        self.missing = missing;
+        self.update_hidden();
+    }
+
+    /// Whether nodes without links are left out.
+    pub fn hides_unlinked(&self) -> bool {
+        self.hide_unlinked && !self.draw_links.is_empty()
+    }
+
+    /// Leave out nodes without links, or show them. Everyone needs new places
+    /// afterwards: hidden nodes don't keep theirs.
+    pub fn set_hide_unlinked(&mut self, hide: bool) {
+        self.hide_unlinked = hide;
+        self.update_hidden();
+    }
+
+    fn update_hidden(&mut self) {
+        let hides = self.hides_unlinked();
+        let network = &self.network;
+        let nodes = self.missing.iter().zip(0..);
+        let is_hidden = |(&missing, n)| missing || (hides && network.degree(n) == 0);
+        self.hidden = nodes.map(is_hidden).collect();
+    }
+
+    /// How many nodes have nothing to place them by.
+    pub fn missing_count(&self) -> usize {
+        self.missing.iter().filter(|h| **h).count()
+    }
+
+    /// Give the nodes new places. Hidden ones go to the middle, out of the way of
+    /// anything that asks where they are.
     pub fn move_to(&mut self, positions: Vec<[f32; 4]>) {
         self.positions = positions;
         let at = |p: &[f32; 4]| Vec3::new(p[0], p[1], p[2]);
-        let count = self.positions.len();
-        self.centre = self.positions.iter().map(at).sum::<Vec3>() / count.max(1) as f32;
-        let mut distances: Vec<f32> = self
+        let all = self.positions.iter().zip(&self.hidden);
+        let shown = all.filter(|(_, hidden)| !**hidden);
+        let places: Vec<Vec3> = shown.map(|(place, _)| at(place)).collect();
+        let count = places.len();
+        self.centre = places.iter().sum::<Vec3>() / count.max(1) as f32;
+        let lowest = places.iter().copied().reduce(Vec3::min);
+        self.lowest = lowest.unwrap_or_default();
+        let mut distances: Vec<f32> = places.iter().map(|p| self.centre.distance(*p)).collect();
+        let middle = self.centre.extend(0.0).to_array();
+        for (place, _) in self
             .positions
-            .iter()
-            .map(|p| self.centre.distance(at(p)))
-            .collect();
+            .iter_mut()
+            .zip(&self.hidden)
+            .filter(|(_, h)| **h)
+        {
+            *place = middle;
+        }
         self.radius = 1.0;
         if count > 0 {
-            // Leave out the farthest few, which would make the rest look tiny.
-            let nearly_all = count * 999 / 1000;
+            let nearly_all = ((count - 1) as f32 * self.nearly_all()) as usize;
             let (_, radius, _) = distances.select_nth_unstable_by(nearly_all, f32::total_cmp);
             self.radius = radius.max(1.0);
         }
+    }
+
+    /// The share of nodes that has to be in view when looking at everything. The
+    /// farthest few would make the rest look tiny; on a globe that's more, or the
+    /// far side would decide.
+    pub fn nearly_all(&self) -> f32 {
+        match self.arrangement {
+            Arrangement::Globe => 0.95,
+            _ => 0.999,
+        }
+    }
+
+    /// Where all nodes are that aren't hidden.
+    pub fn shown_places(&self) -> impl Iterator<Item = Vec3> {
+        let all = self.positions.iter().zip(&self.hidden);
+        let shown = all.filter(|(_, hidden)| !**hidden);
+        shown.map(|([x, y, z, _], _)| Vec3::new(*x, *y, *z))
+    }
+
+    /// Both ends of every axis, if there are any.
+    pub fn axis_ends(&self) -> Vec<Vec3> {
+        if self.arrangement != Arrangement::Axes {
+            return Vec::new();
+        }
+        let corner = self.corner();
+        let lanes = self.lanes.iter().enumerate();
+        let ends = lanes.filter_map(|(i, lane)| {
+            let mut end = corner;
+            end[i] = lane.as_ref()?.half * 1.1;
+            Some(Vec3::from(end))
+        });
+        ends.chain([Vec3::from(corner)]).collect()
     }
 
     /// Where a node is, in the three dimensions that are shown.
@@ -199,6 +663,173 @@ mod tests {
     #[test]
     fn a_single_node_works() {
         assert!(sample(1, 0, 1).radius >= 1.0);
+    }
+
+    #[test]
+    fn tables_with_coordinates_go_on_a_globe() {
+        let path = std::env::temp_dir().join(format!("da-app-{}.csv", std::process::id()));
+        std::fs::write(&path, "town,lat,lon\nx,10,20\ny,NA,5\nz,11,21\n").unwrap();
+        let d = Dataset::load(&Source::File(path.clone())).unwrap();
+        assert_eq!(d.arrangement, Arrangement::Globe);
+        assert_eq!((d.missing_count(), d.hidden[1]), (1, true));
+        assert!(!d.needs_layout && d.table.is_some());
+        // The hidden one doesn't pull the centre toward the middle of the globe.
+        assert!(d.centre.length() > 29.0 && d.place(1).distance(d.centre) < 1e-3);
+        let d = Dataset::load(&Source::Table(path.clone(), Rows::Links)).unwrap();
+        assert!(d.needs_layout && d.arrangement == Arrangement::Links);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// Four towns; the last has no size.
+    fn towns() -> Dataset {
+        let text = "town,size,kind,lat,lon\na,1,x,0,0\nb,10,y,60,30\nc,100,x,30,15\nd,,x,0,0\n";
+        let folder = std::env::temp_dir();
+        let unique = std::thread::current()
+            .name()
+            .unwrap_or("x")
+            .replace(':', "-");
+        let path = folder.join(format!("da-{}-{unique}.csv", std::process::id()));
+        std::fs::write(&path, text).unwrap();
+        let d = Dataset::load(&Source::File(path.clone())).unwrap();
+        std::fs::remove_file(path).unwrap();
+        d
+    }
+
+    fn column(d: &Dataset, name: &str, log: bool) -> Along {
+        Along::Column {
+            column: d
+                .network
+                .columns
+                .iter()
+                .position(|c| c.name == name)
+                .unwrap(),
+            part: Part::Whole,
+            log,
+        }
+    }
+
+    #[test]
+    fn columns_decide_places() {
+        let mut d = towns();
+        let along = [
+            column(&d, "size", true),
+            column(&d, "kind", false),
+            Along::Flat,
+        ];
+        d.place_on_axes(along, d.positions.clone());
+        let half = d.half_size();
+        assert_eq!(d.place(0), Vec3::new(-half, -half, 0.0));
+        assert_eq!(d.place(1), Vec3::new(0.0, half, 0.0));
+        assert_eq!(d.place(2), Vec3::new(half, -half, 0.0));
+        assert_eq!(d.hidden, [false, false, false, true]);
+        assert_eq!(d.corner(), [-half, -half, 0.0]);
+        // What's saved can be read back.
+        for a in along.into_iter().chain([Along::Links]) {
+            assert_eq!(d.read_along(&d.write_along(a)), a);
+        }
+        assert_eq!(d.read_along("column||even|gone"), Along::Flat);
+        let kind = d.read_along("column|month of year|log|kind");
+        assert_eq!(kind, column(&d, "kind", false));
+    }
+
+    #[test]
+    fn maps_keep_their_shape() {
+        let mut d = towns();
+        let along = [
+            column(&d, "lon", false),
+            column(&d, "lat", false),
+            Along::Flat,
+        ];
+        d.place_on_axes(along, d.positions.clone());
+        let size = |i: usize| d.lanes[i].as_ref().unwrap().half;
+        // 30 degrees by 60, at a middle latitude of 30.
+        let expected = 0.5 * 30f32.to_radians().cos();
+        assert!((size(0) / size(1) - expected).abs() < 1e-3);
+        // Two towns at the same spot are pulled apart.
+        assert_ne!(d.place(0), d.place(3));
+        d.spread = false;
+        d.place_on_axes(along, d.positions.clone());
+        assert_eq!(d.place(0), d.place(3));
+    }
+
+    #[test]
+    fn links_can_decide_some_directions() {
+        let mut d = towns();
+        let along = [column(&d, "size", false), Along::Links, Along::Flat];
+        let places = vec![[7.0, 8.0, 9.0, 0.0]; 4];
+        d.place_on_axes(along, places);
+        assert_eq!(d.place(2), Vec3::new(d.half_size(), 8.0, 0.0));
+    }
+
+    #[test]
+    fn nodes_without_links_can_be_hidden() {
+        let mut d = towns();
+        // Without any links that would hide everyone, so it does nothing.
+        d.set_hide_unlinked(true);
+        assert_eq!((d.hides_unlinked(), d.unlinked), (false, 4));
+        assert_eq!(d.hidden, [false; 4]);
+        let mut network = (*d.network).clone();
+        network.graph = da_core::Graph::new(4, vec![[1, 3]]).unwrap();
+        network.strength = vec![1.0];
+        let looks = Looks::new(&network);
+        d.relink(network, looks, None);
+        assert_eq!(
+            (d.hidden.clone(), d.unlinked),
+            (vec![true, false, true, false], 2)
+        );
+        // It adds to those without a value: here node 3 has no size.
+        let along = [column(&d, "size", true), Along::Flat, Along::Flat];
+        d.place_on_axes(along, d.positions.clone());
+        assert_eq!(d.hidden, [true, false, true, true]);
+        assert_eq!(d.missing_count(), 1);
+        d.set_hide_unlinked(false);
+        assert_eq!(d.hidden, [false, false, false, true]);
+    }
+
+    #[test]
+    fn rule_links_survive_saving() {
+        let mut d = towns();
+        let mut network = (*d.network).clone();
+        network.graph = da_core::Graph::new(4, vec![[0, 1], [0, 3], [1, 2]]).unwrap();
+        network.strength = vec![1.0; 3];
+        let looks = Looks::new(&network);
+        let places = d.positions.clone();
+        let rule = RuleLinks {
+            from: 1,
+            text: "kind".into(),
+        };
+        d.relink(network, looks, Some(rule.clone()));
+        assert_eq!((d.draw_links.len(), &d.positions), (3, &places));
+        assert!(d.radii[2] < d.radii[0]);
+
+        let path = std::env::temp_dir().join(format!("da-{}-rule.network", std::process::id()));
+        let save = |from: &str| {
+            let view = [("rule links from", from), ("rule", "kind")];
+            let view = view.map(|(k, v)| (k.to_string(), v.to_string())).into();
+            da_io::project::save(&path, &d.network, &d.positions, &view).unwrap();
+            Dataset::load(&Source::File(path.clone())).unwrap().rule
+        };
+        assert_eq!(save("1"), Some(rule));
+        // Nonsense is ignored.
+        assert_eq!(save("99"), None);
+        assert_eq!(save("-1"), None);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_saved_globe_still_hides_the_same_nodes() {
+        let path = std::env::temp_dir().join(format!("da-globe-{}.csv", std::process::id()));
+        std::fs::write(&path, "town,lat,lon\nx,10,20\ny,NA,5\nz,11,21\n").unwrap();
+        let before = Dataset::load(&Source::File(path.clone())).unwrap();
+        let saved = path.with_extension(PROJECT);
+        let view = BTreeMap::from([("arrangement".into(), before.arrangement.word().into())]);
+        da_io::project::save(&saved, &before.network, &before.positions, &view).unwrap();
+        let after = Dataset::load(&Source::File(saved.clone())).unwrap();
+        assert_eq!(after.arrangement, Arrangement::Globe);
+        assert_eq!(after.hidden, before.hidden);
+        assert_eq!(after.positions, before.positions);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(saved).unwrap();
     }
 
     #[test]

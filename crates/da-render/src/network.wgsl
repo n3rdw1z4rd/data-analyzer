@@ -42,6 +42,11 @@ fn cropped(clip: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(clip.xy * view.crop.xy + view.crop.zw * clip.w, clip.zw);
 }
 
+// Nodes without any opacity aren't drawn, and neither are their links.
+fn is_hidden(node: u32) -> bool {
+    return (styles[node].color >> 24u) == 0u;
+}
+
 struct Node {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -56,6 +61,10 @@ fn node_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: 
     let style = styles[id];
     out.color = unpack4x8unorm(style.color).rgb;
     out.uv = corner(vertex);
+    if is_hidden(id) {
+        out.clip = NOWHERE;
+        return out;
+    }
     let clip = view.view_proj * vec4<f32>(positions[id].xyz, 1.0);
     if clip.w <= view.near {
         out.clip = NOWHERE;
@@ -108,12 +117,11 @@ struct Link {
     @location(1) opacity: f32,
 }
 
-fn link_corner(vertex: u32, id: u32, width: f32) -> Link {
+fn link_corner(vertex: u32, ends: vec2<u32>, width: f32) -> Link {
     var out: Link;
-    let ends = links[id];
     var a = view.view_proj * vec4<f32>(positions[ends.x].xyz, 1.0);
     var b = view.view_proj * vec4<f32>(positions[ends.y].xyz, 1.0);
-    if a.w <= view.near && b.w <= view.near {
+    if (a.w <= view.near && b.w <= view.near) || is_hidden(ends.x) || is_hidden(ends.y) {
         out.clip = NOWHERE;
         return out;
     }
@@ -152,18 +160,26 @@ fn link_corner(vertex: u32, id: u32, width: f32) -> Link {
 @vertex
 fn link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: u32) -> Link {
     let link = u32(f32(id) * view.link_step);
-    var out = link_corner(vertex, link, view.link_width);
+    var out = link_corner(vertex, links[link], view.link_width);
     out.opacity *= view.link_opacity;
     return out;
 }
 
-// Links of the selected node: wider, solid, near white, and in front of
-// everything but that node.
+// Links of the selected node: wider and in front of everything but that node.
+// Each takes two entries: its ends, then its colour. Without a colour they're
+// solid and near white.
 @vertex
 fn chosen_link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: u32) -> Link {
-    var out = link_corner(vertex, id, max(view.link_width, 1.5 * view.pixel_ratio));
-    out.color = mix(out.color, vec3<f32>(1.0), 0.6);
-    out.opacity = max(out.opacity, 0.7);
+    let width = max(view.link_width, 1.5 * view.pixel_ratio);
+    var out = link_corner(vertex, links[id * 2u], width);
+    let color = unpack4x8unorm(links[id * 2u + 1u].x);
+    if color.a > 0.0 {
+        out.color = color.rgb;
+        out.opacity = color.a;
+    } else {
+        out.color = mix(out.color, vec3<f32>(1.0), 0.6);
+        out.opacity = max(out.opacity, 0.7);
+    }
     out.clip.z = out.clip.w * 0.999;
     return out;
 }

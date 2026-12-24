@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use da_analysis::layout::{Layout, Next};
+use da_analysis::layout::{Layout, Next, only_linked};
 use da_core::Network;
 use eframe::egui;
 
@@ -69,9 +69,18 @@ pub struct LayoutNews {
 }
 
 impl LayoutJob {
-    /// Start laying out `network`.
-    pub fn start(ctx: &egui::Context, network: Arc<Network>) -> Self {
-        let layout = Layout::default();
+    /// Start laying out `network`, in the directions (x, y, z) that are free. With
+    /// `linked_only`, nodes without links stay out of it, in the middle.
+    pub fn start(
+        ctx: &egui::Context,
+        network: Arc<Network>,
+        free: [bool; 3],
+        linked_only: bool,
+    ) -> Self {
+        let layout = Layout {
+            free,
+            ..Layout::default()
+        };
         let job = Self {
             news: Arc::default(),
             stop: Arc::default(),
@@ -80,9 +89,22 @@ impl LayoutJob {
         let (news, stop, ctx) = (job.news.clone(), job.stop.clone(), ctx.clone());
         std::thread::spawn(move || {
             let mut shown = Instant::now();
+            let some = linked_only.then(|| only_linked(&network.graph));
+            let graph = some.as_ref().map_or(&network.graph, |(_, graph)| graph);
+            // Back to one place for every node.
+            let for_all = |places: Vec<[f32; 4]>| match &some {
+                None => places,
+                Some((nodes, _)) => {
+                    let mut all = vec![[0.0; 4]; network.names.len()];
+                    for (&node, place) in nodes.iter().zip(places) {
+                        all[node as usize] = place;
+                    }
+                    all
+                }
+            };
             let mut work = || {
-                layout.run(&network.graph, |step, so_far| {
-                    let places = (shown.elapsed() > SHOW_EVERY).then(so_far);
+                layout.run(graph, |step, so_far| {
+                    let places = (shown.elapsed() > SHOW_EVERY).then(|| for_all(so_far()));
                     if places.is_some() {
                         shown = Instant::now();
                     }
@@ -110,7 +132,7 @@ impl LayoutJob {
                 Err(_) => work(),
             };
             let mut news = news.lock().expect("no thread panicked");
-            news.places = Some(places);
+            news.places = Some(for_all(places));
             news.finished = true;
             drop(news);
             ctx.request_repaint();
@@ -183,14 +205,32 @@ mod tests {
 
     #[test]
     fn a_layout_finishes() {
-        let job = LayoutJob::start(&egui::Context::default(), network(300));
+        let job = LayoutJob::start(&egui::Context::default(), network(300), [true; 3], false);
         assert_eq!(wait(&job).len(), 300);
         assert_eq!(job.progress(), 1.0);
     }
 
     #[test]
+    fn a_layout_can_skip_nodes_without_links() {
+        let mut network = (*network(300)).clone();
+        // 300 nodes with links, and 50 without.
+        network.graph = da_core::Graph::new(350, network.graph.links().to_vec()).unwrap();
+        network.names = (0..350).map(|i| i.to_string()).collect();
+        let is_linked = |n: usize| network.degree(n as u32) > 0;
+        let job = LayoutJob::start(
+            &egui::Context::default(),
+            network.clone().into(),
+            [true; 3],
+            true,
+        );
+        let places = wait(&job);
+        assert_eq!(places.len(), 350);
+        assert!((0..350).all(|n| (places[n] != [0.0; 4]) == is_linked(n)));
+    }
+
+    #[test]
     fn a_layout_can_be_stopped() {
-        let job = LayoutJob::start(&egui::Context::default(), network(20_000));
+        let job = LayoutJob::start(&egui::Context::default(), network(20_000), [true; 3], false);
         job.stop();
         assert_eq!(wait(&job).len(), 20_000);
         assert!(job.progress() < 1.0);

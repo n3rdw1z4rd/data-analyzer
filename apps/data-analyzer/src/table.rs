@@ -12,6 +12,8 @@ enum Key {
     Name,
     LinksOut,
     LinksIn,
+    /// All of them, in and out.
+    Links,
     /// One of the network's columns.
     Detail(usize),
 }
@@ -24,6 +26,8 @@ pub struct Table {
     pub focus_search: bool,
     sort: Key,
     descending: bool,
+    /// Whether links have no direction that means anything.
+    is_two_way: bool,
     /// The nodes to show, in order.
     rows: Vec<u32>,
     /// For each node, whether the search found it. Empty without a search.
@@ -42,19 +46,30 @@ pub struct Events {
 }
 
 impl Table {
-    /// A table of every node, busiest first.
-    pub fn new(network: &Network) -> Self {
+    /// A table of every node, busiest first. Links that `is_two_way` are counted
+    /// without telling in from out.
+    pub fn new(network: &Network, is_two_way: bool) -> Self {
         let mut table = Self {
             search: String::new(),
             focus_search: false,
-            sort: Key::LinksIn,
+            sort: if is_two_way { Key::Links } else { Key::LinksIn },
             descending: true,
+            is_two_way,
             rows: Vec::new(),
             found: Vec::new(),
             scroll_to: None,
         };
         table.update(network);
         table
+    }
+
+    /// The nodes have other links now. Keeps the search, and the order if it can.
+    pub fn links_changed(&mut self, network: &Network, is_two_way: bool) {
+        self.is_two_way = is_two_way;
+        if matches!(self.sort, Key::Links | Key::LinksIn | Key::LinksOut) {
+            self.sort = if is_two_way { Key::Links } else { Key::LinksIn };
+        }
+        self.update(network);
     }
 
     /// Whether a node should stand out: everything does without a search.
@@ -88,6 +103,8 @@ impl Table {
                 has(&network.names[n as usize])
                     || network.columns.iter().any(|c| match &c.values {
                         Values::Text(values) => has(&values[n as usize]),
+                        // Dates are searched as they're shown: "1997-03-13".
+                        Values::Time(_) => has(&c.values.show(n)),
                         Values::Number(_) => false,
                     })
             }));
@@ -104,7 +121,7 @@ impl Table {
     /// Sort by `key`, or turn the order around if it already is.
     fn sort_by(&mut self, key: Key) {
         // Numbers are most interesting from the top, words from A.
-        let descending = matches!(key, Key::LinksIn | Key::LinksOut);
+        let descending = matches!(key, Key::Links | Key::LinksIn | Key::LinksOut);
         self.descending = if self.sort == key {
             !self.descending
         } else {
@@ -147,11 +164,12 @@ impl Table {
         }
         ui.add_space(4.0);
 
-        let mut headings = vec![
-            ("name", Key::Name),
-            ("links in", Key::LinksIn),
-            ("links out", Key::LinksOut),
-        ];
+        let mut headings = vec![("name", Key::Name)];
+        if self.is_two_way {
+            headings.push(("links", Key::Links));
+        } else if !network.graph.links().is_empty() {
+            headings.extend([("links in", Key::LinksIn), ("links out", Key::LinksOut)]);
+        }
         let details = network.columns.iter().enumerate();
         headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
 
@@ -162,7 +180,7 @@ impl Table {
             .auto_shrink(false)
             .column(Column::initial(260.0).clip(true).resizable(true))
             .columns(
-                Column::initial(110.0).clip(true).resizable(true),
+                Column::initial(130.0).clip(true).resizable(true),
                 headings.len() - 1,
             );
         if let Some(row) = self.scroll_to.take() {
@@ -218,6 +236,7 @@ fn cell(network: &Network, key: Key, node: u32) -> String {
         Key::Name => network.names[node as usize].clone(),
         Key::LinksOut => network.graph.outgoing(node).len().to_string(),
         Key::LinksIn => network.graph.incoming(node).len().to_string(),
+        Key::Links => network.degree(node).to_string(),
         Key::Detail(c) => network.columns[c].values.show(node),
     }
 }
@@ -229,8 +248,11 @@ fn compare(network: &Network, key: Key, a: u32, b: u32) -> Ordering {
         Key::Name => compare_text(&network.names[a as usize], &network.names[b as usize]),
         Key::LinksOut => graph.outgoing(a).len().cmp(&graph.outgoing(b).len()),
         Key::LinksIn => graph.incoming(a).len().cmp(&graph.incoming(b).len()),
+        Key::Links => network.degree(a).cmp(&network.degree(b)),
         Key::Detail(c) => match &network.columns[c].values {
             Values::Text(v) => compare_text(&v[a as usize], &v[b as usize]),
+            // Rust: `None` counts as less than any `Some`.
+            Values::Time(v) => v[a as usize].cmp(&v[b as usize]),
             Values::Number(v) => match (v[a as usize], v[b as usize]) {
                 (Some(a), Some(b)) => a.total_cmp(&b),
                 // Unknown counts as smallest.
@@ -280,13 +302,27 @@ mod tests {
 
     #[test]
     fn starts_with_the_busiest() {
-        assert_eq!(Table::new(&network()).rows(), [1, 0, 2, 3]);
+        assert_eq!(Table::new(&network(), false).rows(), [1, 0, 2, 3]);
+    }
+
+    #[test]
+    fn keeps_the_search_when_links_change() {
+        let mut network = network();
+        let mut table = Table::new(&network, false);
+        table.search = "git".into();
+        table.update(&network);
+        assert_eq!(table.rows(), [1, 2]);
+        network.graph = Graph::new(4, vec![[2, 0], [2, 3]]).unwrap();
+        table.links_changed(&network, true);
+        assert_eq!((table.rows(), table.sort), (&[2, 1][..], Key::Links));
+        table.links_changed(&network, false);
+        assert_eq!(table.sort, Key::LinksIn);
     }
 
     #[test]
     fn searches_names_and_details() {
         let network = network();
-        let mut table = Table::new(&network);
+        let mut table = Table::new(&network, false);
         assert!(!table.is_searching() && table.finds(3));
         for (search, expected) in [("SERDE", vec![2]), (" git ", vec![1, 2]), ("zzz", vec![])] {
             table.search = search.into();
@@ -299,7 +335,7 @@ mod tests {
     #[test]
     fn sorts_every_kind_of_column() {
         let network = network();
-        let mut table = Table::new(&network);
+        let mut table = Table::new(&network, false);
         for (key, expected) in [
             (Key::Name, [1, 0, 2, 3]),
             (Key::Detail(0), [1, 2, 0, 3]),

@@ -102,6 +102,14 @@ fn write(
                         }
                     }
                 }
+                Values::Time(values) => {
+                    add_column.execute(params![id, column.name, "time"])?;
+                    for (node, value) in values.iter().enumerate() {
+                        if let Some(v) = value {
+                            add.execute(params![id, node as i64, v])?;
+                        }
+                    }
+                }
                 Values::Text(values) => {
                     add_column.execute(params![id, column.name, "text"])?;
                     for (node, value) in values.iter().enumerate() {
@@ -178,6 +186,7 @@ fn read(db: &Connection) -> rusqlite::Result<Result<Project, String>> {
         let id: i64 = row.get(0)?;
         let mut values = match row.get::<_, String>(2)?.as_str() {
             "number" => Values::Number(vec![None; names.len()]),
+            "time" => Values::Time(vec![None; names.len()]),
             "text" => Values::Text(vec![String::new(); names.len()]),
             other => return Ok(Err(format!("a column has the unknown type {other:?}"))),
         };
@@ -189,6 +198,7 @@ fn read(db: &Connection) -> rusqlite::Result<Result<Project, String>> {
             }
             match &mut values {
                 Values::Number(v) => v[node as usize] = Some(detail.get(1)?),
+                Values::Time(v) => v[node as usize] = Some(detail.get(1)?),
                 Values::Text(v) => v[node as usize] = detail.get(1)?,
             }
         }
@@ -251,6 +261,7 @@ mod tests {
             vec![0.1, 2.0],
             vec![
                 column("age", Values::Number(vec![Some(0.1), None, Some(-3.0)])),
+                column("seen", Values::Time(vec![None, Some(-5), Some(i64::MAX)])),
                 column(
                     "kind",
                     Values::Text(vec!["x".into(), String::new(), "y".into()]),

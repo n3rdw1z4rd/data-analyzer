@@ -29,7 +29,7 @@ on the same build and data gives the same answer.
 | App and UI | eframe / egui | Mostly panels, tables and filters around one 3D view |
 | 3D | Our own wgpu renderer | A network is a few large buffers, not a scene of objects |
 | Project file | SQLite | One file, safe writes, simple migrations |
-| Import | CSV and TSV links, plus `Cargo.lock`. Later: Parquet, and tables of node details | Covers general data and the first dataset |
+| Import | CSV and TSV tables of links or of nodes with details, plus `Cargo.lock`. Later: Parquet | Covers general data and the first dataset |
 
 Left out until something needs them: DuckDB (if filtering gets slow), GPU layout
 (if the CPU layout misses its target), a web build, live data, multi-user work.
@@ -208,6 +208,18 @@ the same ones.
      mustn't imply that it does.
 2. **Generated networks** with planted communities, anomalies and changes, at any
    size. These have known answers, so they measure whether the analytics work.
+
+## Before milestone 3: connections of your own
+
+Real data often has no links. Finding them comes before analysing them.
+
+1. **Done:** the camera orbits and zooms around the selection.
+2. **Done:** any table can be opened, with its columns recognised and coordinates put on
+   a globe.
+3. **Done:** any column can decide x, y, z or time, with a time slider.
+4. **Done:** tick a node's details to connect it to every node that shares them.
+5. **Done:** what's ticked can become links between all nodes, with a count first and a
+   limit.
 
 ## Milestones
 

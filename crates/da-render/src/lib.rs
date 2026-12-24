@@ -9,4 +9,4 @@ mod camera;
 mod renderer;
 
 pub use camera::OrbitCamera;
-pub use renderer::{FrameInput, NetworkRenderer, NodeStyle, Settings, UnsupportedGpu};
+pub use renderer::{ChosenLink, FrameInput, NetworkRenderer, NodeStyle, Settings, UnsupportedGpu};

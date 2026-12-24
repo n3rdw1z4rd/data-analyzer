@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 
-use da_core::{Network, Values};
+use da_core::{Kind, Network, Summary, Values};
 use eframe::egui;
 
 /// The commonest values get a colour each; the rest share grey. More colours
 /// than this can't be told apart reliably.
-const COLOURS: [[u8; 3]; 8] = [
+pub const COLOURS: [[u8; 3]; 8] = [
     [0x33, 0x8c, 0xed],
     [0xe7, 0x66, 0x24],
     [0x00, 0xa8, 0x88],
@@ -17,10 +17,34 @@ const COLOURS: [[u8; 3]; 8] = [
     [0x98, 0x87, 0xef],
     [0xeb, 0x62, 0x63],
 ];
-const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
+/// Everything that doesn't get one of them.
+pub const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
 /// For nodes a search didn't find. Links take their nodes' colours, so they
 /// fade too.
 pub const FADED: [u8; 3] = [0x2c, 0x2e, 0x33];
+
+/// The column to colour by at first: the first that sorts nodes into groups,
+/// preferably without nearly all of them in one.
+pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
+    let groups: Vec<usize> = (0..summaries.len())
+        .filter(|&i| summaries[i].kind == Kind::Category)
+        .collect();
+    let is_varied = |i: usize| {
+        let Values::Text(values) = &network.columns[i].values else {
+            return false;
+        };
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for value in values.iter().filter(|v| !v.is_empty()) {
+            *counts.entry(value).or_default() += 1;
+        }
+        counts
+            .values()
+            .max()
+            .is_some_and(|most| most * 2 < values.len())
+    };
+    let varied = groups.iter().copied().find(|&i| is_varied(i));
+    varied.or(groups.first().copied())
+}
 
 /// Which colour each node gets, and what the colours mean.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -40,7 +64,7 @@ impl Colouring {
     pub fn new(network: &Network, column: Option<usize>) -> Self {
         let values = column.and_then(|c| match &network.columns.get(c)?.values {
             Values::Text(values) => Some(values),
-            Values::Number(_) => None,
+            Values::Number(_) | Values::Time(_) => None,
         });
         let Some(values) = values else {
             return Self {
@@ -129,6 +153,32 @@ mod tests {
         let c = Colouring::new(&network(&values), Some(0));
         assert_eq!(c.groups.len(), 8);
         assert_eq!(c.of(19), OTHER);
+    }
+
+    #[test]
+    fn starts_with_the_most_telling_column() {
+        let mut net = network(&["us", "us", "us", "ca"]);
+        let kinds = ["disc", "disc", "light", "light"]
+            .map(String::from)
+            .to_vec();
+        let best = |net: &Network| {
+            let summaries: Vec<_> = net.columns.iter().map(|c| c.values.summary()).collect();
+            best_column(net, &summaries)
+        };
+        assert_eq!(best(&net), Some(0), "all there is");
+        net.columns.push(Column {
+            name: "shape".into(),
+            values: Values::Text(kinds),
+        });
+        assert_eq!(best(&net), Some(0), "half in one group is still too many");
+        net.columns[1].values = Values::Text(
+            ["disc", "disc", "light", "light", "ring", "ring"]
+                .map(String::from)
+                .to_vec(),
+        );
+        net.columns[0].values = Values::Text(["us"; 6].map(String::from).to_vec());
+        assert_eq!(best(&net), Some(1), "more varied");
+        assert_eq!(best(&network(&["a", "b", "c", "d"])), None, "no groups");
     }
 
     #[test]

@@ -1,0 +1,256 @@
+//! Where the camera looks. It always orbits and zooms around something: the
+//! selected node, or the centre of the network when nothing is selected.
+
+use da_analysis::alike::Alike;
+use glam::Vec3;
+
+use super::App;
+use crate::dataset::Dataset;
+
+/// With more connections than this, the farthest few may fall outside the view.
+const ALL_IN_VIEW: usize = 20;
+/// A node on its own is shown this many times its own size away.
+const ALONE: f32 = 40.0;
+/// Even with everyone close by, this many times its own size is in view around a
+/// node, so it doesn't fill the picture.
+const ROOM: f32 = 10.0;
+/// Room left around the whole network.
+const MARGIN: f32 = 1.12;
+/// The eye is at least this far from a whole network, even a single node.
+const SMALLEST: f32 = 5.0;
+/// The eye stays this many times a selected node's radius away from its centre.
+const CLOSEST: f32 = 4.0;
+
+impl App {
+    /// What the camera should orbit.
+    fn anchor(&self) -> Option<Vec3> {
+        let d = self.dataset.as_ref()?;
+        Some(self.selected.map_or(d.centre, |node| d.place(node)))
+    }
+
+    /// Bring the selected node and its connections into view, or the whole
+    /// network when nothing is selected. The view then keeps up with a running
+    /// layout, until it's moved by hand.
+    pub(super) fn fit(&mut self) {
+        let Some(d) = &self.dataset else { return };
+        let mut camera = self.camera;
+        if let Some(node) = self.selected {
+            let radius = reach(d, node, self.settings.node_scale, &self.matching.alike);
+            camera.frame(d.place(node), radius, self.aspect);
+        } else {
+            camera.focus = d.centre;
+            let nodes = d.shown_places();
+            let share = d.nearly_all();
+            let nodes = camera.distance_to_see(d.centre, nodes, share, self.aspect);
+            // The axes have to fit as well, with their titles.
+            let axes = d.axis_ends().into_iter();
+            let axes = camera.distance_to_see(d.centre, axes, 1.0, self.aspect);
+            let distance = nodes.unwrap_or(0.0).max(axes.unwrap_or(0.0));
+            camera.distance = distance.max(SMALLEST) * MARGIN;
+        }
+        self.glide = Some((camera.focus, camera.distance));
+        self.following = true;
+    }
+
+    /// Like [`Self::fit`], but at once.
+    pub(super) fn jump_to_fit(&mut self) {
+        self.fit();
+        if let Some((focus, distance)) = self.glide.take() {
+            self.camera.focus = focus;
+            self.camera.distance = distance;
+        }
+    }
+
+    /// Glide to what's selected now, or back to the centre of the network.
+    pub(super) fn look_at_selection(&mut self) {
+        if self.auto_frame {
+            self.fit();
+        } else if let Some(anchor) = self.anchor() {
+            let distance = self.glide.map_or(self.camera.distance, |(_, d)| d);
+            self.glide = Some((anchor, distance));
+            self.following = false;
+        }
+    }
+
+    /// Select a node and look at it.
+    pub(super) fn go_to(&mut self, node: u32) {
+        self.select(Some(node));
+        self.look_at_selection();
+    }
+
+    /// Select nothing and look at the whole network's centre.
+    pub(super) fn clear_selection(&mut self) {
+        if self.selected.is_some() {
+            self.select(None);
+            self.look_at_selection();
+        }
+    }
+
+    /// Move a gliding camera a bit farther. Returns whether it's still going.
+    pub(super) fn step_glide(&mut self, dt: f32) -> bool {
+        if let Some((focus, distance)) = self.glide
+            && self.camera.approach(focus, distance, dt)
+        {
+            self.glide = None;
+        }
+        self.glide.is_some()
+    }
+
+    /// Slide the view sideways by hand. What it orbits comes back to the middle
+    /// with F, or on the next selection.
+    pub(super) fn pan(&mut self, drag: glam::Vec2, view_height: f32) {
+        let before = self.camera.focus;
+        self.camera.pan(drag, view_height);
+        // A glide under way ends up as much to the side.
+        if let Some((focus, _)) = &mut self.glide {
+            *focus += self.camera.focus - before;
+        }
+        self.following = false;
+    }
+
+    /// Zoom by hand, without going inside a selected node.
+    pub(super) fn zoom(&mut self, factor: f32) {
+        if factor == 1.0 {
+            return;
+        }
+        let closest = match (self.selected, &self.dataset) {
+            (Some(n), Some(d)) => d.radii[n as usize] * self.settings.node_scale * CLOSEST,
+            _ => 0.0,
+        };
+        // Whatever the glide was heading for is zoomed too, so scrolling while
+        // it moves has the same effect as afterwards.
+        if let Some((_, distance)) = &mut self.glide {
+            *distance = (*distance / factor).max(closest);
+        }
+        self.camera.zoom(factor);
+        self.camera.distance = self.camera.distance.max(closest);
+        self.following = false;
+    }
+
+    /// Give the nodes new places and keep looking at the same thing.
+    pub(super) fn move_nodes(&mut self, places: Vec<[f32; 4]>) {
+        let before = self.anchor();
+        self.moving = None;
+        let Some(d) = &mut self.dataset else { return };
+        self.renderer.move_nodes(&self.gpu.queue, &places);
+        d.move_to(places);
+        self.nodes_moved = true;
+        self.stale = true;
+        self.picked_at = None;
+        if self.following {
+            if self.glide.is_some() {
+                self.fit();
+            } else {
+                self.jump_to_fit();
+            }
+        } else if let (Some(before), Some(after)) = (before, self.anchor()) {
+            self.camera.focus += after - before;
+            if let Some((focus, _)) = &mut self.glide {
+                *focus += after - before;
+            }
+        }
+    }
+}
+
+/// The radius around a node that holds its direct connections and matches. For busy nodes,
+/// only the nearest nine in ten: a single distant one would shrink the rest.
+fn reach(dataset: &Dataset, node: u32, node_scale: f32, alike: &[Alike]) -> f32 {
+    let centre = dataset.place(node);
+    let size = |n: u32| dataset.radii[n as usize] * node_scale;
+    let g = &dataset.network.graph;
+    let ids = g.outgoing(node).iter().chain(g.incoming(node));
+    let mut others: Vec<u32> = ids
+        .flat_map(|&id| g.links()[id as usize])
+        .chain(alike.iter().map(|a| a.node))
+        // Hidden nodes aren't anywhere.
+        .filter(|&n| n != node && !dataset.hidden[n as usize])
+        .collect();
+    // Links can go both ways, or be repeated.
+    others.sort_unstable();
+    others.dedup();
+    let mut distances: Vec<f32> = others
+        .iter()
+        .map(|&n| centre.distance(dataset.place(n)) + size(n))
+        .collect();
+    distances.sort_unstable_by(f32::total_cmp);
+    let kept = match distances.len() {
+        n if n <= ALL_IN_VIEW => n,
+        n => n * 9 / 10,
+    };
+    let farthest = distances[..kept].last().copied();
+    farthest
+        .unwrap_or(size(node) * ALONE)
+        .max(size(node) * ROOM)
+}
+
+#[cfg(test)]
+mod tests {
+    use da_core::{Graph, Network};
+
+    use super::*;
+
+    /// Node 0 at the origin, linked to nodes at these distances along x.
+    fn star(distances: &[f32]) -> Dataset {
+        let n = distances.len() as u32 + 1;
+        // Every link twice, once each way, and one from the centre to itself.
+        let mut links: Vec<[u32; 2]> = (1..n).flat_map(|i| [[0, i], [i, 0]]).collect();
+        links.push([0, 0]);
+        let network = Network::new(
+            Graph::new(n, links.clone()).unwrap(),
+            (0..n).map(|i| i.to_string()).collect(),
+            vec![1.0; links.len()],
+            vec![],
+        )
+        .unwrap();
+        let mut places = vec![[0.0; 4]];
+        places.extend(distances.iter().map(|&x| [x, 0.0, 0.0, 0.0]));
+        Dataset::new("star".into(), network, places)
+    }
+
+    #[test]
+    fn a_few_connections_all_fit() {
+        let r = reach(&star(&[10.0, 500.0, 20.0]), 0, 1.0, &[]);
+        assert!((500.0..502.0).contains(&r), "{r}");
+    }
+
+    #[test]
+    fn matches_count_as_connections_unless_hidden() {
+        let mut d = star(&[10.0, 500.0]);
+        let network = Network::new(
+            Graph::new(3, vec![]).unwrap(),
+            d.network.names.clone(),
+            vec![],
+            vec![],
+        );
+        d.network = network.unwrap().into();
+        let alike = [1, 2].map(|node| Alike {
+            node,
+            score: 1.0,
+            field: 0,
+        });
+        assert!((500.0..502.0).contains(&reach(&d, 0, 1.0, &alike)));
+        d.hidden[2] = true;
+        assert!((10.0..12.0).contains(&reach(&d, 0, 1.0, &alike)));
+    }
+
+    #[test]
+    fn close_connections_leave_room_around_the_node() {
+        let d = star(&[0.01, 0.02]);
+        assert_eq!(reach(&d, 0, 1.0, &[]), d.radii[0] * ROOM);
+    }
+
+    #[test]
+    fn a_hub_ignores_its_farthest_connections() {
+        let mut distances = vec![10.0; 95];
+        distances.extend([5_000.0; 5]);
+        let r = reach(&star(&distances), 0, 1.0, &[]);
+        assert!((10.0..13.0).contains(&r), "{r}");
+    }
+
+    #[test]
+    fn a_node_without_connections_is_shown_close() {
+        let d = star(&[]);
+        assert_eq!(reach(&d, 0, 1.0, &[]), d.radii[0] * ALONE);
+        assert_eq!(reach(&d, 0, 2.0, &[]), d.radii[0] * 2.0 * ALONE);
+    }
+}

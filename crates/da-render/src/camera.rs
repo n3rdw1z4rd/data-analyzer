@@ -8,6 +8,9 @@ const ORBIT_SPEED: f32 = 0.005;
 const MAX_PITCH: f32 = 1.54;
 /// Vertical field of view, in radians.
 const FOV_Y: f32 = 0.8;
+/// How quickly a glide closes in: after 1 / this many seconds, about a third of
+/// the way is left.
+const GLIDE_SPEED: f32 = 9.0;
 
 /// Where the view is seen from: a distance and direction from a focus point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,6 +74,56 @@ impl OrbitCamera {
         // The narrower direction decides.
         let half = ((FOV_Y / 2.0).tan() * aspect.min(1.0)).atan();
         self.distance = (radius.max(0.01) / half.sin()) * 1.05;
+    }
+
+    /// The distance from which this share of the points (0 to 1) can be seen, when
+    /// looking at `focus` from the present direction.
+    pub fn distance_to_see(
+        &self,
+        focus: Vec3,
+        points: impl Iterator<Item = Vec3>,
+        share: f32,
+        aspect: f32,
+    ) -> Option<f32> {
+        let to_eye = self.rotation().inverse();
+        let tan = (FOV_Y / 2.0).tan();
+        // Each point needs the eye to be this far back.
+        let mut needed: Vec<f32> = points
+            .map(|p| {
+                let p = to_eye * (p - focus);
+                p.z + (p.x.abs() / aspect).max(p.y.abs()) / tan
+            })
+            .collect();
+        let last = needed.len().checked_sub(1)?;
+        let nth = ((last as f32 * share).ceil() as usize).min(last);
+        let (_, &mut distance, _) = needed.select_nth_unstable_by(nth, f32::total_cmp);
+        Some(distance.max(0.01))
+    }
+
+    /// Turn to look at a place on a globe around the origin from outside it.
+    pub fn face(&mut self, place: Vec3) {
+        if let Some(out) = place.try_normalize() {
+            self.yaw = out.x.atan2(out.z);
+            self.pitch = (-out.y.asin()).clamp(-MAX_PITCH, MAX_PITCH);
+        }
+    }
+
+    /// Glide toward another focus and distance, fast at first and then slowing
+    /// down. `dt` is in seconds. Returns whether it has arrived.
+    pub fn approach(&mut self, focus: Vec3, distance: f32, dt: f32) -> bool {
+        let part = 1.0 - (-GLIDE_SPEED * dt).exp();
+        let before = self.focus;
+        self.focus = self.focus.lerp(focus, part);
+        // By ratio, so zooming in looks as even as zooming out.
+        self.distance *= (distance / self.distance).powf(part);
+        // Or the rest of the way is too small for the numbers to express.
+        let there = self.focus.distance(focus) < distance * 1e-3 || self.focus == before;
+        let close = there && (self.distance / distance - 1.0).abs() < 1e-3;
+        if close {
+            self.focus = focus;
+            self.distance = distance;
+        }
+        close
     }
 
     /// Nothing closer to the eye than this is drawn. It follows the zoom, so
@@ -178,6 +231,56 @@ mod tests {
                 assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{aspect}: {p}");
             }
         }
+    }
+
+    #[test]
+    fn sees_as_many_points_as_asked() {
+        let mut c = OrbitCamera::default();
+        let points = || (0..100).map(|i| Vec3::new(i as f32, (i * 7 % 13) as f32, 3.0));
+        for (share, expected) in [(1.0, 100), (0.5, 51)] {
+            let focus = Vec3::new(20.0, 0.0, 0.0);
+            let distance = c.distance_to_see(focus, points(), share, 1.6).unwrap();
+            (c.focus, c.distance) = (focus, distance * 1.0001);
+            let is_seen = |p: &Vec3| {
+                let size = Vec2::new(1.6, 1.0);
+                let at = c.to_screen(*p, size).map(|s| s.0);
+                at.is_some_and(|at| at.min_element() >= 0.0 && at.x <= 1.6 && at.y <= 1.0)
+            };
+            assert_eq!(points().filter(is_seen).count(), expected);
+        }
+        assert_eq!(
+            c.distance_to_see(Vec3::ZERO, std::iter::empty(), 1.0, 1.0),
+            None
+        );
+    }
+
+    #[test]
+    fn faces_a_place_from_outside() {
+        let place = Vec3::new(-3.0, 2.0, 1.0);
+        let mut c = OrbitCamera::default();
+        c.face(place);
+        assert!((c.eye().normalize() - place.normalize()).length() < 1e-4);
+        c.face(Vec3::ZERO);
+        assert!((c.eye().normalize() - place.normalize()).length() < 1e-4);
+    }
+
+    #[test]
+    fn gliding_arrives_at_any_frame_rate() {
+        for fps in [10.0, 60.0, 240.0] {
+            let mut c = OrbitCamera::default();
+            let (focus, mut frames) = (Vec3::new(50.0, -20.0, 5.0), 1);
+            while !c.approach(focus, 2.0, 1.0 / fps) {
+                frames += 1;
+                assert!(frames as f32 / fps < 2.0, "too slow at {fps} FPS");
+            }
+            assert_eq!((c.focus, c.distance), (focus, 2.0));
+            assert!(frames as f32 / fps > 0.3, "too sudden at {fps} FPS");
+        }
+        // Far out and zoomed in so close that rounding gets in the way.
+        let mut c = OrbitCamera::default();
+        let arrived = (0..1_000).any(|_| c.approach(Vec3::splat(3_000.3), 0.01, 0.001));
+        assert!(!arrived);
+        assert!((0..20_000).any(|_| c.approach(Vec3::splat(3_000.3), 0.01, 0.001)));
     }
 
     #[test]

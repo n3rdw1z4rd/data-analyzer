@@ -1,8 +1,14 @@
 //! A network as people know it: named nodes, links with a strength, and columns
 //! of details about the nodes.
 
+use std::collections::HashSet;
+
 use crate::generate::PlantedNetwork;
 use crate::graph::Graph;
+use crate::time;
+
+/// Words with at most this many different values are a [`Kind::Category`].
+const MAX_CATEGORIES: usize = 500;
 
 /// A graph and what is known about it.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,8 +38,34 @@ pub struct Column {
 pub enum Values {
     /// Numbers. `None` is unknown.
     Number(Vec<Option<f64>>),
+    /// Moments, in seconds since the start of 1970. `None` is unknown.
+    Time(Vec<Option<i64>>),
     /// Words. Empty is unknown.
     Text(Vec<String>),
+}
+
+/// What a column is good for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Amounts, which can be compared and measured.
+    Number,
+    /// Dates and times.
+    Time,
+    /// A limited set of words that repeat, such as countries.
+    Category,
+    /// Words that are mostly different, such as names and descriptions.
+    Text,
+}
+
+/// What a look at a whole column found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Summary {
+    /// What it's good for.
+    pub kind: Kind,
+    /// How many values are known.
+    pub known: usize,
+    /// How many different ones there are.
+    pub distinct: usize,
 }
 
 impl Values {
@@ -41,6 +73,7 @@ impl Values {
     pub fn len(&self) -> usize {
         match self {
             Self::Number(v) => v.len(),
+            Self::Time(v) => v.len(),
             Self::Text(v) => v.len(),
         }
     }
@@ -54,7 +87,41 @@ impl Values {
     pub fn show(&self, node: u32) -> String {
         match self {
             Self::Number(v) => v[node as usize].map_or(String::new(), |n| n.to_string()),
+            Self::Time(v) => v[node as usize].map_or(String::new(), time::format),
             Self::Text(v) => v[node as usize].clone(),
+        }
+    }
+
+    /// Look at every value. Takes a moment for a big column, so keep the answer.
+    pub fn summary(&self) -> Summary {
+        // Rust: `flatten` skips the `None`s. Numbers are compared by their bits,
+        // since `f64` itself can't go in a set.
+        let (known, distinct) = match self {
+            Self::Number(v) => {
+                let bits: HashSet<u64> = v.iter().flatten().map(|n| n.to_bits()).collect();
+                (v.iter().flatten().count(), bits.len())
+            }
+            Self::Time(v) => {
+                let times: HashSet<&i64> = v.iter().flatten().collect();
+                (v.iter().flatten().count(), times.len())
+            }
+            Self::Text(v) => {
+                let words = v.iter().filter(|t| !t.is_empty());
+                let different: HashSet<&String> = words.clone().collect();
+                (words.count(), different.len())
+            }
+        };
+        let kind = match self {
+            Self::Number(_) => Kind::Number,
+            Self::Time(_) => Kind::Time,
+            // Each value has to appear about twice to be a group of anything.
+            Self::Text(_) if distinct <= MAX_CATEGORIES && distinct * 2 <= known => Kind::Category,
+            Self::Text(_) => Kind::Text,
+        };
+        Summary {
+            kind,
+            known,
+            distinct,
         }
     }
 }
@@ -88,6 +155,29 @@ impl Network {
             strength,
             columns,
         })
+    }
+
+    /// The columns that hold latitude and longitude, if there are any.
+    pub fn coordinates(&self) -> Option<(usize, usize)> {
+        // "start_lat" counts as well as "Latitude".
+        let find = |wanted: &[&str], limit: f64| {
+            self.columns.iter().position(|column| {
+                let Values::Number(values) = &column.values else {
+                    return false;
+                };
+                let name = column.name.to_lowercase();
+                let mut words = name.split(|c: char| !c.is_alphanumeric());
+                let known = || values.iter().flatten();
+                let on_earth = known().filter(|v| v.abs() <= limit).count();
+                // A few typos are fine, but not a column of something else.
+                words.any(|word| wanted.contains(&word))
+                    && on_earth > 0
+                    && on_earth * 10 >= known().count() * 9
+            })
+        };
+        let latitude = find(&["latitude", "lat"], 90.0)?;
+        let longitude = find(&["longitude", "long", "lon", "lng"], 180.0)?;
+        Some((latitude, longitude))
     }
 
     /// How many links a node has, in and out.
@@ -133,6 +223,46 @@ mod tests {
         assert!(Network::new(graph(), names(), vec![f32::NAN], vec![]).is_err());
         assert!(Network::new(graph(), names(), vec![-1.0], vec![]).is_err());
         assert!(Network::new(graph(), names(), vec![1.0], vec![column(3)]).is_err());
+    }
+
+    #[test]
+    fn tells_categories_from_other_text() {
+        let text = |values: &[&str]| Values::Text(values.iter().map(|v| v.to_string()).collect());
+        let summary = text(&["a", "b", "a", "", "b"]).summary();
+        assert_eq!((summary.known, summary.distinct), (4, 2));
+        assert_eq!(summary.kind, Kind::Category);
+        assert_eq!(text(&["a", "b", "c", "a"]).summary().kind, Kind::Text);
+        assert_eq!(text(&["", ""]).summary().distinct, 0);
+        let times = Values::Time(vec![Some(5), None, Some(5)]).summary();
+        assert_eq!(
+            (times.kind, times.known, times.distinct),
+            (Kind::Time, 2, 1)
+        );
+    }
+
+    #[test]
+    fn finds_coordinates_by_name_and_range() {
+        let network = |columns: &[(&str, f64)]| {
+            let column = |&(name, value): &(&str, f64)| Column {
+                name: name.into(),
+                values: Values::Number(vec![Some(value), None]),
+            };
+            let names = vec!["a".into(), "b".into()];
+            let columns = columns.iter().map(column).collect();
+            Network::new(Graph::new(2, vec![]).unwrap(), names, vec![], columns).unwrap()
+        };
+        let found = |columns: &[(&str, f64)]| network(columns).coordinates();
+        assert_eq!(
+            found(&[("Longitude", 170.0), ("Latitude", 5.0)]),
+            Some((1, 0))
+        );
+        assert_eq!(
+            found(&[("start_lat", 5.0), ("start_lng", 5.0)]),
+            Some((0, 1))
+        );
+        assert_eq!(found(&[("lat", 5.0)]), None);
+        assert_eq!(found(&[("lat", 5_000.0), ("lon", 5.0)]), None);
+        assert_eq!(found(&[("flat", 5.0), ("lon", 5.0)]), None);
     }
 
     #[test]

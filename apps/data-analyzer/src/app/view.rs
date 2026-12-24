@@ -14,6 +14,10 @@ use crate::detail::matching_opacity;
 const STILL_AFTER: f32 = 0.2;
 /// Most names shown at once.
 const MAX_NAMES: usize = 40;
+/// Details shown while pointing at a node, and their longest length. The panel
+/// has the rest.
+const MAX_DETAILS: usize = 12;
+const MAX_DETAIL: usize = 60;
 /// Longer names are cut off in the legend.
 const MAX_LEGEND: usize = 24;
 
@@ -56,8 +60,12 @@ impl App {
         }
         if self.bench.is_none() {
             let painter = ui.painter_at(rect);
-            self.names(&painter, rect);
-            self.point(&painter, &response, rect, input);
+            // While nodes move, nobody is where the dataset says yet.
+            if self.moving.is_none() {
+                self.draw_axes(&painter, rect);
+                self.names(&painter, rect);
+                self.point(&painter, &response, rect, input);
+            }
         }
         if self.bench.is_none() {
             self.legend(ui, rect);
@@ -145,12 +153,12 @@ impl App {
             if r.dragged_by(egui::PointerButton::Primary) && !shift {
                 self.camera.orbit(drag);
             } else {
-                self.camera.pan(drag, rect.height());
+                self.pan(drag, rect.height());
             }
         }
         if r.hovered() {
             let (scroll, pinch) = ctx.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            self.camera.zoom((scroll * 0.004).exp() * pinch);
+            self.zoom((scroll * 0.004).exp() * pinch);
         }
         // Not while typing a number into the panel.
         if !ctx.egui_wants_keyboard_input() {
@@ -158,7 +166,7 @@ impl App {
                 self.fit();
             }
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.select(None);
+                self.clear_selection();
             }
         }
     }
@@ -207,9 +215,14 @@ impl App {
             ctx.request_repaint();
         }
         if r.clicked() && !self.turning {
-            self.select(self.hovered);
-            if let (Some(node), Some(table)) = (self.selected, &mut self.table) {
-                table.scroll_to(node);
+            match self.hovered {
+                Some(node) => {
+                    self.go_to(node);
+                    if let Some(table) = &mut self.table {
+                        table.scroll_to(node);
+                    }
+                }
+                None => self.clear_selection(),
             }
             ctx.request_repaint();
         }
@@ -224,13 +237,17 @@ impl App {
                 painter.circle_stroke(centre, radius.max(4.0) + 1.5, ring);
             }
             let mut text = d.network.names[n as usize].clone();
-            for column in &d.network.columns {
+            for column in d.network.columns.iter().take(MAX_DETAILS) {
                 let value = column.values.show(n);
                 if !value.is_empty() {
-                    text += &format!("\n{}: {value}", column.name);
+                    let short: String = value.chars().take(MAX_DETAIL).collect();
+                    let more = if short.len() < value.len() { "…" } else { "" };
+                    text += &format!("\n{}: {short}{more}", column.name);
                 }
             }
-            text += &format!("\n{} links", d.network.degree(n));
+            if !d.draw_links.is_empty() {
+                text += &format!("\n{} links", d.network.degree(n));
+            }
             r.clone().on_hover_text_at_pointer(text);
         }
     }
@@ -248,11 +265,14 @@ impl App {
                 let mut nodes = vec![node];
                 nodes.extend(g.outgoing(node).iter().map(|id| end(id, 1)));
                 nodes.extend(g.incoming(node).iter().map(|id| end(id, 0)));
+                nodes.extend(self.matching.alike.iter().map(|a| a.node));
                 nodes
             }
             None if table.is_searching() => table.rows().to_vec(),
             None => d.landmarks.clone(),
         };
+        let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
+        nodes.retain(|&n| !d.hidden[n as usize] && is_now(n));
         nodes.truncate(MAX_NAMES);
         nodes
     }
