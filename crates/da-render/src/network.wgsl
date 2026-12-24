@@ -42,6 +42,11 @@ fn cropped(clip: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(clip.xy * view.crop.xy + view.crop.zw * clip.w, clip.zw);
 }
 
+// Nodes without any opacity aren't drawn, and neither are their links.
+fn is_hidden(node: u32) -> bool {
+    return (styles[node].color >> 24u) == 0u;
+}
+
 struct Node {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -56,6 +61,10 @@ fn node_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: 
     let style = styles[id];
     out.color = unpack4x8unorm(style.color).rgb;
     out.uv = corner(vertex);
+    if is_hidden(id) {
+        out.clip = NOWHERE;
+        return out;
+    }
     let clip = view.view_proj * vec4<f32>(positions[id].xyz, 1.0);
     if clip.w <= view.near {
         out.clip = NOWHERE;
@@ -113,7 +122,7 @@ fn link_corner(vertex: u32, id: u32, width: f32) -> Link {
     let ends = links[id];
     var a = view.view_proj * vec4<f32>(positions[ends.x].xyz, 1.0);
     var b = view.view_proj * vec4<f32>(positions[ends.y].xyz, 1.0);
-    if a.w <= view.near && b.w <= view.near {
+    if (a.w <= view.near && b.w <= view.near) || is_hidden(ends.x) || is_hidden(ends.y) {
         out.clip = NOWHERE;
         return out;
     }

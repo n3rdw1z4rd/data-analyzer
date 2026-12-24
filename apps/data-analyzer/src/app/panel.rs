@@ -1,13 +1,13 @@
 //! The controls on the left.
 
-use da_core::Values;
+use da_core::{Kind, Values};
+use da_io::Rows;
 use eframe::egui;
 
 use super::App;
 use crate::bench::Bench;
 use crate::colour::{Colouring, swatch};
-use crate::dataset::Source;
-use crate::jobs::LayoutJob;
+use crate::dataset::{Arrangement, Source};
 
 /// Linked nodes listed for a selection; the rest are counted.
 const MAX_LISTED: usize = 200;
@@ -24,6 +24,7 @@ impl App {
         ui.heading("Selection");
         self.selection_section(ui);
         ui.separator();
+        egui::CollapsingHeader::new("Columns").show(ui, |ui| self.columns_section(ui));
         egui::CollapsingHeader::new("Speed")
             .default_open(self.bench.is_some())
             .show(ui, |ui| self.speed_section(ui));
@@ -62,17 +63,9 @@ impl App {
                     }
                 });
             }
-            None => {
-                let ready = !self.busy();
-                let button = ui.add_enabled(ready, egui::Button::new("Lay out again"));
-                let hint = "Places linked nodes near each other, using only the links";
-                if button.on_hover_text(hint).clicked()
-                    && let Some(d) = &self.dataset
-                {
-                    self.layout = Some(LayoutJob::start(&ctx, d.network.clone()));
-                }
-            }
+            None => self.arrange_buttons(ui),
         }
+        self.table_choice(ui);
         let doing = match (&self.loading, &self.saving) {
             (Some(_), _) => Some("Opening"),
             (_, Some(_)) => Some("Saving"),
@@ -92,7 +85,7 @@ impl App {
         }
         let problems = self.dataset.as_ref().map(|d| &d.problems);
         if let Some(p) = problems.filter(|p| p.count > 0) {
-            let title = egui::RichText::new(format!("{} parts left out", p.count))
+            let title = egui::RichText::new(format!("{} to check", p.count))
                 .color(ui.visuals().warn_fg_color);
             egui::CollapsingHeader::new(title)
                 .id_salt("problems")
@@ -104,6 +97,82 @@ impl App {
                         ui.weak(format!("and {} more", p.count - p.messages.len()));
                     }
                 });
+        }
+    }
+
+    /// Ways to decide where nodes go.
+    fn arrange_buttons(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
+        let (has_links, has_places) = (!d.draw_links.is_empty(), d.coordinates.is_some());
+        let (arrangement, hidden) = (d.arrangement, d.hidden_count());
+        ui.add_enabled_ui(!self.busy(), |ui| {
+            ui.horizontal(|ui| {
+                let hint = "Places linked nodes near each other, using only the links";
+                if has_links && ui.button("Lay out by links").on_hover_text(hint).clicked() {
+                    self.arrange_by_links(&ui.ctx().clone());
+                }
+                let hint = "Places nodes by their latitude and longitude";
+                if has_places && ui.button("Put on a globe").on_hover_text(hint).clicked() {
+                    self.arrange_on_globe();
+                }
+            });
+        });
+        if hidden > 0 {
+            let warning = match hidden {
+                1 => "1 node has no coordinates, so it's hidden".to_string(),
+                _ => format!("{hidden} nodes have no coordinates, so they're hidden"),
+            };
+            ui.colored_label(ui.visuals().warn_fg_color, warning);
+        }
+        if arrangement == Arrangement::Scattered {
+            ui.weak("There are no links or coordinates, so nodes are scattered at random.");
+        }
+    }
+
+    /// For tables, what each row is. Changing it reads the file again.
+    fn table_choice(&mut self, ui: &mut egui::Ui) {
+        let Some((path, rows)) = self.dataset.as_ref().and_then(|d| d.table.clone()) else {
+            return;
+        };
+        let word = |rows| match rows {
+            Rows::Links => "a link",
+            Rows::Nodes => "a node",
+        };
+        let mut chosen = rows;
+        ui.add_enabled_ui(!self.busy(), |ui| {
+            egui::ComboBox::from_label("each row is")
+                .selected_text(word(rows))
+                .show_ui(ui, |ui| {
+                    for choice in [Rows::Links, Rows::Nodes] {
+                        ui.selectable_value(&mut chosen, choice, word(choice));
+                    }
+                });
+        });
+        if chosen != rows {
+            self.load(&ui.ctx().clone(), Source::Table(path, chosen));
+        }
+    }
+
+    /// What was recognised in each column.
+    fn columns_section(&self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
+        for (i, (column, s)) in d.network.columns.iter().zip(&d.summaries).enumerate() {
+            let mut kind = match s.kind {
+                Kind::Number => "number",
+                Kind::Time => "date",
+                Kind::Category => "category",
+                Kind::Text => "text",
+            };
+            if d.coordinates.is_some_and(|(lat, lon)| i == lat || i == lon) {
+                kind = "place";
+            }
+            let missing = column.values.len() - s.known;
+            let mut about = format!("{kind}, {} different", s.distinct);
+            if missing > 0 {
+                about += &format!(", {missing} missing");
+            }
+            ui.label(&column.name);
+            ui.weak(format!("  {about}"));
         }
     }
 
@@ -174,6 +243,12 @@ impl App {
             if !value.is_empty() {
                 ui.label(format!("{}: {value}", column.name));
             }
+        }
+        if d.hidden[node as usize] {
+            ui.weak("It has no coordinates, so it isn't on the globe.");
+        }
+        if g.links().is_empty() {
+            return;
         }
         let mut go = None;
         // End 0 of a link is its source, end 1 its target.

@@ -175,6 +175,23 @@ fn nodes_can_move_and_change_colour() {
 }
 
 #[test]
+fn nodes_without_opacity_are_hidden_with_their_links() {
+    let Some(mut g) = gpu() else { return };
+    let ends = [[-20.0, 0.0, 0.0, 0.0], [20.0, 0.0, 0.0, 0.0]];
+    let see_through = NodeStyle {
+        color: [255, 0, 0, 0],
+        ..RED
+    };
+    let middle = |g: &mut Gpu| at(&g.draw(&input()), 160, 100);
+    g.load(&ends, &[RED, RED], &[[0, 1]]);
+    let with_link = middle(&mut g);
+    g.load(&ends, &[RED, see_through], &[[0, 1]]);
+    assert_ne!(middle(&mut g), with_link);
+    g.load(&[[0.0; 4]], &[see_through], &[]);
+    assert_eq!(g.pick(&input(), [160.0, 100.0]), None);
+}
+
+#[test]
 fn nearer_nodes_hide_farther_ones() {
     let Some(mut g) = gpu() else { return };
     // The far one is drawn last, so only the depth test can hide it.

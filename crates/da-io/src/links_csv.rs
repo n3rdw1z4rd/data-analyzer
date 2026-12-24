@@ -35,26 +35,43 @@ impl Nodes {
     }
 }
 
+/// The first column with one of these names.
+fn find(headings: &csv::StringRecord, wanted: &[&str]) -> Option<usize> {
+    let is_wanted = |h: &str| wanted.iter().any(|w| h.eq_ignore_ascii_case(w));
+    headings.iter().position(is_wanted)
+}
+
+/// The columns that say where links start and end, judging by their names.
+fn ends(headings: &csv::StringRecord) -> Option<(usize, usize)> {
+    if let (Some(source), Some(target)) = (find(headings, &SOURCE), find(headings, &TARGET)) {
+        return Some((source, target));
+    }
+    // Longer names too, like "source_page" and "target_page".
+    let with_word = |wanted: &str| {
+        headings.iter().position(|heading| {
+            let mut words = heading.split(|c: char| !c.is_alphanumeric());
+            words.any(|word| word.eq_ignore_ascii_case(wanted))
+        })
+    };
+    Some((with_word("source")?, with_word("target")?)).filter(|(s, t)| s != t)
+}
+
+/// Whether a table with these headings looks like a list of links. One with just
+/// two columns does, whatever they're called.
+pub(crate) fn is_links(headings: &csv::StringRecord) -> bool {
+    headings.len() == 2 || ends(headings).is_some()
+}
+
 /// Read rows separated by `separator`, a comma for CSV or a tab for TSV.
 pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
-    let mut rows = csv::ReaderBuilder::new()
-        .delimiter(separator)
-        .trim(csv::Trim::All)
-        // Rows of the wrong length are reported below, not fatal.
-        .flexible(true)
-        .from_reader(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes));
+    let mut rows = crate::reader(bytes, separator);
     let headings = rows.headers().map_err(|e| e.to_string())?.clone();
-    let find = |wanted: &[&str]| {
-        headings
-            .iter()
-            .position(|h| wanted.iter().any(|w| h.eq_ignore_ascii_case(w)))
+    let (source, target) = match ends(&headings) {
+        Some(ends) => ends,
+        None if headings.len() >= 2 => (0, 1),
+        None => return Err("it needs a source and a target column".into()),
     };
-    let (source, target) = match (find(&SOURCE), find(&TARGET)) {
-        (Some(s), Some(t)) => (s, t),
-        (None, None) if headings.len() >= 2 => (0, 1),
-        _ => return Err("it needs a source and a target column".into()),
-    };
-    let strength_at = find(&STRENGTH).filter(|&i| i != source && i != target);
+    let strength_at = find(&headings, &STRENGTH).filter(|&i| i != source && i != target);
 
     let mut problems = Problems::default();
     let mut nodes = Nodes::default();
@@ -106,7 +123,11 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
     }
     let graph = Graph::new(nodes.names.len() as u32, links).map_err(|e| e.to_string())?;
     let network = Network::new(graph, nodes.names, strengths, vec![])?;
-    Ok(Import { network, problems })
+    Ok(Import {
+        network,
+        problems,
+        rows: None,
+    })
 }
 
 #[cfg(test)]
@@ -116,7 +137,9 @@ mod tests {
     #[test]
     fn reads_named_columns_in_any_order() {
         let text = "\u{feff}Weight, To, From\n2.5,b,a\n0,\"c, d\",b\n";
-        let Import { network, problems } = read(text.as_bytes(), b',').unwrap();
+        let Import {
+            network, problems, ..
+        } = read(text.as_bytes(), b',').unwrap();
         assert_eq!(network.names, ["a", "b", "c, d"]);
         assert_eq!(network.graph.links(), [[0, 1], [1, 2]]);
         assert_eq!(network.strength, [2.5, 0.0]);
@@ -134,7 +157,9 @@ mod tests {
     fn reports_bad_rows_and_keeps_the_rest() {
         let text =
             b"source,target,weight\na,b,1\na,,1\na\nb,c,lots\nb,c,-1\nb,c,NaN\n\xff,c,1\nc,a,3\n";
-        let Import { network, problems } = read(text, b',').unwrap();
+        let Import {
+            network, problems, ..
+        } = read(text, b',').unwrap();
         assert_eq!(network.graph.links(), [[0, 1], [2, 0]]);
         assert_eq!(problems.count, 6);
         assert_eq!(problems.messages[0], "line 3: there's no target");
@@ -143,7 +168,7 @@ mod tests {
 
     #[test]
     fn explains_useless_files() {
-        for bad in ["", "one\nx\n", "source,target\n", "source,other\na,b\n"] {
+        for bad in ["", "one\nx\n", "source,target\n"] {
             assert!(read(bad.as_bytes(), b',').is_err(), "{bad:?}");
         }
     }

@@ -3,7 +3,7 @@
 A desktop app for investigating large networks: load entities and their links, see
 their structure in 3D, find what isn't obvious, and keep the evidence.
 
-It's early. Today it opens a `Cargo.lock` or a table of links, lays it out in 3D, and
+It's early. Today it opens a `Cargo.lock` or any table, shows it in 3D, and
 lets you explore, search and save it, up to about 100,000 nodes and 500,000 links.
 Finding communities comes next, then anomalies, change over time, 4D and simulated
 quantum analytics. The

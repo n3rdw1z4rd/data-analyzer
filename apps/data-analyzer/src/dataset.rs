@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use da_core::Network;
+use da_analysis::place;
 use da_core::generate::Planted;
-use da_io::{Problems, Project};
+use da_core::{Network, Summary, Values};
+use da_io::{Problems, Project, Rows};
 use glam::Vec3;
 
 /// The ending of saved projects.
@@ -21,6 +22,30 @@ pub enum Source {
     Generate(Planted),
     /// Import a file, or open a project.
     File(PathBuf),
+    /// Import a table, saying what its rows are.
+    Table(PathBuf, Rows),
+}
+
+/// What decided where the nodes are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrangement {
+    /// Their links, or whoever made the file.
+    Links,
+    /// Their latitude and longitude.
+    Globe,
+    /// Nothing: they're scattered at random.
+    Scattered,
+}
+
+impl Arrangement {
+    /// The word for it in project files.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Links => "links",
+            Self::Globe => "globe",
+            Self::Scattered => "scattered",
+        }
+    }
 }
 
 /// A network with everything needed to show it.
@@ -37,6 +62,16 @@ pub struct Dataset {
     pub problems: Problems,
     /// How it was being looked at when it was saved.
     pub view: BTreeMap<String, String>,
+    /// The table it's from and how its rows were read, if it's from one.
+    pub table: Option<(PathBuf, Rows)>,
+    /// What each column holds.
+    pub summaries: Vec<Summary>,
+    /// The columns with latitude and longitude, if any.
+    pub coordinates: Option<(usize, usize)>,
+    /// What decided the nodes' places.
+    pub arrangement: Arrangement,
+    /// Whether each node is left out of the picture, for lack of a place.
+    pub hidden: Vec<bool>,
     /// Whether the nodes still need proper places.
     pub needs_layout: bool,
     pub positions: Vec<[f32; 4]>,
@@ -66,22 +101,44 @@ impl Dataset {
                     positions,
                     view,
                 } = da_io::project::open(path)?;
-                Ok(Self {
-                    saved_at: Some(path.clone()),
-                    view,
-                    ..Self::new(title_of(path), network, positions)
-                })
+                let mut dataset = Self::new(title_of(path), network, positions);
+                match view.get("arrangement").map(String::as_str) {
+                    // The file doesn't say who's hidden, but the columns do.
+                    Some("globe") => {
+                        dataset.place_on_globe();
+                    }
+                    Some("scattered") => dataset.arrangement = Arrangement::Scattered,
+                    _ => {}
+                }
+                dataset.saved_at = Some(path.clone());
+                dataset.view = view;
+                Ok(dataset)
             }
-            Source::File(path) => {
-                let import = da_io::import(path)?;
-                let positions = vec![[0.0; 4]; import.network.names.len()];
-                Ok(Self {
-                    problems: import.problems,
-                    needs_layout: true,
-                    ..Self::new(title_of(path), import.network, positions)
-                })
-            }
+            Source::File(path) => Self::import(path, None),
+            Source::Table(path, rows) => Self::import(path, Some(*rows)),
         }
+    }
+
+    /// Import a file and find places for its nodes.
+    fn import(path: &Path, rows: Option<Rows>) -> Result<Self, String> {
+        let import = da_io::import(path, rows)?;
+        let (count, links) = (
+            import.network.names.len(),
+            import.network.graph.links().len(),
+        );
+        let positions = vec![[0.0; 4]; count];
+        let mut dataset = Self {
+            problems: import.problems,
+            table: import.rows.map(|rows| (path.to_path_buf(), rows)),
+            ..Self::new(title_of(path), import.network, positions)
+        };
+        let is_placed = dataset.place_on_globe();
+        dataset.needs_layout = !is_placed && links > 0;
+        if !is_placed && links == 0 {
+            dataset.arrangement = Arrangement::Scattered;
+            dataset.move_to(place::in_ball(count, 1));
+        }
+        Ok(dataset)
     }
 
     /// Make a network ready to show, with its nodes at `positions`.
@@ -99,15 +156,22 @@ impl Dataset {
         let draw_links = order.iter().map(|&id| links[id as usize]).collect();
 
         let mut landmarks: Vec<u32> = nodes.collect();
+        // Without links, no node stands out.
+        landmarks.retain(|&n| network.degree(n) > 0);
         landmarks.sort_by_key(|&n| std::cmp::Reverse(network.degree(n)));
         landmarks.truncate(LANDMARKS);
 
+        let summaries = network.columns.iter().map(|c| c.values.summary()).collect();
         let mut dataset = Self {
-            network: Arc::new(network),
             title,
             saved_at: None,
             problems: Problems::default(),
             view: BTreeMap::new(),
+            table: None,
+            summaries,
+            coordinates: network.coordinates(),
+            arrangement: Arrangement::Links,
+            hidden: vec![false; network.names.len()],
             needs_layout: false,
             positions: Vec::new(),
             radii,
@@ -115,26 +179,64 @@ impl Dataset {
             landmarks,
             centre: Vec3::ZERO,
             radius: 1.0,
+            network: Arc::new(network),
         };
         dataset.move_to(positions);
         dataset
     }
 
-    /// Give the nodes new places.
+    /// Put the nodes on a globe by their coordinates, hiding any without.
+    /// Returns whether there are coordinates to go by.
+    pub fn place_on_globe(&mut self) -> bool {
+        let Some((lat, lon)) = self.coordinates else {
+            return false;
+        };
+        let columns = &self.network.columns;
+        let (Values::Number(lat), Values::Number(lon)) =
+            (&columns[lat].values, &columns[lon].values)
+        else {
+            return false;
+        };
+        let places = place::on_globe(lat, lon);
+        self.arrangement = Arrangement::Globe;
+        self.hidden = places.missing;
+        self.move_to(places.at);
+        true
+    }
+
+    /// How many nodes are left out of the picture.
+    pub fn hidden_count(&self) -> usize {
+        self.hidden.iter().filter(|h| **h).count()
+    }
+
+    /// Give the nodes new places. Hidden ones go to the middle, out of the way of
+    /// anything that asks where they are.
     pub fn move_to(&mut self, positions: Vec<[f32; 4]>) {
         self.positions = positions;
         let at = |p: &[f32; 4]| Vec3::new(p[0], p[1], p[2]);
-        let count = self.positions.len();
-        self.centre = self.positions.iter().map(at).sum::<Vec3>() / count.max(1) as f32;
-        let mut distances: Vec<f32> = self
+        let all = self.positions.iter().zip(&self.hidden);
+        let shown = all.filter(|(_, hidden)| !**hidden);
+        let places: Vec<Vec3> = shown.map(|(place, _)| at(place)).collect();
+        let count = places.len();
+        self.centre = places.iter().sum::<Vec3>() / count.max(1) as f32;
+        let mut distances: Vec<f32> = places.iter().map(|p| self.centre.distance(*p)).collect();
+        let middle = self.centre.extend(0.0).to_array();
+        for (place, _) in self
             .positions
-            .iter()
-            .map(|p| self.centre.distance(at(p)))
-            .collect();
+            .iter_mut()
+            .zip(&self.hidden)
+            .filter(|(_, h)| **h)
+        {
+            *place = middle;
+        }
         self.radius = 1.0;
         if count > 0 {
             // Leave out the farthest few, which would make the rest look tiny.
-            let nearly_all = count * 999 / 1000;
+            // On a globe that's more, or the far side would decide.
+            let nearly_all = match self.arrangement {
+                Arrangement::Globe => count * 95 / 100,
+                _ => count * 999 / 1000,
+            };
             let (_, radius, _) = distances.select_nth_unstable_by(nearly_all, f32::total_cmp);
             self.radius = radius.max(1.0);
         }
@@ -200,6 +302,37 @@ mod tests {
     #[test]
     fn a_single_node_works() {
         assert!(sample(1, 0, 1).radius >= 1.0);
+    }
+
+    #[test]
+    fn tables_with_coordinates_go_on_a_globe() {
+        let path = std::env::temp_dir().join(format!("da-app-{}.csv", std::process::id()));
+        std::fs::write(&path, "town,lat,lon\nx,10,20\ny,NA,5\nz,11,21\n").unwrap();
+        let d = Dataset::load(&Source::File(path.clone())).unwrap();
+        assert_eq!(d.arrangement, Arrangement::Globe);
+        assert_eq!((d.hidden_count(), d.hidden[1]), (1, true));
+        assert!(!d.needs_layout && d.table.is_some());
+        // The hidden one doesn't pull the centre toward the middle of the globe.
+        assert!(d.centre.length() > 29.0 && d.place(1).distance(d.centre) < 1e-3);
+        let d = Dataset::load(&Source::Table(path.clone(), Rows::Links)).unwrap();
+        assert!(d.needs_layout && d.arrangement == Arrangement::Links);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_saved_globe_still_hides_the_same_nodes() {
+        let path = std::env::temp_dir().join(format!("da-globe-{}.csv", std::process::id()));
+        std::fs::write(&path, "town,lat,lon\nx,10,20\ny,NA,5\nz,11,21\n").unwrap();
+        let before = Dataset::load(&Source::File(path.clone())).unwrap();
+        let saved = path.with_extension(PROJECT);
+        let view = BTreeMap::from([("arrangement".into(), before.arrangement.word().into())]);
+        da_io::project::save(&saved, &before.network, &before.positions, &view).unwrap();
+        let after = Dataset::load(&Source::File(saved.clone())).unwrap();
+        assert_eq!(after.arrangement, Arrangement::Globe);
+        assert_eq!(after.hidden, before.hidden);
+        assert_eq!(after.positions, before.positions);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(saved).unwrap();
     }
 
     #[test]

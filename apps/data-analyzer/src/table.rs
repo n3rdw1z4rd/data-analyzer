@@ -88,6 +88,8 @@ impl Table {
                 has(&network.names[n as usize])
                     || network.columns.iter().any(|c| match &c.values {
                         Values::Text(values) => has(&values[n as usize]),
+                        // Dates are searched as they're shown: "1997-03-13".
+                        Values::Time(_) => has(&c.values.show(n)),
                         Values::Number(_) => false,
                     })
             }));
@@ -147,11 +149,10 @@ impl Table {
         }
         ui.add_space(4.0);
 
-        let mut headings = vec![
-            ("name", Key::Name),
-            ("links in", Key::LinksIn),
-            ("links out", Key::LinksOut),
-        ];
+        let mut headings = vec![("name", Key::Name)];
+        if !network.graph.links().is_empty() {
+            headings.extend([("links in", Key::LinksIn), ("links out", Key::LinksOut)]);
+        }
         let details = network.columns.iter().enumerate();
         headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
 
@@ -162,7 +163,7 @@ impl Table {
             .auto_shrink(false)
             .column(Column::initial(260.0).clip(true).resizable(true))
             .columns(
-                Column::initial(110.0).clip(true).resizable(true),
+                Column::initial(130.0).clip(true).resizable(true),
                 headings.len() - 1,
             );
         if let Some(row) = self.scroll_to.take() {
@@ -231,6 +232,8 @@ fn compare(network: &Network, key: Key, a: u32, b: u32) -> Ordering {
         Key::LinksIn => graph.incoming(a).len().cmp(&graph.incoming(b).len()),
         Key::Detail(c) => match &network.columns[c].values {
             Values::Text(v) => compare_text(&v[a as usize], &v[b as usize]),
+            // Rust: `None` counts as less than any `Some`.
+            Values::Time(v) => v[a as usize].cmp(&v[b as usize]),
             Values::Number(v) => match (v[a as usize], v[b as usize]) {
                 (Some(a), Some(b)) => a.total_cmp(&b),
                 // Unknown counts as smallest.

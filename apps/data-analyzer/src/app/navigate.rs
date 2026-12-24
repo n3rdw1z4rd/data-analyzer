@@ -1,15 +1,17 @@
 //! Where the camera looks. It always orbits and zooms around something: the
 //! selected node, or the centre of the network when nothing is selected.
 
+use eframe::egui;
 use glam::Vec3;
 
 use super::App;
-use crate::dataset::Dataset;
+use crate::dataset::{Arrangement, Dataset};
+use crate::jobs::LayoutJob;
 
 /// With more connections than this, the farthest few may fall outside the view.
 const ALL_IN_VIEW: usize = 20;
 /// A node on its own is shown this many times its own size away.
-const ALONE: f32 = 12.0;
+const ALONE: f32 = 40.0;
 /// The eye stays this many times a selected node's radius away from its centre.
 const CLOSEST: f32 = 4.0;
 
@@ -108,6 +110,29 @@ impl App {
         self.camera.zoom(factor);
         self.camera.distance = self.camera.distance.max(closest);
         self.following = false;
+    }
+
+    /// Let the links decide where nodes go, in the background.
+    pub(super) fn arrange_by_links(&mut self, ctx: &egui::Context) {
+        let Some(d) = &mut self.dataset else { return };
+        self.layout = Some(LayoutJob::start(ctx, d.network.clone()));
+        d.arrangement = Arrangement::Links;
+        // Coordinates don't matter now, so neither does a lack of them.
+        d.hidden.fill(false);
+        self.recolour();
+    }
+
+    /// Put the nodes on a globe by their coordinates.
+    pub(super) fn arrange_on_globe(&mut self) {
+        self.layout = None;
+        let Some(d) = &mut self.dataset else { return };
+        if d.place_on_globe() {
+            self.camera.face(d.centre);
+            let places = d.positions.clone();
+            self.move_nodes(places);
+            self.recolour();
+            self.fit();
+        }
     }
 
     /// Give the nodes new places and keep looking at the same thing.

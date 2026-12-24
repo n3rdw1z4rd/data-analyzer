@@ -18,8 +18,8 @@ use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
 
 use crate::bench::Bench;
-use crate::colour::{Colouring, FADED};
-use crate::dataset::{Dataset, PROJECT, Source};
+use crate::colour::{Colouring, FADED, best_column};
+use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::table::Table;
@@ -171,7 +171,9 @@ impl App {
         self.message = None;
         self.loading = Some(Job::start(ctx, move || {
             Dataset::load(&source).map_err(|e| match &source {
-                Source::File(path) => format!("Can't open {}: {e}", path.display()),
+                Source::File(path) | Source::Table(path, _) => {
+                    format!("Can't open {}: {e}", path.display())
+                }
                 Source::Generate(_) => format!("Can't generate that: {e}"),
             })
         }));
@@ -236,6 +238,7 @@ impl App {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
             }
+            put("arrangement", d.arrangement.word().into());
             if let Some(c) = self.colouring.column {
                 put("colour by", d.network.columns[c].name.clone());
             }
@@ -313,12 +316,11 @@ impl App {
 
     /// Replace what's in the window with another network.
     fn show(&mut self, ctx: &egui::Context, dataset: Dataset) -> Result<(), String> {
-        // The first column of words says the most, in every kind of file so far.
         let colour_by = dataset
             .view
             .get("colour by")
             .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
-            .or((!dataset.network.columns.is_empty()).then_some(0));
+            .or_else(|| best_column(&dataset.network, &dataset.summaries));
         let colouring = Colouring::new(&dataset.network, colour_by);
         let table = Table::new(&dataset.network);
         self.renderer.set_network(
@@ -331,6 +333,8 @@ impl App {
         self.layout = None;
         if dataset.needs_layout {
             self.layout = Some(LayoutJob::start(ctx, dataset.network.clone()));
+        } else if dataset.arrangement == Arrangement::Globe {
+            self.camera.face(dataset.centre);
         }
         self.colouring = colouring;
         self.table = Some(table);
@@ -468,7 +472,17 @@ fn styles(dataset: &Dataset, colouring: &Colouring, table: &Table) -> Vec<NodeSt
         let found = table.finds(node);
         let [r, g, b] = if found { colouring.of(node) } else { FADED };
         NodeStyle {
-            color: [r, g, b, 255],
+            // No opacity hides it, and its links with it.
+            color: [
+                r,
+                g,
+                b,
+                if dataset.hidden[node as usize] {
+                    0
+                } else {
+                    255
+                },
+            ],
             radius,
         }
     };

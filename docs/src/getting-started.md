@@ -22,12 +22,14 @@ Use **Open…**, drop a file on the window, or give its name on the command line
 | File | What it becomes |
 |---|---|
 | `Cargo.lock` | A Rust project's packages. A link means "depends on". |
-| `.csv`, `.tsv` | A table with one link per row |
+| `.csv`, `.tsv` | A table where each row is a link, or a node |
 | `.network` | A project you saved |
 
-A table needs a first row naming its columns. `source` and `target` (or `from` and
-`to`) hold the names of the two nodes; without those, the first two columns do. A
-`weight` or `strength` column is optional:
+### Tables of links
+
+The first row names the columns. `source` and `target` (or `from` and
+`to`) hold the names of the two nodes. A table with just two columns is read this way
+whatever they're called. A `weight` or `strength` column is optional:
 
 ```csv
 source,target,weight
@@ -37,8 +39,29 @@ bo,cy,1.5
 
 Rows that make no sense are left out and listed under the file's name.
 
-New data is then laid out: linked nodes pull together, the rest push apart. You can
+The nodes are then laid out: linked nodes pull together, the rest push apart. You can
 look around meanwhile, or stop it early. The same file always gets the same layout.
+
+### Tables of anything else
+
+Any other table gets one node per row, with every column as a detail. The app works out
+what each column holds; see **Columns** in the panel:
+
+- **Number**: amounts. Codes with leading zeros, like the postcode 02134, stay text.
+- **Date**: `2020-03-04`, `3/4/2020 5:30 PM`, `4.3.2020` and similar, with a four-digit
+  year. If day and month could be either way around in the whole column, it's read as
+  month first, and the app says so.
+- **Place**: columns called latitude and longitude (or lat, lon, lng).
+- **Category**: words that repeat, like countries. Good for colours.
+- **Text**: everything else.
+
+Empty cells, `NA`, `N/A`, `NULL` and `NaN` count as missing. A value that doesn't fit the
+rest of its column becomes missing too, and is listed under the file's name.
+
+With coordinates, nodes go on a globe, and those without any are hidden and counted.
+Without coordinates they're scattered at random, so their places mean nothing yet.
+
+If the app guesses wrong about links or nodes, change **each row is** in the panel.
 
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.

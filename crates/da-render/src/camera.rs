@@ -76,6 +76,14 @@ impl OrbitCamera {
         self.distance = (radius.max(0.01) / half.sin()) * 1.05;
     }
 
+    /// Turn to look at a place on a globe around the origin from outside it.
+    pub fn face(&mut self, place: Vec3) {
+        if let Some(out) = place.try_normalize() {
+            self.yaw = out.x.atan2(out.z);
+            self.pitch = (-out.y.asin()).clamp(-MAX_PITCH, MAX_PITCH);
+        }
+    }
+
     /// Glide toward another focus and distance, fast at first and then slowing
     /// down. `dt` is in seconds. Returns whether it has arrived.
     pub fn approach(&mut self, focus: Vec3, distance: f32, dt: f32) -> bool {
@@ -199,6 +207,16 @@ mod tests {
                 assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{aspect}: {p}");
             }
         }
+    }
+
+    #[test]
+    fn faces_a_place_from_outside() {
+        let place = Vec3::new(-3.0, 2.0, 1.0);
+        let mut c = OrbitCamera::default();
+        c.face(place);
+        assert!((c.eye().normalize() - place.normalize()).length() < 1e-4);
+        c.face(Vec3::ZERO);
+        assert!((c.eye().normalize() - place.normalize()).length() < 1e-4);
     }
 
     #[test]

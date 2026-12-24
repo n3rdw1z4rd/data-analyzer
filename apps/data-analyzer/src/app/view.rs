@@ -14,6 +14,10 @@ use crate::detail::matching_opacity;
 const STILL_AFTER: f32 = 0.2;
 /// Most names shown at once.
 const MAX_NAMES: usize = 40;
+/// Details shown while pointing at a node, and their longest length. The panel
+/// has the rest.
+const MAX_DETAILS: usize = 12;
+const MAX_DETAIL: usize = 60;
 /// Longer names are cut off in the legend.
 const MAX_LEGEND: usize = 24;
 
@@ -229,13 +233,17 @@ impl App {
                 painter.circle_stroke(centre, radius.max(4.0) + 1.5, ring);
             }
             let mut text = d.network.names[n as usize].clone();
-            for column in &d.network.columns {
+            for column in d.network.columns.iter().take(MAX_DETAILS) {
                 let value = column.values.show(n);
                 if !value.is_empty() {
-                    text += &format!("\n{}: {value}", column.name);
+                    let short: String = value.chars().take(MAX_DETAIL).collect();
+                    let more = if short.len() < value.len() { "…" } else { "" };
+                    text += &format!("\n{}: {short}{more}", column.name);
                 }
             }
-            text += &format!("\n{} links", d.network.degree(n));
+            if !d.draw_links.is_empty() {
+                text += &format!("\n{} links", d.network.degree(n));
+            }
             r.clone().on_hover_text_at_pointer(text);
         }
     }
@@ -258,6 +266,7 @@ impl App {
             None if table.is_searching() => table.rows().to_vec(),
             None => d.landmarks.clone(),
         };
+        nodes.retain(|&n| !d.hidden[n as usize]);
         nodes.truncate(MAX_NAMES);
         nodes
     }
