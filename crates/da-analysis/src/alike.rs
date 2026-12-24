@@ -8,7 +8,7 @@ const HOUR: f64 = 3_600.0;
 /// Coordinates count as the same place within this many kilometres at first.
 const NEARBY: f64 = 50.0;
 /// Mean radius of the Earth, in kilometres.
-const EARTH: f64 = 6_371.0;
+pub(crate) const EARTH: f64 = 6_371.0;
 
 /// Where a detail comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,7 +149,7 @@ impl Field {
                 }
                 Values::Time(v) => {
                     let mine = v[me]?;
-                    let near = |x: i64| x.abs_diff(mine) as f64 <= within;
+                    let near = |x: i64| (x as f64 - mine as f64).abs() <= within;
                     Some(others(v.len(), me, |n| v[n].is_some_and(near)))
                 }
             },
@@ -180,7 +180,7 @@ impl Field {
 
 /// Whether two texts are the same, whatever their capitals.
 fn is_same_text(a: &str, b: &str) -> bool {
-    if a.is_ascii() || b.is_ascii() {
+    if a.is_ascii() && b.is_ascii() {
         return a.eq_ignore_ascii_case(b);
     }
     a == b || a.to_lowercase() == b.to_lowercase()

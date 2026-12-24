@@ -5,6 +5,7 @@ use da_io::Rows;
 use eframe::egui;
 
 use super::App;
+use super::rule::with_commas;
 use crate::bench::Bench;
 use crate::colour::{Colouring, swatch};
 use crate::dataset::{Arrangement, Source};
@@ -65,6 +66,7 @@ impl App {
             }
             None => self.arrange_buttons(ui),
         }
+        self.made_links(ui);
         self.table_choice(ui);
         let doing = match (&self.loading, &self.saving) {
             (Some(_), _) => Some("Opening"),
@@ -104,7 +106,7 @@ impl App {
     fn arrange_buttons(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let (has_links, has_places) = (!d.draw_links.is_empty(), d.coordinates.is_some());
-        let (arrangement, hidden) = (d.arrangement, d.hidden_count());
+        let (arrangement, hidden) = (d.arrangement, d.missing_count());
         ui.add_enabled_ui(!self.busy(), |ui| {
             ui.horizontal(|ui| {
                 let hint = "Places linked nodes near each other, using only the links";
@@ -180,6 +182,7 @@ impl App {
     fn view_section(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(self.bench.is_none(), |ui| {
             self.colour_choice(ui);
+            self.unlinked_choice(ui);
             let s = &mut self.settings;
             ui.add(egui::Slider::new(&mut self.links_percent, 0.0..=100.0).text("% of links"))
                 .on_hover_text("The strongest links are kept");
@@ -202,6 +205,21 @@ impl App {
             ui.checkbox(&mut self.turning, "Orbit by itself");
             ui.checkbox(&mut self.vsync, "Match the display's refresh rate");
         });
+    }
+
+    /// Whether to show nodes without links, if there are nodes of both kinds.
+    fn unlinked_choice(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
+        if d.unlinked == 0 || d.draw_links.is_empty() {
+            return;
+        }
+        let mut hide = d.hides_unlinked();
+        let title = format!("Hide {} without links", with_commas(d.unlinked as u64));
+        let hint = "Also keeps them out of the way when laying out by links";
+        let choice = ui.add_enabled(!self.busy(), egui::Checkbox::new(&mut hide, title));
+        if choice.on_hover_text(hint).changed() {
+            self.hide_unlinked(&ui.ctx().clone(), hide);
+        }
     }
 
     /// Which detail decides the nodes' colours.
@@ -238,7 +256,9 @@ impl App {
             let name = egui::RichText::new(&names[node as usize]).strong();
             ui.add(egui::Label::new(name).truncate());
         });
-        if d.hidden[node as usize] {
+        if d.hides_unlinked() && d.network.degree(node) == 0 {
+            ui.weak("It has no links, so it isn't shown.");
+        } else if d.missing[node as usize] {
             ui.weak("It has no value to place it by, so it isn't shown.");
         }
         if self.timeline.as_ref().is_some_and(|t| !t.shows(node)) {
@@ -258,11 +278,24 @@ impl App {
             return;
         }
         let mut go = None;
+        // Links from a rule have no direction.
+        let from = d.rule.as_ref().map_or(g.links().len(), |r| r.from);
         // End 0 of a link is its source, end 1 its target.
-        for (title, links, far_end) in [
-            ("Links to", g.outgoing(node), 1),
-            ("Linked from", g.incoming(node), 0),
+        let far = |ids: &[u32], end: usize, is_made: bool| {
+            let ids = ids.iter().filter(|&&id| (id as usize >= from) == is_made);
+            ids.map(|&id| g.links()[id as usize][end])
+                .collect::<Vec<u32>>()
+        };
+        let (to, back) = (g.outgoing(node), g.incoming(node));
+        let made = [far(to, 1, true), far(back, 0, true)].concat();
+        for (title, links) in [
+            ("Links to", far(to, 1, false)),
+            ("Linked from", far(back, 0, false)),
+            ("Linked by your rule", made),
         ] {
+            if links.is_empty() {
+                continue;
+            }
             egui::CollapsingHeader::new(format!("{title} ({})", links.len()))
                 .id_salt(title)
                 .default_open(true)
@@ -271,8 +304,7 @@ impl App {
                         .id_salt(title)
                         .max_height(130.0)
                         .show(ui, |ui| {
-                            for &id in links.iter().take(MAX_LISTED) {
-                                let other = g.links()[id as usize][far_end];
+                            for &other in links.iter().take(MAX_LISTED) {
                                 if ui.link(&names[other as usize]).clicked() {
                                     go = Some(other);
                                 }

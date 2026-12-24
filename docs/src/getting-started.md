@@ -88,6 +88,23 @@ match thousands.
 
 These lines belong to the selected node, and aren't links: they don't affect the layout.
 
+### Connect everyone
+
+**Apply to everyone** turns what's ticked into real links, between all nodes that match in
+that way. It counts them first, and nothing changes until you press **Make links**.
+
+- A million links is the most. For more, tick something rarer, set a smaller distance, or
+  match on **all**.
+- Rare matches make stronger links, so **% of links** keeps those longest.
+- The new links have no direction. Links from the file stay, and pairs that already have
+  one don't get another.
+- One rule holds at a time: applying another replaces its links. **Remove these links**
+  takes them away again.
+- **Lay out by links** then groups nodes by what they share. Usually many nodes have no
+  links at all; tick **Hide … without links** to leave them out.
+
+The rule and its links are saved with the project.
+
 ## Choose what decides positions
 
 Under **Axes**, each of x, y and z can be:

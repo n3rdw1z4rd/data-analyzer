@@ -1,7 +1,7 @@
 //! Connecting the selected node to others with similar details. Ticks belong to
 //! the details, not the node, so they stay while going from node to node.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use da_analysis::alike::{Alike, Field, Source, Unit, combine, strongest};
 use da_core::Network;
@@ -9,6 +9,7 @@ use da_render::ChosenLink;
 use eframe::egui;
 
 use super::App;
+use super::rule::{describe, is_drawn};
 use crate::colour::{COLOURS, OTHER};
 use crate::dataset::Dataset;
 
@@ -97,6 +98,15 @@ impl Matching {
 
     fn ticked(&self) -> impl Iterator<Item = &Choice> {
         self.choices.iter().filter(|c| c.ticked.is_some())
+    }
+
+    /// What's ticked, whether nodes have to match on all of it, and that in words.
+    pub fn rule(&self) -> (Vec<Field>, bool, String) {
+        let fields = self.ticked().map(|c| c.field).collect();
+        let words = self.ticked().map(|c| describe(&c.title, &c.field, &GAPS));
+        let between = if self.all { " and " } else { " or " };
+        let words = words.collect::<Vec<_>>().join(between);
+        (fields, self.all, words)
     }
 
     /// Lines from a node to its matches that `is_shown`.
@@ -189,11 +199,15 @@ impl App {
             let time = self.timeline.as_ref();
             let is_shown = |n: u32| !d.hidden[n as usize] && time.is_none_or(|t| t.shows(n));
             chosen = self.matching.lines(n, is_shown);
-            // Real links last, so they're on top.
+            // Real links last, so they're on top. Those that are lines already keep
+            // their colour, which says why they're there.
+            let drawn: HashSet<u32> = chosen.iter().map(|l| l.ends[1]).collect();
             let g = &d.network.graph;
             let ids = g.outgoing(n).iter().chain(g.incoming(n));
-            chosen.extend(ids.map(|&id| ChosenLink {
-                ends: g.links()[id as usize],
+            let links = ids.map(|&id| g.links()[id as usize]);
+            let others = links.filter(|&ends| !is_drawn(&drawn, n, ends));
+            chosen.extend(others.map(|ends| ChosenLink {
+                ends,
                 color: [0; 4],
             }));
         }
@@ -299,6 +313,7 @@ impl App {
         }
         if changed {
             self.matching.combine(network.names.len());
+            self.forget_rule();
             self.connect();
             if self.auto_frame {
                 self.fit();
@@ -309,7 +324,6 @@ impl App {
 
     /// The nodes that match, to go to.
     fn matches(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
         let m = &self.matching;
         if m.ticked().next().is_none() {
             return;
@@ -324,6 +338,11 @@ impl App {
                 "Lines go to {drawn} of {shown}: the most alike, then an even sample."
             ));
         }
+        self.rule_section(ui);
+        // Making links changes nothing about who matches.
+        let (Some(d), m) = (&self.dataset, &self.matching) else {
+            return;
+        };
         let mut go = None;
         egui::CollapsingHeader::new(format!("Matches ({total})"))
             .id_salt("matches")
@@ -440,7 +459,9 @@ mod tests {
         assert_eq!(lines[1].ends, [0, 4]);
         assert_eq!(lines[1].color[..3], COLOURS[1]);
         assert_eq!(lines[0].color[..3], COLOURS[0]);
+        assert_eq!(m.rule().2, "shape or city");
         m.all = true;
+        assert_eq!(m.rule().2, "shape and city");
         m.scan(&d.network, Some(0));
         assert_eq!(nodes(&m), [1]);
         // Node 3 has no city, so nobody matches it on everything.

@@ -82,6 +82,53 @@ impl Arrangement {
     }
 }
 
+/// Links that were made by a rule rather than read from a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleLinks {
+    /// The first of them. All links after it are from the rule as well.
+    pub from: usize,
+    /// The rule in words.
+    pub text: String,
+}
+
+/// What a network's links decide about how it's drawn.
+pub struct Looks {
+    radii: Vec<f32>,
+    draw_links: Vec<[u32; 2]>,
+    landmarks: Vec<u32>,
+    unlinked: usize,
+}
+
+impl Looks {
+    /// Takes a moment for a big network.
+    pub fn new(network: &Network) -> Self {
+        let nodes = 0..network.graph.node_count();
+        let radii = nodes
+            .clone()
+            .map(|n| 0.12 + 0.07 * (network.degree(n) as f32).sqrt())
+            .collect();
+
+        let strength = |id: u32| network.strength[id as usize];
+        let mut order: Vec<u32> = (0..network.strength.len() as u32).collect();
+        order.sort_unstable_by(|&a, &b| strength(b).total_cmp(&strength(a)).then(a.cmp(&b)));
+        let links = network.graph.links();
+        let draw_links = order.iter().map(|&id| links[id as usize]).collect();
+
+        let mut landmarks: Vec<u32> = nodes.collect();
+        // Without links, no node stands out.
+        landmarks.retain(|&n| network.degree(n) > 0);
+        let unlinked = network.names.len() - landmarks.len();
+        landmarks.sort_by_key(|&n| std::cmp::Reverse(network.degree(n)));
+        landmarks.truncate(LANDMARKS);
+        Self {
+            radii,
+            draw_links,
+            landmarks,
+            unlinked,
+        }
+    }
+}
+
 /// A network with everything needed to show it.
 pub struct Dataset {
     /// Shared with background threads, which only read it.
@@ -104,6 +151,8 @@ pub struct Dataset {
     pub fields: Vec<Field>,
     /// The columns with latitude and longitude, if any.
     pub coordinates: Option<(usize, usize)>,
+    /// The links that a rule made, if any.
+    pub rule: Option<RuleLinks>,
     /// What decided the nodes' places.
     pub arrangement: Arrangement,
     /// What decides x, y and z, used when arranged along axes.
@@ -114,7 +163,13 @@ pub struct Dataset {
     lowest: Vec3,
     /// Pull apart nodes that would share a spot on the axes.
     pub spread: bool,
-    /// Whether each node is left out of the picture, for lack of a place.
+    /// Whether each node has nothing to place it by.
+    pub missing: Vec<bool>,
+    /// Leave out nodes without links, unless no node has any.
+    hide_unlinked: bool,
+    /// How many nodes have no links.
+    pub unlinked: usize,
+    /// Whether each node is left out of the picture, for either reason.
     pub hidden: Vec<bool>,
     /// Whether the nodes still need proper places.
     pub needs_layout: bool,
@@ -146,6 +201,7 @@ impl Dataset {
                     view,
                 } = da_io::project::open(path)?;
                 let mut dataset = Self::new(title_of(path), network, positions);
+                dataset.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
                 match view.get("arrangement").map(String::as_str) {
                     // The file doesn't say who's hidden, but the columns do.
                     Some("globe") => {
@@ -160,9 +216,19 @@ impl Dataset {
                         let places = dataset.positions.clone();
                         dataset.place_on_axes(along, places);
                     }
-                    Some("scattered") => dataset.arrangement = Arrangement::Scattered,
-                    _ => {}
+                    other => {
+                        if other == Some("scattered") {
+                            dataset.arrangement = Arrangement::Scattered;
+                        }
+                        // Measured again, without the hidden ones.
+                        dataset.move_to(dataset.positions.clone());
+                    }
                 }
+                dataset.rule = view.get("rule links from").and_then(|from| {
+                    let from = from.parse().ok()?;
+                    let text = view.get("rule").cloned().unwrap_or_default();
+                    (from < dataset.draw_links.len()).then_some(RuleLinks { from, text })
+                });
                 dataset.saved_at = Some(path.clone());
                 dataset.view = view;
                 Ok(dataset)
@@ -188,31 +254,14 @@ impl Dataset {
         let is_placed = dataset.place_on_globe();
         dataset.needs_layout = !is_placed && links > 0;
         if !is_placed && links == 0 {
-            dataset.arrangement = Arrangement::Scattered;
-            dataset.move_to(place::in_ball(count, 1));
+            dataset.scatter();
         }
         Ok(dataset)
     }
 
     /// Make a network ready to show, with its nodes at `positions`.
     pub fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
-        let nodes = 0..network.graph.node_count();
-        let radii = nodes
-            .clone()
-            .map(|n| 0.12 + 0.07 * (network.degree(n) as f32).sqrt())
-            .collect();
-
-        let strength = |id: u32| network.strength[id as usize];
-        let mut order: Vec<u32> = (0..network.strength.len() as u32).collect();
-        order.sort_unstable_by(|&a, &b| strength(b).total_cmp(&strength(a)).then(a.cmp(&b)));
-        let links = network.graph.links();
-        let draw_links = order.iter().map(|&id| links[id as usize]).collect();
-
-        let mut landmarks: Vec<u32> = nodes.collect();
-        // Without links, no node stands out.
-        landmarks.retain(|&n| network.degree(n) > 0);
-        landmarks.sort_by_key(|&n| std::cmp::Reverse(network.degree(n)));
-        landmarks.truncate(LANDMARKS);
+        let looks = Looks::new(&network);
 
         let summaries: Vec<Summary> = network.columns.iter().map(|c| c.values.summary()).collect();
         let mut dataset = Self {
@@ -225,19 +274,23 @@ impl Dataset {
             summaries,
             coordinates: network.coordinates(),
             arrangement: Arrangement::Links,
-            along: if links.is_empty() {
+            rule: None,
+            along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
             } else {
                 [Along::Links; 3]
             },
             lanes: [None, None, None],
             spread: true,
+            missing: vec![false; network.names.len()],
+            hide_unlinked: false,
+            unlinked: looks.unlinked,
             hidden: vec![false; network.names.len()],
             needs_layout: false,
             positions: Vec::new(),
-            radii,
-            draw_links,
-            landmarks,
+            radii: looks.radii,
+            draw_links: looks.draw_links,
+            landmarks: looks.landmarks,
             lowest: Vec3::ZERO,
             centre: Vec3::ZERO,
             radius: 1.0,
@@ -245,6 +298,27 @@ impl Dataset {
         };
         dataset.move_to(positions);
         dataset
+    }
+
+    /// Give the same nodes other links. They stay where they are.
+    pub fn relink(&mut self, network: Network, looks: Looks, rule: Option<RuleLinks>) {
+        self.network = Arc::new(network);
+        self.radii = looks.radii;
+        self.draw_links = looks.draw_links;
+        self.landmarks = looks.landmarks;
+        self.unlinked = looks.unlinked;
+        self.rule = rule;
+        self.update_hidden();
+        // The centre depends on who's shown.
+        self.move_to(self.positions.clone());
+    }
+
+    /// Scatter the nodes at random, for lack of anything better.
+    pub fn scatter(&mut self) {
+        self.arrangement = Arrangement::Scattered;
+        self.along = [Along::Flat; 3];
+        self.set_missing(vec![false; self.positions.len()]);
+        self.move_to(place::in_ball(self.positions.len(), 1));
     }
 
     /// Put the nodes on a globe by their coordinates, hiding any without.
@@ -261,7 +335,7 @@ impl Dataset {
         };
         let places = place::on_globe(lat, lon);
         self.arrangement = Arrangement::Globe;
-        self.hidden = places.missing;
+        self.set_missing(places.missing);
         self.move_to(places.at);
         true
     }
@@ -270,7 +344,7 @@ impl Dataset {
     /// one of them. Directions that come from links are taken from `places`.
     pub fn place_on_axes(&mut self, along: [Along; 3], places: Vec<[f32; 4]>) {
         let count = self.network.names.len();
-        self.hidden = vec![false; count];
+        let mut missing = vec![false; count];
         let half = self.half_size();
         let axes = along.map(|a| self.axis(a));
         // Degrees are equally long both ways on a map, or it would look
@@ -298,10 +372,11 @@ impl Dataset {
             });
         }
         for lane in self.lanes.iter().flatten() {
-            for (hidden, at) in self.hidden.iter_mut().zip(&lane.at) {
-                *hidden |= at.is_none();
+            for (missing, at) in missing.iter_mut().zip(&lane.at) {
+                *missing |= at.is_none();
             }
         }
+        self.set_missing(missing);
         self.along = along;
         self.arrangement = Arrangement::Axes;
         let places = self.along_axes(places);
@@ -361,7 +436,7 @@ impl Dataset {
         }
         let mut places = Places {
             at: places,
-            missing: self.hidden.clone(),
+            missing: self.missing.clone(),
         };
         place::spread(&mut places);
         places.at
@@ -435,9 +510,35 @@ impl Dataset {
         }
     }
 
-    /// How many nodes are left out of the picture.
-    pub fn hidden_count(&self) -> usize {
-        self.hidden.iter().filter(|h| **h).count()
+    /// Say which nodes have nothing to place them by.
+    pub fn set_missing(&mut self, missing: Vec<bool>) {
+        self.missing = missing;
+        self.update_hidden();
+    }
+
+    /// Whether nodes without links are left out.
+    pub fn hides_unlinked(&self) -> bool {
+        self.hide_unlinked && !self.draw_links.is_empty()
+    }
+
+    /// Leave out nodes without links, or show them. Everyone needs new places
+    /// afterwards: hidden nodes don't keep theirs.
+    pub fn set_hide_unlinked(&mut self, hide: bool) {
+        self.hide_unlinked = hide;
+        self.update_hidden();
+    }
+
+    fn update_hidden(&mut self) {
+        let hides = self.hides_unlinked();
+        let network = &self.network;
+        let nodes = self.missing.iter().zip(0..);
+        let is_hidden = |(&missing, n)| missing || (hides && network.degree(n) == 0);
+        self.hidden = nodes.map(is_hidden).collect();
+    }
+
+    /// How many nodes have nothing to place them by.
+    pub fn missing_count(&self) -> usize {
+        self.missing.iter().filter(|h| **h).count()
     }
 
     /// Give the nodes new places. Hidden ones go to the middle, out of the way of
@@ -570,7 +671,7 @@ mod tests {
         std::fs::write(&path, "town,lat,lon\nx,10,20\ny,NA,5\nz,11,21\n").unwrap();
         let d = Dataset::load(&Source::File(path.clone())).unwrap();
         assert_eq!(d.arrangement, Arrangement::Globe);
-        assert_eq!((d.hidden_count(), d.hidden[1]), (1, true));
+        assert_eq!((d.missing_count(), d.hidden[1]), (1, true));
         assert!(!d.needs_layout && d.table.is_some());
         // The hidden one doesn't pull the centre toward the middle of the globe.
         assert!(d.centre.length() > 29.0 && d.place(1).distance(d.centre) < 1e-3);
@@ -658,6 +759,61 @@ mod tests {
         let places = vec![[7.0, 8.0, 9.0, 0.0]; 4];
         d.place_on_axes(along, places);
         assert_eq!(d.place(2), Vec3::new(d.half_size(), 8.0, 0.0));
+    }
+
+    #[test]
+    fn nodes_without_links_can_be_hidden() {
+        let mut d = towns();
+        // Without any links that would hide everyone, so it does nothing.
+        d.set_hide_unlinked(true);
+        assert_eq!((d.hides_unlinked(), d.unlinked), (false, 4));
+        assert_eq!(d.hidden, [false; 4]);
+        let mut network = (*d.network).clone();
+        network.graph = da_core::Graph::new(4, vec![[1, 3]]).unwrap();
+        network.strength = vec![1.0];
+        let looks = Looks::new(&network);
+        d.relink(network, looks, None);
+        assert_eq!(
+            (d.hidden.clone(), d.unlinked),
+            (vec![true, false, true, false], 2)
+        );
+        // It adds to those without a value: here node 3 has no size.
+        let along = [column(&d, "size", true), Along::Flat, Along::Flat];
+        d.place_on_axes(along, d.positions.clone());
+        assert_eq!(d.hidden, [true, false, true, true]);
+        assert_eq!(d.missing_count(), 1);
+        d.set_hide_unlinked(false);
+        assert_eq!(d.hidden, [false, false, false, true]);
+    }
+
+    #[test]
+    fn rule_links_survive_saving() {
+        let mut d = towns();
+        let mut network = (*d.network).clone();
+        network.graph = da_core::Graph::new(4, vec![[0, 1], [0, 3], [1, 2]]).unwrap();
+        network.strength = vec![1.0; 3];
+        let looks = Looks::new(&network);
+        let places = d.positions.clone();
+        let rule = RuleLinks {
+            from: 1,
+            text: "kind".into(),
+        };
+        d.relink(network, looks, Some(rule.clone()));
+        assert_eq!((d.draw_links.len(), &d.positions), (3, &places));
+        assert!(d.radii[2] < d.radii[0]);
+
+        let path = std::env::temp_dir().join(format!("da-{}-rule.network", std::process::id()));
+        let save = |from: &str| {
+            let view = [("rule links from", from), ("rule", "kind")];
+            let view = view.map(|(k, v)| (k.to_string(), v.to_string())).into();
+            da_io::project::save(&path, &d.network, &d.positions, &view).unwrap();
+            Dataset::load(&Source::File(path.clone())).unwrap().rule
+        };
+        assert_eq!(save("1"), Some(rule));
+        // Nonsense is ignored.
+        assert_eq!(save("99"), None);
+        assert_eq!(save("-1"), None);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

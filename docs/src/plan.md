@@ -218,7 +218,8 @@ Real data often has no links. Finding them comes before analysing them.
    a globe.
 3. **Done:** any column can decide x, y, z or time, with a time slider.
 4. **Done:** tick a node's details to connect it to every node that shares them.
-5. Turn a rule into links for every node, with a count first and limits.
+5. **Done:** what's ticked can become links between all nodes, with a count first and a
+   limit.
 
 ## Milestones
 

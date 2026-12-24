@@ -4,12 +4,14 @@
 //! - `matching`: connecting nodes with similar details.
 //! - `navigate`: where the camera looks.
 //! - `panel`: the controls on the left.
+//! - `rule`: turning what's ticked into links between all nodes.
 //! - `view`: the 3D view.
 
 mod arrange;
 mod matching;
 mod navigate;
 mod panel;
+mod rule;
 mod view;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -55,6 +57,8 @@ pub struct App {
     timeline: Option<Timeline>,
     /// Which details connect the selected node to others.
     matching: matching::Matching,
+    /// Links for everyone, being worked out.
+    rule: rule::Rule,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -139,6 +143,7 @@ impl App {
             colouring: Colouring::default(),
             timeline: None,
             matching: matching::Matching::default(),
+            rule: rule::Rule::default(),
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -252,7 +257,12 @@ impl App {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
             }
+            if let Some(rule) = &d.rule {
+                put("rule links from", rule.from.to_string());
+                put("rule", rule.text.clone());
+            }
             self.matching.save(&mut put);
+            put("hide unlinked", d.hides_unlinked().to_string());
             put("arrangement", d.arrangement.word().into());
             if d.arrangement == Arrangement::Axes {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
@@ -369,7 +379,7 @@ impl App {
             .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
             .or_else(|| best_column(&dataset.network, &dataset.summaries));
         let colouring = Colouring::new(&dataset.network, colour_by);
-        let table = Table::new(&dataset.network);
+        let table = Table::new(&dataset.network, dataset.rule.is_some());
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
@@ -379,7 +389,12 @@ impl App {
         // Replacing a running layout also stops it.
         self.layout = None;
         if dataset.needs_layout {
-            self.layout = Some(LayoutJob::start(ctx, dataset.network.clone(), [true; 3]));
+            self.layout = Some(LayoutJob::start(
+                ctx,
+                dataset.network.clone(),
+                [true; 3],
+                false,
+            ));
         } else if dataset.arrangement == Arrangement::Globe {
             self.camera.face(dataset.centre);
         }
@@ -398,6 +413,7 @@ impl App {
             dataset.title
         )));
         self.matching = matching::Matching::new(&dataset);
+        self.forget_rule();
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
@@ -572,6 +588,7 @@ impl eframe::App for App {
         self.frames_ms.push_back(dt * 1e3);
 
         self.receive(&ctx);
+        self.receive_rule(&ctx);
         self.shortcuts(&ctx);
         self.renderer.update(&self.gpu.device);
         let gpu_ms = self.renderer.take_gpu_ms();

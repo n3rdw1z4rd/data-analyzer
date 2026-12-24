@@ -28,12 +28,42 @@ impl App {
     /// Let the links decide where nodes go, in the background.
     pub(super) fn arrange_by_links(&mut self, ctx: &egui::Context) {
         let Some(d) = &mut self.dataset else { return };
-        self.layout = Some(LayoutJob::start(ctx, d.network.clone(), [true; 3]));
+        self.layout = Some(LayoutJob::start(
+            ctx,
+            d.network.clone(),
+            [true; 3],
+            d.hides_unlinked(),
+        ));
         d.arrangement = Arrangement::Links;
         d.along = [Along::Links; 3];
         // Coordinates don't matter now, so neither does a lack of them.
-        d.hidden.fill(false);
+        d.set_missing(vec![false; d.positions.len()]);
         self.recolour();
+    }
+
+    /// Leave out nodes without links, or show them again.
+    pub(super) fn hide_unlinked(&mut self, ctx: &egui::Context, hide: bool) {
+        let Some(d) = &mut self.dataset else { return };
+        d.set_hide_unlinked(hide);
+        let (arrangement, along) = (d.arrangement, d.along);
+        match arrangement {
+            Arrangement::Links => {
+                self.arrange_by_links(ctx);
+                self.fit();
+            }
+            Arrangement::Globe => self.arrange_on_globe(),
+            Arrangement::Axes => self.arrange_on_axes(ctx, along),
+            Arrangement::Scattered => self.scatter(),
+        }
+        self.connect();
+    }
+
+    /// Scatter the nodes, when there's nothing to place them by.
+    pub(super) fn scatter(&mut self) {
+        let Some(d) = &mut self.dataset else { return };
+        let from = d.positions.clone();
+        d.scatter();
+        self.start_moving(from);
     }
 
     /// Put the nodes on a globe by their coordinates.
@@ -66,7 +96,12 @@ impl App {
         let free = along.map(|a| a == Along::Links);
         self.layout = None;
         if free.contains(&true) {
-            self.layout = Some(LayoutJob::start(ctx, d.network.clone(), free));
+            self.layout = Some(LayoutJob::start(
+                ctx,
+                d.network.clone(),
+                free,
+                d.hides_unlinked(),
+            ));
         }
         self.start_moving(from);
     }

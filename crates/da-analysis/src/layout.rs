@@ -213,6 +213,20 @@ fn cube_root(x: f64) -> f64 {
     r
 }
 
+/// The nodes that have links, and the graph between them. Laying out only those
+/// is quicker, and the others can't get in their way.
+pub fn only_linked(graph: &Graph) -> (Vec<u32>, Graph) {
+    let has_links = |&n: &u32| !graph.outgoing(n).is_empty() || !graph.incoming(n).is_empty();
+    let nodes: Vec<u32> = (0..graph.node_count()).filter(has_links).collect();
+    let mut place = vec![0; graph.node_count() as usize];
+    for (&node, i) in nodes.iter().zip(0..) {
+        place[node as usize] = i;
+    }
+    let links = graph.links().iter().map(|l| l.map(|n| place[n as usize]));
+    let smaller = Graph::new(nodes.len() as u32, links.collect());
+    (nodes, smaller.expect("every end of a link was numbered"))
+}
+
 #[cfg(test)]
 mod tests {
     use da_core::generate::Planted;
@@ -291,6 +305,16 @@ mod tests {
             pool.build().unwrap().install(|| lay_out(&graph, 20))
         };
         assert!(with(1) == with(4));
+    }
+
+    #[test]
+    fn leaves_out_nodes_without_links() {
+        let g = Graph::new(6, vec![[5, 2], [2, 2], [3, 5]]).unwrap();
+        let (nodes, smaller) = only_linked(&g);
+        assert_eq!(nodes, [2, 3, 5]);
+        assert_eq!(smaller.links(), [[2, 0], [0, 0], [1, 2]]);
+        let (nodes, smaller) = only_linked(&Graph::new(4, vec![]).unwrap());
+        assert_eq!((nodes.len(), smaller.node_count()), (0, 0));
     }
 
     #[test]

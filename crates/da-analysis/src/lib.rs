@@ -13,3 +13,4 @@ pub mod axes;
 pub mod layout;
 mod octree;
 pub mod place;
+pub mod rule;
