@@ -66,6 +66,20 @@ fn in_crowd(n: u32) -> [f32; 3] {
     [side * angle.cos(), height, side * angle.sin()].map(|v| v * radius)
 }
 
+/// Pull apart nodes that share a place, so each can be seen: they form a small
+/// ball around it.
+pub fn spread(places: &mut Places) {
+    let mut crowd: HashMap<[u32; 3], u32> = HashMap::new();
+    let shown = places.at.iter_mut().zip(&places.missing);
+    for (place, _) in shown.filter(|(_, missing)| !**missing) {
+        let spot = [place[0], place[1], place[2]].map(f32::to_bits);
+        let already = crowd.entry(spot).or_default();
+        let offset = in_crowd(*already);
+        *already += 1;
+        (0..3).for_each(|i| place[i] += offset[i]);
+    }
+}
+
 /// Scatter nodes through a ball at random, for when nothing says where they go.
 pub fn in_ball(count: usize, seed: u64) -> Vec<[f32; 4]> {
     // The same scale as a layout: 100,000 nodes in a radius of 100.

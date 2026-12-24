@@ -21,6 +21,9 @@ impl App {
         ui.heading("View");
         self.view_section(ui);
         ui.separator();
+        ui.heading("Axes");
+        ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
+        ui.separator();
         ui.heading("Selection");
         self.selection_section(ui);
         ui.separator();
@@ -119,8 +122,8 @@ impl App {
         });
         if hidden > 0 {
             let warning = match hidden {
-                1 => "1 node has no coordinates, so it's hidden".to_string(),
-                _ => format!("{hidden} nodes have no coordinates, so they're hidden"),
+                1 => "1 node has no value to place it by, so it's hidden".to_string(),
+                _ => format!("{hidden} nodes have no value to place them by, so they're hidden"),
             };
             ui.colored_label(ui.visuals().warn_fg_color, warning);
         }
@@ -245,7 +248,10 @@ impl App {
             }
         }
         if d.hidden[node as usize] {
-            ui.weak("It has no coordinates, so it isn't on the globe.");
+            ui.weak("It has no value to place it by, so it isn't shown.");
+        }
+        if self.timeline.as_ref().is_some_and(|t| !t.shows(node)) {
+            ui.weak("It isn't shown at this moment.");
         }
         if g.links().is_empty() {
             return;

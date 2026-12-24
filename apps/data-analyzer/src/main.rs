@@ -7,6 +7,7 @@ mod dataset;
 mod detail;
 mod jobs;
 mod table;
+mod timeline;
 
 use std::path::PathBuf;
 use std::sync::Arc;

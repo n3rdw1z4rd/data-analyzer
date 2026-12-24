@@ -44,6 +44,17 @@ fn date_of(number: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// The year and month (1 to 12) of a time.
+pub fn year_and_month(seconds: i64) -> (i64, i64) {
+    let (year, month, _) = date_of(seconds.div_euclid(DAY));
+    (year, month)
+}
+
+/// The time at which a month starts.
+pub fn start_of_month(year: i64, month: i64) -> i64 {
+    day_number(year, month, 1) * DAY
+}
+
 /// A whole number written with only digits, at most `most` of them.
 fn digits(text: &str, most: usize) -> Option<i64> {
     let good = !text.is_empty() && text.len() <= most && text.bytes().all(|b| b.is_ascii_digit());

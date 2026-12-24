@@ -31,6 +31,8 @@ pub struct Layout {
     pub steps: u32,
     /// Decides the starting places.
     pub seed: u64,
+    /// Which of x, y and z to use. The others stay 0, for something else to fill.
+    pub free: [bool; 3],
 }
 
 impl Default for Layout {
@@ -38,6 +40,7 @@ impl Default for Layout {
         Self {
             steps: 200,
             seed: 1,
+            free: [true; 3],
         }
     }
 }
@@ -61,6 +64,7 @@ struct State {
     /// The global speed limit.
     speed: f32,
     tree: Octree,
+    free: [bool; 3],
 }
 
 impl Layout {
@@ -73,7 +77,7 @@ impl Layout {
         graph: &Graph,
         mut progress: impl FnMut(u32, &dyn Fn() -> Vec<[f32; 4]>) -> Next,
     ) -> Vec<[f32; 4]> {
-        let mut state = State::new(graph, self.seed);
+        let mut state = State::new(graph, self.seed, self.free);
         for step in 1..=self.steps {
             state.step(graph);
             if progress(step, &|| state.scaled()) == Next::Stop {
@@ -90,13 +94,13 @@ fn length(v: &Point) -> f32 {
 }
 
 impl State {
-    fn new(graph: &Graph, seed: u64) -> Self {
+    fn new(graph: &Graph, seed: u64, free: [bool; 3]) -> Self {
         let n = graph.node_count();
         let mut rng = Pcg32::keyed(seed, START, &[]);
         let spread = (n as f32).sqrt();
         Self {
             places: (0..n)
-                .map(|_| std::array::from_fn(|_| rng.bell() * spread))
+                .map(|_| std::array::from_fn(|i| if free[i] { rng.bell() * spread } else { 0.0 }))
                 .collect(),
             mass: (0..n)
                 .map(|i| 1.0 + (graph.outgoing(i).len() + graph.incoming(i).len()) as f32)
@@ -105,6 +109,7 @@ impl State {
             last_force: vec![[0.0; 3]; n as usize],
             speed: 1.0,
             tree: Octree::default(),
+            free,
         }
     }
 
@@ -165,7 +170,10 @@ impl State {
             .collect();
         for ((place, force), by) in self.places.iter_mut().zip(&self.force).zip(moves) {
             for i in 0..3 {
-                place[i] += force[i] * by;
+                // A direction that isn't free has no force, up to rounding.
+                if self.free[i] {
+                    place[i] += force[i] * by;
+                }
             }
         }
     }
@@ -212,7 +220,11 @@ mod tests {
     use super::*;
 
     fn lay_out(graph: &Graph, steps: u32) -> Vec<[f32; 4]> {
-        Layout { steps, seed: 1 }.run(graph, |_, _| Next::Continue)
+        let layout = Layout {
+            steps,
+            ..Layout::default()
+        };
+        layout.run(graph, |_, _| Next::Continue)
     }
 
     fn distance(a: [f32; 4], b: [f32; 4]) -> f32 {
@@ -279,6 +291,22 @@ mod tests {
             pool.build().unwrap().install(|| lay_out(&graph, 20))
         };
         assert!(with(1) == with(4));
+    }
+
+    #[test]
+    fn can_leave_directions_out() {
+        let n = 30;
+        let g = Graph::new(n, (0..n).map(|i| [i, (i + 1) % n]).collect()).unwrap();
+        let layout = Layout {
+            free: [false, true, true],
+            ..Layout::default()
+        };
+        let p = layout.run(&g, |_, _| Next::Continue);
+        assert!(p.iter().all(|p| p[0] == 0.0));
+        assert!(
+            distance(p[0], p[15]) > 3.0 * distance(p[0], p[1]),
+            "still a ring"
+        );
     }
 
     #[test]

@@ -216,7 +216,7 @@ Real data often has no links. Finding them comes before analysing them.
 1. **Done:** the camera orbits and zooms around the selection.
 2. **Done:** any table can be opened, with its columns recognised and coordinates put on
    a globe.
-3. Assign any column to x, y, z and time, with a time slider.
+3. **Done:** any column can decide x, y, z or time, with a time slider.
 4. Scan for shared values, and tick a node's details to show who else has them.
 5. Turn a rule into links for every node, with a count first and limits.
 

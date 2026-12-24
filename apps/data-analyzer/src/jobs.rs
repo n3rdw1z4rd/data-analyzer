@@ -69,9 +69,12 @@ pub struct LayoutNews {
 }
 
 impl LayoutJob {
-    /// Start laying out `network`.
-    pub fn start(ctx: &egui::Context, network: Arc<Network>) -> Self {
-        let layout = Layout::default();
+    /// Start laying out `network`, in the directions (x, y, z) that are free.
+    pub fn start(ctx: &egui::Context, network: Arc<Network>, free: [bool; 3]) -> Self {
+        let layout = Layout {
+            free,
+            ..Layout::default()
+        };
         let job = Self {
             news: Arc::default(),
             stop: Arc::default(),
@@ -183,14 +186,14 @@ mod tests {
 
     #[test]
     fn a_layout_finishes() {
-        let job = LayoutJob::start(&egui::Context::default(), network(300));
+        let job = LayoutJob::start(&egui::Context::default(), network(300), [true; 3]);
         assert_eq!(wait(&job).len(), 300);
         assert_eq!(job.progress(), 1.0);
     }
 
     #[test]
     fn a_layout_can_be_stopped() {
-        let job = LayoutJob::start(&egui::Context::default(), network(20_000));
+        let job = LayoutJob::start(&egui::Context::default(), network(20_000), [true; 3]);
         job.stop();
         assert_eq!(wait(&job).len(), 20_000);
         assert!(job.progress() < 1.0);

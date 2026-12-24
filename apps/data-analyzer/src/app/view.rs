@@ -60,8 +60,12 @@ impl App {
         }
         if self.bench.is_none() {
             let painter = ui.painter_at(rect);
-            self.names(&painter, rect);
-            self.point(&painter, &response, rect, input);
+            // While nodes move, nobody is where the dataset says yet.
+            if self.moving.is_none() {
+                self.draw_axes(&painter, rect);
+                self.names(&painter, rect);
+                self.point(&painter, &response, rect, input);
+            }
         }
         if self.bench.is_none() {
             self.legend(ui, rect);
@@ -266,7 +270,8 @@ impl App {
             None if table.is_searching() => table.rows().to_vec(),
             None => d.landmarks.clone(),
         };
-        nodes.retain(|&n| !d.hidden[n as usize]);
+        let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
+        nodes.retain(|&n| !d.hidden[n as usize] && is_now(n));
         nodes.truncate(MAX_NAMES);
         nodes
     }

@@ -66,6 +66,38 @@ If the app guesses wrong about links or nodes, change **each row is** in the pan
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
 
+## Choose what decides positions
+
+Under **Axes**, each of x, y and z can be:
+
+- **from links**: linked nodes pull together
+- **flat**: every node is level
+- **any column**, with its values marked along a line
+
+You can mix them. With a date along x and the rest from links, clusters spread out along
+a timeline. Two buttons set all three at once: **Put on a globe** and **Flat map**.
+
+- **Dates** can go by the hour, the day of the week or the month alone, to look for
+  patterns that repeat.
+- **Words** are evenly spaced, with the commonest first.
+- **log** makes each power of ten equally long, for numbers that run from tiny to huge.
+  It's ticked for you when a column needs it, and leaves out anything that isn't above 0.
+- **Nodes without a value** for one of the axes are hidden and counted.
+- **Pull apart nodes at the same spot** moves them slightly, so you can see how many there
+  are. Untick it for exact places.
+
+## Move through time
+
+Under **Axes**, choose a date or number column as **time**. A strip appears under the
+picture; its bars show how much there is at each moment, with quiet times drawn a
+little taller than they really are. Press **Play**, or drag along it.
+
+- **Build up** shows everything up to that moment.
+- **Moving window** shows only the latest stretch, as long as you choose.
+
+A link shows only while both its nodes do. Nodes without a time never show, and the strip
+counts them. Time doesn't move anything, so any arrangement can be played.
+
 ## Move around
 
 | Do this | To |
@@ -97,7 +129,8 @@ A selected node and its links show through whatever is in front of them.
 
 - **Colour** is the detail chosen under "colour by". Its eight commonest values get a
   colour each; the rest are grey.
-- **Position** has no meaning of its own. Only being near or far does, roughly.
+- **Position** means whatever the axes say. From links, it has no meaning of its own: only
+  being near or far does, roughly.
 - **Size** grows with a node's number of links.
 - **Names** are those of the busiest nodes, what a search found, or the selected node's
   neighbours.

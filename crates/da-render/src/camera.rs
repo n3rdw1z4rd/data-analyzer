@@ -76,6 +76,30 @@ impl OrbitCamera {
         self.distance = (radius.max(0.01) / half.sin()) * 1.05;
     }
 
+    /// The distance from which this share of the points (0 to 1) can be seen, when
+    /// looking at `focus` from the present direction.
+    pub fn distance_to_see(
+        &self,
+        focus: Vec3,
+        points: impl Iterator<Item = Vec3>,
+        share: f32,
+        aspect: f32,
+    ) -> Option<f32> {
+        let to_eye = self.rotation().inverse();
+        let tan = (FOV_Y / 2.0).tan();
+        // Each point needs the eye to be this far back.
+        let mut needed: Vec<f32> = points
+            .map(|p| {
+                let p = to_eye * (p - focus);
+                p.z + (p.x.abs() / aspect).max(p.y.abs()) / tan
+            })
+            .collect();
+        let last = needed.len().checked_sub(1)?;
+        let nth = ((last as f32 * share).ceil() as usize).min(last);
+        let (_, &mut distance, _) = needed.select_nth_unstable_by(nth, f32::total_cmp);
+        Some(distance.max(0.01))
+    }
+
     /// Turn to look at a place on a globe around the origin from outside it.
     pub fn face(&mut self, place: Vec3) {
         if let Some(out) = place.try_normalize() {
@@ -207,6 +231,27 @@ mod tests {
                 assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{aspect}: {p}");
             }
         }
+    }
+
+    #[test]
+    fn sees_as_many_points_as_asked() {
+        let mut c = OrbitCamera::default();
+        let points = || (0..100).map(|i| Vec3::new(i as f32, (i * 7 % 13) as f32, 3.0));
+        for (share, expected) in [(1.0, 100), (0.5, 51)] {
+            let focus = Vec3::new(20.0, 0.0, 0.0);
+            let distance = c.distance_to_see(focus, points(), share, 1.6).unwrap();
+            (c.focus, c.distance) = (focus, distance * 1.0001);
+            let is_seen = |p: &Vec3| {
+                let size = Vec2::new(1.6, 1.0);
+                let at = c.to_screen(*p, size).map(|s| s.0);
+                at.is_some_and(|at| at.min_element() >= 0.0 && at.x <= 1.6 && at.y <= 1.0)
+            };
+            assert_eq!(points().filter(is_seen).count(), expected);
+        }
+        assert_eq!(
+            c.distance_to_see(Vec3::ZERO, std::iter::empty(), 1.0, 1.0),
+            None
+        );
     }
 
     #[test]

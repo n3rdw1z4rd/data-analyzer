@@ -1,9 +1,11 @@
 //! The window: what it remembers, and what happens each frame.
 //!
+//! - `arrange`: where nodes go, and when they show.
 //! - `navigate`: where the camera looks.
 //! - `panel`: the controls on the left.
 //! - `view`: the 3D view.
 
+mod arrange;
 mod navigate;
 mod panel;
 mod view;
@@ -23,6 +25,7 @@ use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::table::Table;
+use crate::timeline::Timeline;
 
 /// Radians per second when the camera orbits by itself.
 const TURN_SPEED: f32 = 0.35;
@@ -46,6 +49,10 @@ pub struct App {
     dataset: Option<Dataset>,
     table: Option<Table>,
     colouring: Colouring,
+    /// The column used as time, if one is.
+    timeline: Option<Timeline>,
+    /// Nodes gliding to a new arrangement.
+    moving: Option<arrange::Moving>,
 
     camera: OrbitCamera,
     /// The focus and distance the camera is gliding to, if it is.
@@ -126,6 +133,8 @@ impl App {
             dataset: None,
             table: None,
             colouring: Colouring::default(),
+            timeline: None,
+            moving: None,
             camera: OrbitCamera::default(),
             glide: None,
             following: false,
@@ -239,6 +248,18 @@ impl App {
                 put("selected", d.network.names[n as usize].clone());
             }
             put("arrangement", d.arrangement.word().into());
+            if d.arrangement == Arrangement::Axes {
+                for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
+                    put(name, d.write_along(along));
+                }
+                put("spread", d.spread.to_string());
+            }
+            if let Some(t) = &self.timeline {
+                put("time", d.network.columns[t.column].name.clone());
+                put("time at", t.at.to_string());
+                put("time width", t.width.to_string());
+                put("time builds up", t.building.to_string());
+            }
             if let Some(c) = self.colouring.column {
                 put("colour by", d.network.columns[c].name.clone());
             }
@@ -265,6 +286,22 @@ impl App {
             self.camera = camera;
             self.glide = None;
             self.following = false;
+        }
+        let time = view.get("time").and_then(|name| {
+            let columns = &self.dataset.as_ref()?.network.columns;
+            columns.iter().position(|c| c.name == *name)
+        });
+        if time.is_some() {
+            self.set_time(time);
+        }
+        if let Some(t) = &mut self.timeline {
+            let number = |name: &str| view.get(name)?.parse().ok().filter(|v: &f64| v.is_finite());
+            if let Some(width) = number("time width") {
+                t.width = width.clamp(*t.widths().start(), *t.widths().end());
+            }
+            t.go_to(number("time at").unwrap_or(t.at));
+            t.building = view.get("time builds up").is_none_or(|v| v != "false");
+            self.recolour();
         }
         let selected = view.get("selected").and_then(|name| {
             let names = &self.dataset.as_ref()?.network.names;
@@ -308,7 +345,10 @@ impl App {
             if news.finished {
                 self.layout = None;
             }
-            if let Some(places) = news.places {
+            if let (Some(mut places), Some(d)) = (news.places, &self.dataset) {
+                if d.arrangement == Arrangement::Axes {
+                    places = d.along_axes(places);
+                }
                 self.move_nodes(places);
             }
         }
@@ -326,18 +366,20 @@ impl App {
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
-            &styles(&dataset, &colouring, &table),
+            &styles(&dataset, &colouring, &table, None),
             &dataset.draw_links,
         )?;
         // Replacing a running layout also stops it.
         self.layout = None;
         if dataset.needs_layout {
-            self.layout = Some(LayoutJob::start(ctx, dataset.network.clone()));
+            self.layout = Some(LayoutJob::start(ctx, dataset.network.clone(), [true; 3]));
         } else if dataset.arrangement == Arrangement::Globe {
             self.camera.face(dataset.centre);
         }
         self.colouring = colouring;
         self.table = Some(table);
+        self.timeline = None;
+        self.moving = None;
         self.settings.link_opacity = dataset.link_opacity();
         self.selected = None;
         self.hovered = None;
@@ -358,7 +400,7 @@ impl App {
     /// column.
     fn recolour(&mut self) {
         if let (Some(d), Some(table)) = (&self.dataset, &self.table) {
-            let styles = styles(d, &self.colouring, table);
+            let styles = styles(d, &self.colouring, table, self.timeline.as_ref());
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
@@ -467,22 +509,20 @@ impl App {
 }
 
 /// How each node looks: its size, and its colour unless a search fades it.
-fn styles(dataset: &Dataset, colouring: &Colouring, table: &Table) -> Vec<NodeStyle> {
+fn styles(
+    dataset: &Dataset,
+    colouring: &Colouring,
+    table: &Table,
+    timeline: Option<&Timeline>,
+) -> Vec<NodeStyle> {
+    let is_shown =
+        |node: u32| !dataset.hidden[node as usize] && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
         let found = table.finds(node);
         let [r, g, b] = if found { colouring.of(node) } else { FADED };
         NodeStyle {
             // No opacity hides it, and its links with it.
-            color: [
-                r,
-                g,
-                b,
-                if dataset.hidden[node as usize] {
-                    0
-                } else {
-                    255
-                },
-            ],
+            color: [r, g, b, if is_shown(node) { 255 } else { 0 }],
             radius,
         }
     };
@@ -544,6 +584,13 @@ impl eframe::App for App {
             // After a pause (a hidden window, say) carry on, don't jump.
             self.camera.yaw += TURN_SPEED * dt.min(0.1);
         }
+        let played = self.timeline.as_mut().is_some_and(|t| t.step(dt.min(0.1)));
+        if played {
+            self.recolour();
+        }
+        if self.step_moving() || played {
+            ctx.request_repaint();
+        }
         // The first frame after a pause is no reason to skip ahead.
         if self.step_glide(dt.min(0.05)) {
             ctx.request_repaint();
@@ -562,6 +609,13 @@ impl eframe::App for App {
                     ui.add_space(6.0);
                     self.table(ui);
                 });
+        }
+        if self.timeline.is_some() && self.bench.is_none() {
+            egui::Panel::bottom("time").show(ui, |ui| {
+                ui.add_space(4.0);
+                self.time_strip(ui);
+                ui.add_space(4.0);
+            });
         }
         egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
 

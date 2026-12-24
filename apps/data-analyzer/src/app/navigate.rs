@@ -1,17 +1,19 @@
 //! Where the camera looks. It always orbits and zooms around something: the
 //! selected node, or the centre of the network when nothing is selected.
 
-use eframe::egui;
 use glam::Vec3;
 
 use super::App;
-use crate::dataset::{Arrangement, Dataset};
-use crate::jobs::LayoutJob;
+use crate::dataset::Dataset;
 
 /// With more connections than this, the farthest few may fall outside the view.
 const ALL_IN_VIEW: usize = 20;
 /// A node on its own is shown this many times its own size away.
 const ALONE: f32 = 40.0;
+/// Room left around the whole network.
+const MARGIN: f32 = 1.12;
+/// The eye is at least this far from a whole network, even a single node.
+const SMALLEST: f32 = 5.0;
 /// The eye stays this many times a selected node's radius away from its centre.
 const CLOSEST: f32 = 4.0;
 
@@ -27,12 +29,21 @@ impl App {
     /// layout, until it's moved by hand.
     pub(super) fn fit(&mut self) {
         let Some(d) = &self.dataset else { return };
-        let (centre, radius) = match self.selected {
-            Some(node) => (d.place(node), reach(d, node, self.settings.node_scale)),
-            None => (d.centre, d.radius),
-        };
         let mut camera = self.camera;
-        camera.frame(centre, radius, self.aspect);
+        if let Some(node) = self.selected {
+            let radius = reach(d, node, self.settings.node_scale);
+            camera.frame(d.place(node), radius, self.aspect);
+        } else {
+            camera.focus = d.centre;
+            let nodes = d.shown_places();
+            let share = d.nearly_all();
+            let nodes = camera.distance_to_see(d.centre, nodes, share, self.aspect);
+            // The axes have to fit as well, with their titles.
+            let axes = d.axis_ends().into_iter();
+            let axes = camera.distance_to_see(d.centre, axes, 1.0, self.aspect);
+            let distance = nodes.unwrap_or(0.0).max(axes.unwrap_or(0.0));
+            camera.distance = distance.max(SMALLEST) * MARGIN;
+        }
         self.glide = Some((camera.focus, camera.distance));
         self.following = true;
     }
@@ -112,32 +123,10 @@ impl App {
         self.following = false;
     }
 
-    /// Let the links decide where nodes go, in the background.
-    pub(super) fn arrange_by_links(&mut self, ctx: &egui::Context) {
-        let Some(d) = &mut self.dataset else { return };
-        self.layout = Some(LayoutJob::start(ctx, d.network.clone()));
-        d.arrangement = Arrangement::Links;
-        // Coordinates don't matter now, so neither does a lack of them.
-        d.hidden.fill(false);
-        self.recolour();
-    }
-
-    /// Put the nodes on a globe by their coordinates.
-    pub(super) fn arrange_on_globe(&mut self) {
-        self.layout = None;
-        let Some(d) = &mut self.dataset else { return };
-        if d.place_on_globe() {
-            self.camera.face(d.centre);
-            let places = d.positions.clone();
-            self.move_nodes(places);
-            self.recolour();
-            self.fit();
-        }
-    }
-
     /// Give the nodes new places and keep looking at the same thing.
     pub(super) fn move_nodes(&mut self, places: Vec<[f32; 4]>) {
         let before = self.anchor();
+        self.moving = None;
         let Some(d) = &mut self.dataset else { return };
         self.renderer.move_nodes(&self.gpu.queue, &places);
         d.move_to(places);
