@@ -3,6 +3,8 @@
 //! Without a GPU they pass without checking anything, and say so. CI sets
 //! `DA_REQUIRE_GPU=1` on Linux, where a software GPU is installed, to rule that out.
 
+use std::sync::LazyLock;
+
 use da_core::generate::Planted;
 use glam::Vec3;
 
@@ -25,9 +27,14 @@ struct Gpu {
 }
 
 fn gpu() -> Option<Gpu> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    // One for all tests, as in the app. Some Vulkan loaders crash when threads
+    // create and destroy instances while others use theirs.
+    // Rust: `LazyLock` runs this once, on first use, whichever thread gets there.
+    static INSTANCE: LazyLock<wgpu::Instance> = LazyLock::new(|| {
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+    });
     let connect = async {
-        let adapter = instance.request_adapter(&Default::default()).await.ok()?;
+        let adapter = INSTANCE.request_adapter(&Default::default()).await.ok()?;
         let features = adapter.features() & NetworkRenderer::OPTIONAL_FEATURES;
         adapter
             .request_device(&wgpu::DeviceDescriptor {
