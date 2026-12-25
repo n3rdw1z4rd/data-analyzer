@@ -7,7 +7,7 @@ use eframe::egui;
 use super::App;
 use super::rule::with_commas;
 use crate::bench::Bench;
-use crate::colour::{Colouring, swatch};
+use crate::colour::swatch;
 use crate::dataset::{Arrangement, Source};
 
 /// Linked nodes listed for a selection; the rest are counted.
@@ -49,7 +49,7 @@ impl App {
         let title = self.dataset.as_ref().map_or("", |d| d.title.as_str());
         ui.add(egui::Label::new(egui::RichText::new(title).heading()).wrap());
         if let Some(d) = &self.dataset {
-            let (nodes, links) = (d.network.names.len(), d.draw_links.len());
+            let (nodes, links) = (d.node_count(), d.draw_links.len());
             ui.weak(format!("{nodes} nodes, {links} links"));
         }
         ui.add_enabled_ui(!self.busy(), |ui| {
@@ -79,6 +79,7 @@ impl App {
         }
         self.made_links(ui);
         self.table_choice(ui);
+        self.history_button(ui);
         let doing = match (&self.loading, &self.saving) {
             (Some(_), _) => Some("Opening"),
             (_, Some(_)) => Some("Saving"),
@@ -274,7 +275,7 @@ impl App {
                 }
             });
         if chosen != self.colouring.column {
-            self.colouring = Colouring::new(&d.network, chosen);
+            self.colouring = d.colouring(chosen);
             self.recolour();
         }
     }
@@ -293,7 +294,12 @@ impl App {
         });
         self.node_pins(ui, node);
         let Some(d) = &self.dataset else { return };
-        if d.hides_unlinked() && d.network.degree(node) == 0 {
+        if let Some(v) = &d.versions {
+            ui.weak(v.describe_stays(node));
+        }
+        if d.absent[node as usize] {
+            ui.colored_label(ui.visuals().warn_fg_color, "It isn't in this version.");
+        } else if d.hides_unlinked() && d.network.degree(node) == 0 {
             ui.weak("It has no links, so it isn't shown.");
         } else if d.missing[node as usize] {
             ui.weak("It has no value to place it by, so it isn't shown.");

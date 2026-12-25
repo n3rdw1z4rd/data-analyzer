@@ -111,6 +111,17 @@ impl Colouring {
         }
     }
 
+    /// The nodes have other values now. What each colour stands for stays.
+    pub fn follow(&mut self, network: &Network) {
+        let Some(Values::Text(values)) = self.column.map(|c| &network.columns[c].values) else {
+            return;
+        };
+        let place: HashMap<&str, u8> = self.groups.iter().map(String::as_str).zip(0..).collect();
+        let other = self.groups.len() as u8;
+        let group = |v: &String| place.get(v.as_str()).copied().unwrap_or(other);
+        self.group = values.iter().map(group).collect();
+    }
+
     /// A node's colour.
     pub fn of(&self, node: u32) -> [u8; 3] {
         self.of_group(self.group[node as usize] as usize)

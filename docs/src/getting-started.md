@@ -66,6 +66,30 @@ If the app guesses wrong about links or nodes, change **each row is** in the pan
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
 
+## Go through a network's history
+
+A network can have several versions, such as a project's dependencies over the years.
+
+- **From Git:** open a `Cargo.lock` or a table that's in a Git repository, then press
+  **Load its history**. Every commit that changed the file is a version, and so is the file
+  as it is now if that isn't committed. This needs Git on your computer.
+- **From files:** choose or drop several files at once. They're put in order of their names,
+  with 9 before 10.
+
+A strip under the 3D view then shows how much each version changed. **Play** goes through
+them. Click or drag on the strip to go to any, or press the left and right arrow keys to go
+one at a time. Nodes stay in the same place, so you can see what comes and goes.
+
+Everything else is about the version you're looking at: the table, the links and what you
+find. When you go to another one, what you found is marked as out of date; find it again
+to see how it differs. **Selection** tells in which versions a node was.
+
+- From Git it follows the branch you're on. What came in with a merge is one version.
+- A file that was renamed has its history only since then.
+- Links of your own and **time** don't work in a network with versions yet.
+
+**Save** keeps all versions in the `.network` file.
+
 ## Find connections
 
 Select a node to see everything known about it on the right. Behind each detail is the
@@ -241,6 +265,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Click a column's name | Sort by it; again to reverse |
 | `F` | Fit the selected node and its connections, or the whole network, in view |
 | `Esc` | Clear the selection |
+| Left and right arrow | Go to the version before or after |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
 | `Cmd+O` or `Ctrl+O` | Open |
 | `Cmd+S` or `Ctrl+S` | Save |

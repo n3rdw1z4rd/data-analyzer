@@ -5,13 +5,17 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use da_core::{Column, Graph, Network, Values};
+use da_core::history::{ColumnHistory, LinkSpan, NodeSpan, Span, Value, ValueSpan, Version};
+use da_core::{Column, Graph, History, Network, Values};
 use rusqlite::{Connection, OpenFlags, params};
 
 /// Marks the file as ours: "DANT" in ASCII.
 const APPLICATION: i32 = 0x4441_4e54;
 /// Goes up when the tables change, so older apps don't misread newer files.
 const FORMAT: i32 = 1;
+/// The same for projects with several versions. The rest stay readable for apps
+/// that don't know about those.
+const FORMAT_WITH_VERSIONS: i32 = 2;
 
 const TABLES: &str = "
     CREATE TABLE nodes (
@@ -30,6 +34,24 @@ const TABLES: &str = "
     CREATE TABLE view (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
 
+/// Added for projects with several versions. "First" and "last" are the versions
+/// that something lasted, both included.
+const VERSION_TABLES: &str = "
+    CREATE TABLE versions (id INTEGER PRIMARY KEY, name TEXT NOT NULL, time INTEGER);
+    CREATE TABLE node_versions (
+        node INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL
+    );
+    CREATE TABLE link_versions (
+        source INTEGER NOT NULL, target INTEGER NOT NULL, strength REAL NOT NULL,
+        first INTEGER NOT NULL, last INTEGER NOT NULL
+    );
+    CREATE TABLE column_versions (id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL);
+    CREATE TABLE detail_versions (
+        column INTEGER NOT NULL, node INTEGER NOT NULL, value NOT NULL,
+        first INTEGER NOT NULL, last INTEGER NOT NULL
+    );
+";
+
 /// Everything that's saved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
@@ -39,6 +61,8 @@ pub struct Project {
     pub positions: Vec<[f32; 4]>,
     /// How it was being looked at. The app decides what goes in here.
     pub view: BTreeMap<String, String>,
+    /// All its versions, if there are several. The network is one of those.
+    pub history: Option<History>,
 }
 
 /// Save to `path`, replacing what's there only once everything is written.
@@ -47,6 +71,7 @@ pub fn save(
     network: &Network,
     positions: &[[f32; 4]],
     view: &BTreeMap<String, String>,
+    history: Option<&History>,
 ) -> Result<(), String> {
     if positions.len() != network.names.len() {
         return Err("every node needs a position".into());
@@ -57,7 +82,7 @@ pub fn save(
     let unfinished = Path::new(&unfinished);
     // Left over from a save that was cut short.
     let _ = std::fs::remove_file(unfinished);
-    let result = write(unfinished, network, positions, view)
+    let result = write(unfinished, network, positions, view, history)
         .map_err(|e| e.to_string())
         .and_then(|()| std::fs::rename(unfinished, path).map_err(|e| e.to_string()));
     if result.is_err() {
@@ -71,10 +96,15 @@ fn write(
     network: &Network,
     positions: &[[f32; 4]],
     view: &BTreeMap<String, String>,
+    history: Option<&History>,
 ) -> rusqlite::Result<()> {
     let mut db = Connection::open(path)?;
     db.pragma_update(None, "application_id", APPLICATION)?;
-    db.pragma_update(None, "user_version", FORMAT)?;
+    let format = match history {
+        Some(_) => FORMAT_WITH_VERSIONS,
+        None => FORMAT,
+    };
+    db.pragma_update(None, "user_version", format)?;
     // One transaction: much faster than one per row.
     let all = db.transaction()?;
     all.execute_batch(TABLES)?;
@@ -125,8 +155,55 @@ fn write(
             add.execute(params![name, value])?;
         }
     }
+    if let Some(history) = history {
+        write_history(&all, history)?;
+    }
     all.commit()?;
     db.close().map_err(|(_, e)| e)
+}
+
+/// Nodes keep the numbers they have in the network, so their names aren't repeated.
+fn write_history(db: &Connection, history: &History) -> rusqlite::Result<()> {
+    db.execute_batch(VERSION_TABLES)?;
+    let mut add = db.prepare("INSERT INTO versions VALUES (?, ?, ?)")?;
+    for (id, version) in history.versions.iter().enumerate() {
+        add.execute(params![id as i64, version.name, version.time])?;
+    }
+    let mut add = db.prepare("INSERT INTO node_versions VALUES (?, ?, ?)")?;
+    for NodeSpan { node, span } in &history.nodes {
+        add.execute(params![node, span.first, span.last])?;
+    }
+    let mut add = db.prepare("INSERT INTO link_versions VALUES (?, ?, ?, ?, ?)")?;
+    for l in &history.links {
+        let [source, target] = l.ends;
+        add.execute(params![
+            source,
+            target,
+            l.strength,
+            l.span.first,
+            l.span.last
+        ])?;
+    }
+    let mut add_column = db.prepare("INSERT INTO column_versions VALUES (?, ?, ?)")?;
+    let mut add = db.prepare("INSERT INTO detail_versions VALUES (?, ?, ?, ?, ?)")?;
+    for (id, column) in history.columns.iter().enumerate() {
+        let id = id as i64;
+        let kind = match column.values.first().map(|v| &v.value) {
+            Some(Value::Number(_)) => "number",
+            Some(Value::Time(_)) => "time",
+            Some(Value::Text(_)) | None => "text",
+        };
+        add_column.execute(params![id, column.name, kind])?;
+        for ValueSpan { node, value, span } in &column.values {
+            let (first, last) = (span.first, span.last);
+            match value {
+                Value::Number(v) => add.execute(params![id, node, v, first, last])?,
+                Value::Time(v) => add.execute(params![id, node, v, first, last])?,
+                Value::Text(v) => add.execute(params![id, node, v, first, last])?,
+            };
+        }
+    }
+    Ok(())
 }
 
 /// Open a saved project.
@@ -141,12 +218,90 @@ pub fn open(path: &Path) -> Result<Project, String> {
         return Err("this isn't a data-analyzer project".into());
     }
     let format = number("user_version").map_err(unreadable)?;
-    if format != FORMAT {
+    if ![FORMAT, FORMAT_WITH_VERSIONS].contains(&format) {
         return Err(format!(
-            "this project uses format {format}; this version of the app reads {FORMAT}"
+            "this project uses format {format}; this version of the app reads up to \
+             {FORMAT_WITH_VERSIONS}"
         ));
     }
-    read(&db).map_err(unreadable)?
+    let mut project = read(&db).map_err(unreadable)??;
+    if format == FORMAT_WITH_VERSIONS {
+        let names = project.network.names.clone();
+        let history = read_history(&db, names).map_err(unreadable)??;
+        project.history = Some(history);
+    }
+    Ok(project)
+}
+
+/// The reverse of [`write_history`]. Layers of error are as for [`read`].
+fn read_history(db: &Connection, names: Vec<String>) -> rusqlite::Result<Result<History, String>> {
+    let mut history = History {
+        names,
+        ..History::default()
+    };
+    let mut query = db.prepare("SELECT name, time FROM versions ORDER BY id")?;
+    let versions = query.query_map([], |row| {
+        Ok(Version {
+            name: row.get(0)?,
+            time: row.get(1)?,
+        })
+    })?;
+    history.versions = versions.collect::<rusqlite::Result<_>>()?;
+    let mut query = db.prepare("SELECT node, first, last FROM node_versions ORDER BY rowid")?;
+    let nodes = query.query_map([], |row| {
+        Ok(NodeSpan {
+            node: row.get(0)?,
+            span: Span {
+                first: row.get(1)?,
+                last: row.get(2)?,
+            },
+        })
+    })?;
+    history.nodes = nodes.collect::<rusqlite::Result<_>>()?;
+    let mut query = db.prepare(
+        "SELECT source, target, strength, first, last FROM link_versions ORDER BY rowid",
+    )?;
+    let links = query.query_map([], |row| {
+        Ok(LinkSpan {
+            ends: [row.get(0)?, row.get(1)?],
+            strength: row.get(2)?,
+            span: Span {
+                first: row.get(3)?,
+                last: row.get(4)?,
+            },
+        })
+    })?;
+    history.links = links.collect::<rusqlite::Result<_>>()?;
+    let mut query = db.prepare("SELECT id, name, kind FROM column_versions ORDER BY id")?;
+    let mut details = db.prepare(
+        "SELECT node, value, first, last FROM detail_versions WHERE column = ? ORDER BY rowid",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let (id, kind): (i64, String) = (row.get(0)?, row.get(2)?);
+        if !["number", "time", "text"].contains(&kind.as_str()) {
+            return Ok(Err(format!("a column has the unknown type {kind:?}")));
+        }
+        let values = details.query_map([id], |row| {
+            Ok(ValueSpan {
+                node: row.get(0)?,
+                value: match kind.as_str() {
+                    "number" => Value::Number(row.get(1)?),
+                    "time" => Value::Time(row.get(1)?),
+                    _ => Value::Text(row.get(1)?),
+                },
+                span: Span {
+                    first: row.get(2)?,
+                    last: row.get(3)?,
+                },
+            })
+        })?;
+        history.columns.push(ColumnHistory {
+            name: row.get(1)?,
+            values: values.collect::<rusqlite::Result<_>>()?,
+        });
+    }
+    Ok(history.check().map(|()| history))
 }
 
 /// Rust: two layers of error. The outer is SQLite failing, the inner is data that
@@ -220,6 +375,7 @@ fn read(db: &Connection) -> rusqlite::Result<Result<Project, String>> {
         network,
         positions,
         view,
+        history: None,
     }))
 }
 
@@ -273,12 +429,13 @@ mod tests {
             network,
             positions: vec![[0.1, 0.2, 0.3, 0.4], [0.0; 4], [1e-20, -5.0, 1e10, 0.0]],
             view: BTreeMap::from([("selected".into(), "2".into())]),
+            history: None,
         }
     }
 
     fn save_example(path: &Path) -> Project {
         let p = example();
-        save(path, &p.network, &p.positions, &p.view).unwrap();
+        save(path, &p.network, &p.positions, &p.view, p.history.as_ref()).unwrap();
         p
     }
 
@@ -290,12 +447,52 @@ mod tests {
     }
 
     #[test]
+    fn versions_come_back_too() {
+        let folder = Temporary::new("versions");
+        let mut p = example();
+        let mut recorder = da_core::history::Recorder::default();
+        let version = |name: &str, time| Version {
+            name: name.into(),
+            time,
+        };
+        recorder.add(version("one", None), &p.network);
+        // The first node loses its details, and all links.
+        let mut other = p.network.clone();
+        other.graph = Graph::new(3, vec![]).unwrap();
+        other.strength.clear();
+        other.columns[0].values = Values::Number(vec![None, Some(1e-9), Some(-3.0)]);
+        recorder.add(version("two", Some(-7)), &other);
+        p.history = Some(recorder.finish());
+        save(
+            &folder.file(),
+            &p.network,
+            &p.positions,
+            &p.view,
+            p.history.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(open(&folder.file()).unwrap(), p);
+
+        let db = Connection::open(folder.file()).unwrap();
+        db.execute("UPDATE node_versions SET last = 9", []).unwrap();
+        db.close().unwrap();
+        assert!(open(&folder.file()).unwrap_err().contains("doesn't exist"));
+    }
+
+    #[test]
     fn saving_again_replaces_the_file() {
         let folder = Temporary::new("again");
         save_example(&folder.file());
         let mut p = example();
         p.view.clear();
-        save(&folder.file(), &p.network, &p.positions, &p.view).unwrap();
+        save(
+            &folder.file(),
+            &p.network,
+            &p.positions,
+            &p.view,
+            p.history.as_ref(),
+        )
+        .unwrap();
         assert_eq!(open(&folder.file()).unwrap(), p);
         assert_eq!(
             std::fs::read_dir(&folder.0).unwrap().count(),
@@ -310,7 +507,16 @@ mod tests {
         let saved = save_example(&folder.file());
         let mut p = example();
         p.network.names[1] = p.network.names[0].clone();
-        assert!(save(&folder.file(), &p.network, &p.positions, &p.view).is_err());
+        assert!(
+            save(
+                &folder.file(),
+                &p.network,
+                &p.positions,
+                &p.view,
+                p.history.as_ref()
+            )
+            .is_err()
+        );
         assert_eq!(open(&folder.file()).unwrap(), saved);
         assert_eq!(
             std::fs::read_dir(&folder.0).unwrap().count(),

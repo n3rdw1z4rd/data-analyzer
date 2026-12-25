@@ -15,6 +15,7 @@ mod pins;
 mod rescue;
 mod table;
 mod timeline;
+mod versions;
 
 use std::path::PathBuf;
 use std::sync::Arc;

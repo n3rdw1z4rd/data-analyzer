@@ -78,8 +78,8 @@ apps/data-analyzer   egui app: panels, selection, jobs
   adjacency (CSR) in both directions, so "depends on" and "used by" are both fast.
   Methods that need undirected input use a derived view and say so.
 - **Attributes** are typed columns (number, category, text, time).
-- **Snapshots** share one set of node indices across all time. Each snapshot marks
-  which nodes and links are present, so a node keeps its identity and place.
+- **Snapshots** share one set of node indices across all time. Each node, link and detail
+  has the stretch of snapshots it lasted, so a node keeps its identity and place.
 - **Positions** are four numbers per node from the start, so a 4D layout needs no
   new format.
 
@@ -254,7 +254,7 @@ reference machine, an Apple M5 laptop.
 | 2 | Import, layout, search, table, selection, project file | A real `Cargo.lock` can be opened, explored, saved and reopened |
 | 3 | Structure, communities, hierarchy | **Done:** results match the references and planted communities |
 | 4 | Anomalies, with reasons, pins and notes | **Done:** precision and recall on planted data are measured and written down |
-| 5 | Time: snapshots, scrubber, comparison | A repository's dependency history can be replayed and compared |
+| 5 | Time: snapshots, scrubber, comparison | **Snapshots and scrubber done.** A repository's dependency history can be replayed and compared |
 | 6 | 4D spatial lens | Rotates at the milestone 1 frame rate |
 | 7 | Quantum lens | Side-by-side comparison works; the exit rule has been applied |
 | 8 | Packaged Mac app | Installs and opens on a clean Mac |

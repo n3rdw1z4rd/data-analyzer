@@ -11,7 +11,6 @@ use eframe::egui;
 
 use super::App;
 use super::matching::Matching;
-use crate::colour::Colouring;
 use crate::dataset::{Along, Arrangement};
 use crate::dependencies::Layering;
 use crate::groups::Groups;
@@ -189,7 +188,7 @@ impl App {
                 let columns = vec![groups.column, groups.certainty];
                 table.only = None;
                 self.reach = None;
-                self.colouring = Colouring::new(&d.network, Some(groups.column));
+                self.colouring = d.colouring(Some(groups.column));
                 // What stood out from the old ones may not from these.
                 if let Some(odd) = d.oddities.as_mut().filter(|o| o.by == groups.column) {
                     odd.outdated = true;

@@ -14,6 +14,8 @@ use crate::{Import, Problems};
 struct LockFile {
     #[serde(default)]
     package: Vec<Package>,
+    /// Before 2017, the project itself was apart from the packages it needs.
+    root: Option<Package>,
 }
 
 #[derive(Deserialize)]
@@ -58,7 +60,8 @@ fn origin(source: Option<&str>) -> &'static str {
 /// update from 1.0.1 to 1.0.2 is the same node with a new `version`.
 pub fn read(text: &str) -> Result<Import, String> {
     let file: LockFile = toml::from_str(text).map_err(|e| format!("not a Cargo.lock: {e}"))?;
-    let packages = file.package;
+    let mut packages = file.package;
+    packages.extend(file.root);
     if packages.is_empty() {
         return Err("there are no packages in this file".into());
     }
@@ -145,6 +148,24 @@ fn make_unique(names: &mut [String], packages: &[Package]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_files_have_the_project_apart() {
+        let text = r#"
+            [root]
+            name = "app"
+            version = "0.1.0"
+            dependencies = ["libc 0.2.1 (registry+https://github.com/rust-lang/crates.io-index)"]
+            [[package]]
+            name = "libc"
+            version = "0.2.1"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
+        "#;
+        let import = read(text).unwrap();
+        assert_eq!(import.network.names, ["libc 0.2", "app 0.1"]);
+        assert_eq!(import.network.graph.links(), [[1, 0]]);
+        assert_eq!(import.problems.count, 0);
+    }
 
     const SMALL: &str = r#"
 version = 4

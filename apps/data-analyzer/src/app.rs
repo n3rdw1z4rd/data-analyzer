@@ -18,6 +18,7 @@ mod odd;
 mod panel;
 mod pins;
 mod rule;
+mod versions;
 mod view;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -242,18 +243,31 @@ impl App {
                 Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
                     format!("Can't open {}: {e}", path.display())
                 }
+                Source::Git(path, _) => {
+                    format!("Can't read the history of {}: {e}", path.display())
+                }
+                Source::Versions(_) => format!("Can't open those files: {e}"),
                 Source::Generate(_) => format!("Can't generate that: {e}"),
             })
         }));
     }
 
-    /// Ask for a file to open.
+    /// Open one file, or several as versions of one network.
+    fn open(&mut self, ctx: &egui::Context, mut paths: Vec<PathBuf>) {
+        match paths.len() {
+            0 => {}
+            1 => self.load(ctx, Source::File(paths.remove(0))),
+            _ => self.load(ctx, Source::Versions(paths)),
+        }
+    }
+
+    /// Ask for files to open.
     fn choose_file(&mut self, ctx: &egui::Context) {
         let chosen = rfd::FileDialog::new()
             .add_filter("Networks", &[PROJECT, "lock", "csv", "tsv"])
-            .pick_file();
-        if let Some(path) = chosen {
-            self.load(ctx, Source::File(path));
+            .pick_files();
+        if let Some(paths) = chosen {
+            self.open(ctx, paths);
         }
     }
 
@@ -272,13 +286,14 @@ impl App {
                 path
             }
         };
-        let (network, positions) = (d.network.clone(), d.positions.clone());
+        let (network, positions) = (d.network.clone(), d.places.clone());
+        let history = d.versions.as_ref().map(|v| v.history.clone());
         let view = self.view_to_save();
         self.saving_pins = d.pins.edits();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
-            da_io::project::save(&path, &network, &positions, &view)
+            da_io::project::save(&path, &network, &positions, &view, history.as_deref())
                 .map_err(|e| format!("Can't save {}: {e}", path.display()))?;
             Ok(path)
         }));
@@ -308,6 +323,9 @@ impl App {
                 put("selected", d.network.names[n as usize].clone());
             }
             d.pins.save(&d.network, &mut put);
+            if let Some(v) = &d.versions {
+                put("version", v.now.to_string());
+            }
             if let Some(rule) = &d.rule {
                 put("rule links from", rule.from.to_string());
                 put("rule", rule.text.clone());
@@ -450,8 +468,10 @@ impl App {
             .get("colour by")
             .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
             .or_else(|| best_column(&dataset.network, &dataset.summaries));
-        let colouring = Colouring::new(&dataset.network, colour_by);
-        let table = Table::new(&dataset.network, dataset.rule.is_some());
+        let colouring = dataset.colouring(colour_by);
+        let mut table = Table::new(&dataset.network, dataset.rule.is_some());
+        table.absent.clone_from(&dataset.absent);
+        table.update(&dataset.network);
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
@@ -463,7 +483,7 @@ impl App {
         if dataset.needs_layout {
             self.layout = Some(LayoutJob::start(
                 ctx,
-                dataset.network.clone(),
+                dataset.network_for_places(),
                 [true; 3],
                 false,
             ));
@@ -570,9 +590,12 @@ impl App {
         if self.busy() || self.leaving.is_some() || self.offering {
             return;
         }
-        let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
-        if let Some(path) = dropped {
-            self.load(ctx, Source::File(path));
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            let files = i.raw.dropped_files.iter();
+            files.map(|f| f.path().to_path_buf()).collect()
+        });
+        if !dropped.is_empty() {
+            self.open(ctx, dropped);
             return;
         }
         // Command on a Mac, Control elsewhere.
@@ -690,7 +713,8 @@ impl eframe::App for App {
         if played {
             self.recolour();
         }
-        if self.step_moving() || played {
+        let playing = self.step_versions(&ctx, dt.min(0.1));
+        if self.step_moving() || played || playing {
             ctx.request_repaint();
         }
         // The first frame after a pause is no reason to skip ahead.
@@ -732,6 +756,14 @@ impl eframe::App for App {
             egui::Panel::bottom("time").show(ui, |ui| {
                 ui.add_space(4.0);
                 self.time_strip(ui);
+                ui.add_space(4.0);
+            });
+        }
+        let has_versions = |d: &Dataset| d.versions.is_some();
+        if self.dataset.as_ref().is_some_and(has_versions) && self.bench.is_none() {
+            egui::Panel::bottom("versions").show(ui, |ui| {
+                ui.add_space(4.0);
+                self.version_strip(ui);
                 ui.add_space(4.0);
             });
         }

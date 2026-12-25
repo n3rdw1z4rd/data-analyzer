@@ -121,6 +121,10 @@ impl App {
 
     /// The button to connect everyone, and what it would do.
     pub(super) fn rule_section(&mut self, ui: &mut egui::Ui) {
+        if self.dataset.as_ref().is_some_and(|d| d.versions.is_some()) {
+            ui.weak("Links of your own can't be made in a network with versions.");
+            return;
+        }
         let ctx = ui.ctx().clone();
         let has_rule = self.dataset.as_ref().is_some_and(|d| d.rule.is_some());
         if self.rule.is_busy() {
