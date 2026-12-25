@@ -13,6 +13,7 @@ use super::App;
 use super::matching::Matching;
 use crate::colour::Colouring;
 use crate::dataset::{Along, Arrangement};
+use crate::dependencies::Layering;
 use crate::groups::Groups;
 use crate::jobs::{Job, on_spare_cores};
 use crate::key_nodes::{KeyNodes, Measure};
@@ -21,6 +22,7 @@ use crate::key_nodes::{KeyNodes, Measure};
 pub(super) enum What {
     Groups(Groups),
     Keys(KeyNodes),
+    Layers(Layering),
 }
 
 /// Which analysis it is.
@@ -28,6 +30,7 @@ pub(super) enum What {
 pub(super) enum Kind {
     Communities,
     KeyNodes,
+    Layers,
 }
 
 /// A network with the new columns filled in, and what depends on its columns.
@@ -84,6 +87,7 @@ impl Finding {
             let text = match kind {
                 Kind::Communities => "Finding communities",
                 Kind::KeyNodes => "Finding key nodes",
+                Kind::Layers => "Finding layers",
             };
             ui.add(egui::ProgressBar::new(done).text(text).desired_width(180.0));
             stop = ui.button("Stop").clicked();
@@ -175,11 +179,12 @@ impl App {
         d.network = Arc::new(found.network);
         d.summaries = found.summaries;
         d.fields = found.fields;
-        // Show it at once: communities by colour, key nodes by size.
+        // Show it at once: communities by colour, the others by size.
         let columns = match found.what {
             What::Groups(groups) => {
                 let columns = vec![groups.column, groups.certainty];
                 table.only = None;
+                self.reach = None;
                 self.colouring = Colouring::new(&d.network, Some(groups.column));
                 d.groups = Some(groups);
                 columns
@@ -188,6 +193,19 @@ impl App {
                 let columns = keys.columns.to_vec();
                 d.size_by = Some(keys.column(Measure::Paths));
                 d.keys = Some(keys);
+                columns
+            }
+            What::Layers(layering) => {
+                let columns = layering.columns.to_vec();
+                // Circles may be others now, and needs the other way around.
+                table.only = None;
+                self.reach = None;
+                // In one big circle everyone is needed by nearly everyone, so all nodes
+                // would be huge.
+                if !layering.is_mostly_circular() {
+                    d.size_by = Some(layering.columns[2]);
+                }
+                d.layering = Some(layering);
                 columns
             }
         };

@@ -24,8 +24,8 @@ pub struct Table {
     pub search: String,
     /// Put the cursor in the search box next frame.
     pub focus_search: bool,
-    /// Show only nodes with this value in this column.
-    pub only: Option<(usize, String)>,
+    /// Show only these nodes.
+    pub only: Option<Only>,
     sort: Key,
     descending: bool,
     /// Whether links have no direction that means anything.
@@ -36,6 +36,16 @@ pub struct Table {
     found: Vec<bool>,
     /// Scroll to this row next frame.
     scroll_to: Option<usize>,
+}
+
+/// Which nodes to show. The others fade, and aren't in the table.
+pub enum Only {
+    /// Those with this value in this column.
+    Value(usize, String),
+    /// A circle of dependencies: which one, and who's in it.
+    Cycle(usize, Vec<bool>),
+    /// What a node needs or what needs it.
+    Reach(Vec<bool>),
 }
 
 /// What happened in the table this frame.
@@ -112,9 +122,14 @@ impl Table {
                     })
             }));
         }
-        if let Some((column, value)) = &self.only {
-            let values = &network.columns[*column].values;
-            let has = |n: u32| matches!(values, Values::Text(v) if v[n as usize] == *value);
+        if let Some(only) = &self.only {
+            let has = |n: u32| match only {
+                Only::Value(column, value) => {
+                    let values = &network.columns[*column].values;
+                    matches!(values, Values::Text(v) if v[n as usize] == *value)
+                }
+                Only::Cycle(_, nodes) | Only::Reach(nodes) => nodes[n as usize],
+            };
             self.found = nodes.clone().map(|n| self.finds(n) && has(n)).collect();
         }
         self.rows = nodes.filter(|&n| self.finds(n)).collect();
@@ -334,13 +349,17 @@ mod tests {
     fn can_show_only_some() {
         let network = network();
         let mut table = Table::new(&network, false);
-        table.only = Some((1, "git".into()));
+        table.only = Some(Only::Value(1, "git".into()));
         table.update(&network);
         assert_eq!(table.rows(), [1, 2]);
         assert!(table.is_searching() && !table.finds(0));
         table.search = "serde".into();
         table.update(&network);
         assert_eq!(table.rows(), [2]);
+        table.only = Some(Only::Reach(vec![true, false, true, false]));
+        table.search.clear();
+        table.update(&network);
+        assert_eq!(table.rows(), [0, 2]);
         (table.search, table.only) = (String::new(), None);
         table.update(&network);
         assert_eq!(table.rows().len(), 4);

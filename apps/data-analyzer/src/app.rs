@@ -11,6 +11,7 @@ mod arrange;
 mod communities;
 mod finding;
 mod keys;
+mod layers;
 mod matching;
 mod navigate;
 mod panel;
@@ -21,6 +22,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use da_analysis::layers::Toward;
 use da_core::generate::Planted;
 use da_render::{FrameInput, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
@@ -69,6 +71,12 @@ pub struct App {
     communities_detail: f64,
     /// Which list of key nodes is showing.
     key_list: keys::List,
+    /// Which way links point: to what's needed, or to what needs it.
+    links_reversed: bool,
+    /// Which list of dependencies is showing.
+    layer_list: layers::List,
+    /// Show only what the selected node needs, or what needs it.
+    reach: Option<Toward>,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -157,6 +165,9 @@ impl App {
             finding: finding::Finding::default(),
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
+            links_reversed: false,
+            layer_list: layers::List::NeededBy,
+            reach: None,
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -279,6 +290,9 @@ impl App {
             }
             if let Some(keys) = &d.keys {
                 keys.save(&d.network, &mut put);
+            }
+            if let Some(layering) = &d.layering {
+                layering.save(&d.network, &mut put);
             }
             if let Some(column) = d.size_by {
                 put("size by", d.network.columns[column].name.clone());
@@ -437,6 +451,8 @@ impl App {
         self.matching = matching::Matching::new(&dataset);
         self.forget_rule();
         self.finding.stop();
+        self.reach = None;
+        self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         self.dataset = Some(dataset);
         self.jump_to_fit();
@@ -465,6 +481,7 @@ impl App {
         }
         self.selected = node;
         self.scan();
+        self.follow_reach();
     }
 
     /// One step of a running measurement.

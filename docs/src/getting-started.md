@@ -145,6 +145,26 @@ Only influence looks at the direction and strength of links. The others follow l
 ways, so for dependencies "cuts off" doesn't mean "would break". In big networks, paths start
 from a random sample of nodes, and the list says so.
 
+## See what depends on what
+
+**Find layers** sorts a network of dependencies from the ground up. Nodes that need nothing
+are in layer 0, and every other node is one layer above the highest it needs. A `Cargo.lock`
+suits this best, but any links with a direction will do.
+
+- Set **a link leads to** first, so the app knows which way links point. In a `Cargo.lock`
+  it's what's needed.
+- **Arrange in layers** makes height the layer, while links decide the rest.
+- **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
+  many need them.
+- **Circles** are nodes that all need each other. They share a layer. If most of the network
+  is one circle, there's hardly any order to find. The app says so, and leaves the sizes alone.
+
+Select a node and choose **What needs it** to show only what would be affected if it broke,
+or **What it needs** for the reverse. The choice stays on while you go from node to node.
+
+This assumes that everything needed is really needed: the app can't tell an optional
+dependency from a vital one. Links from your own rule have no direction, so they're left out.
+
 ## Choose what decides positions
 
 Under **Axes**, each of x, y and z can be:

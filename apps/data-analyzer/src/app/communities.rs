@@ -8,6 +8,7 @@ use super::finding::{Kind, What};
 use super::rule::with_commas;
 use crate::colour::swatch;
 use crate::groups::Groups;
+use crate::table::Only;
 
 /// Most communities listed in the panel.
 const MAX_LISTED: usize = 200;
@@ -58,7 +59,7 @@ impl App {
 
     /// What was found: how good it is, and a list to pick from.
     fn communities_found(&mut self, ui: &mut egui::Ui) {
-        let (Some(d), Some(table)) = (&self.dataset, &mut self.table) else {
+        let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
             return;
         };
         let Some(groups) = &d.groups else { return };
@@ -83,7 +84,10 @@ impl App {
             let text = "That's hardly better than chance, so don't read much into them.";
             ui.colored_label(warning, text);
         }
-        let mut chosen = table.only.as_ref().map(|(_, value)| value.clone());
+        let mut chosen = match &table.only {
+            Some(Only::Value(_, value)) => Some(value.clone()),
+            _ => None,
+        };
         let before = chosen.clone();
         egui::ScrollArea::vertical()
             .id_salt("communities")
@@ -129,9 +133,8 @@ impl App {
                 }
             });
         if chosen != before {
-            table.only = chosen.map(|value| (groups.column, value));
-            table.update(&d.network);
-            self.recolour();
+            let column = groups.column;
+            self.show_only(chosen.map(|value| Only::Value(column, value)));
         }
     }
 }

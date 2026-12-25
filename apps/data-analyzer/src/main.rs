@@ -5,6 +5,7 @@ mod bench;
 mod colour;
 mod columns;
 mod dataset;
+mod dependencies;
 mod detail;
 mod groups;
 mod jobs;

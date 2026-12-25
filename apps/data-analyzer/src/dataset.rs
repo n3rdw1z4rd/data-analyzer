@@ -12,6 +12,7 @@ use da_core::{Network, Summary, Values};
 use da_io::{Problems, Project, Rows};
 use glam::Vec3;
 
+use crate::dependencies::Layering;
 use crate::groups::Groups;
 use crate::key_nodes::{KeyNodes, top};
 
@@ -160,6 +161,8 @@ pub struct Dataset {
     pub groups: Option<Groups>,
     /// The key nodes that were found, if any.
     pub keys: Option<KeyNodes>,
+    /// The dependency layers that were found, if any.
+    pub layering: Option<Layering>,
     /// What decided the nodes' places.
     pub arrangement: Arrangement,
     /// What decides x, y and z, used when arranged along axes.
@@ -242,6 +245,7 @@ impl Dataset {
                 });
                 dataset.groups = Groups::restore(&dataset.network, &dataset.summaries, &view);
                 dataset.keys = KeyNodes::restore(&dataset.network, &view);
+                dataset.layering = Layering::restore(&dataset.network, dataset.file_links(), &view);
                 dataset.size_by = view.get("size by").and_then(|name| {
                     let mut columns = dataset.network.columns.iter();
                     columns.position(|c| c.name == *name)
@@ -295,6 +299,7 @@ impl Dataset {
             rule: None,
             groups: None,
             keys: None,
+            layering: None,
             along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
             } else {
@@ -339,6 +344,12 @@ impl Dataset {
         self.update_hidden();
         // The centre depends on who's shown.
         self.move_to(self.positions.clone());
+    }
+
+    /// How many links are from the file. Those that a rule made come after them, and
+    /// have no direction.
+    pub fn file_links(&self) -> usize {
+        self.rule.as_ref().map_or(self.draw_links.len(), |r| r.from)
     }
 
     /// Give the nodes the sizes that `size_by` says.

@@ -30,6 +30,7 @@ impl App {
         section(ui, "View", |ui| self.view_section(ui));
         section(ui, "Communities", |ui| self.communities_section(ui));
         section(ui, "Key nodes", |ui| self.keys_section(ui));
+        section(ui, "Dependencies", |ui| self.layers_section(ui));
         section(ui, "Axes", |ui| {
             ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
         });
@@ -300,6 +301,7 @@ impl App {
         if let Some(about) = keys.and_then(|k| k.about(&d.network, node)) {
             ui.label(about);
         }
+        self.node_layer(ui, node);
         self.details(ui, node);
         // Clicking a match may have selected another.
         let Some(d) = self
