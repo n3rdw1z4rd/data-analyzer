@@ -9,7 +9,7 @@ const BALL: u64 = purpose("place in a ball");
 /// Distance between nodes that share a place on the globe.
 const SPACING: f32 = 0.2;
 /// The angle that spreads points most evenly around a circle, in radians.
-const GOLDEN_ANGLE: f32 = 2.399_963;
+pub(crate) const GOLDEN_ANGLE: f32 = 2.399_963;
 
 /// Places for nodes, and which of them have none.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +56,7 @@ pub fn is_on_earth(latitude: f64, longitude: f64) -> bool {
 
 /// Where the nth node at one spot goes, relative to the first: a ball that grows
 /// evenly outward.
-fn in_crowd(n: u32) -> [f32; 3] {
+pub(crate) fn in_crowd(n: u32) -> [f32; 3] {
     let n = n as f32;
     let radius = SPACING * n.cbrt();
     // Goes up and down through the ball as it goes around.

@@ -1,6 +1,7 @@
 //! The window: what it remembers, and what happens each frame.
 //!
 //! - `arrange`: where nodes go, and when they show.
+//! - `files`: a repository's files, their folders and commits.
 //! - `matching`: connecting nodes with similar details.
 //! - `navigate`: where the camera looks.
 //! - `panel`: the controls on the left.
@@ -10,6 +11,7 @@
 mod arrange;
 mod communities;
 mod compare;
+mod files;
 mod finding;
 mod keys;
 mod layers;
@@ -28,6 +30,7 @@ use std::time::Instant;
 
 use da_analysis::layers::Toward;
 use da_core::generate::Planted;
+use da_core::repository::Wires;
 use da_render::{FrameInput, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
@@ -38,6 +41,7 @@ use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
+use crate::repository::Hidden;
 use crate::rescue;
 use crate::table::Table;
 use crate::timeline::Timeline;
@@ -96,6 +100,11 @@ pub struct App {
     layer_list: layers::List,
     /// Show only what the selected node needs, or what needs it.
     reach: Option<Toward>,
+    /// Show only the commits that changed this file as well as the selected one.
+    commits_with: Option<u32>,
+    /// Pairs of files that change together without an import, and the version and
+    /// wires they're for.
+    hidden_pairs: Option<(usize, Vec<Hidden>)>,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -201,6 +210,8 @@ impl App {
             links_reversed: false,
             layer_list: layers::List::NeededBy,
             reach: None,
+            commits_with: None,
+            hidden_pairs: None,
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -254,6 +265,9 @@ impl App {
                 Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
                     format!("Can't open {}: {e}", path.display())
                 }
+                Source::Repository(path) => {
+                    format!("Can't read the folder {}: {e}", path.display())
+                }
                 Source::Git(path, _) => {
                     format!("Can't read the history of {}: {e}", path.display())
                 }
@@ -282,6 +296,13 @@ impl App {
         }
     }
 
+    /// Ask for a folder to open.
+    fn choose_folder(&mut self, ctx: &egui::Context) {
+        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+            self.load(ctx, Source::Repository(path));
+        }
+    }
+
     /// Save to the project's own file. Without one yet, or if `elsewhere`, ask
     /// where first.
     fn save(&mut self, ctx: &egui::Context, elsewhere: bool) {
@@ -299,12 +320,14 @@ impl App {
         };
         let (network, positions) = (d.network.clone(), d.places.clone());
         let history = d.versions.as_ref().map(|v| v.history.clone());
+        let repository = d.files.as_ref().map(|f| f.repository.clone());
         let view = self.view_to_save();
         self.saving_pins = d.pins.edits();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
-            da_io::project::save(&path, &network, &positions, &view, history.as_deref())
+            let (history, repository) = (history.as_deref(), repository.as_deref());
+            da_io::project::save(&path, &network, &positions, &view, history, repository)
                 .map_err(|e| format!("Can't save {}: {e}", path.display()))?;
             Ok(path)
         }));
@@ -362,6 +385,13 @@ impl App {
             }
             self.matching.save(&mut put);
             put("hide unlinked", d.hides_unlinked().to_string());
+            if let Some(files) = &d.files {
+                let wires = match files.wires {
+                    Wires::Imports => "imports",
+                    Wires::Together => "together",
+                };
+                put("wires", wires.into());
+            }
             put("arrangement", d.arrangement.word().into());
             if d.arrangement == Arrangement::Axes {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
@@ -532,6 +562,8 @@ impl App {
         self.forget_rule();
         self.finding.stop();
         self.reach = None;
+        self.commits_with = None;
+        self.hidden_pairs = None;
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
@@ -565,6 +597,7 @@ impl App {
             return;
         }
         self.selected = node;
+        self.commits_with = None;
         self.scan();
         self.follow_reach();
     }

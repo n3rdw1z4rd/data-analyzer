@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use da_core::history::{ColumnHistory, LinkSpan, NodeSpan, Span, Value, ValueSpan, Version};
+use da_core::repository::{Commit, Repository};
 use da_core::{Column, Graph, History, Network, Values};
 use rusqlite::{Connection, OpenFlags, params};
 
@@ -16,6 +17,8 @@ const FORMAT: i32 = 1;
 /// The same for projects with several versions. The rest stay readable for apps
 /// that don't know about those.
 const FORMAT_WITH_VERSIONS: i32 = 2;
+/// The same for repositories.
+const FORMAT_WITH_REPOSITORY: i32 = 3;
 
 const TABLES: &str = "
     CREATE TABLE nodes (
@@ -52,6 +55,17 @@ const VERSION_TABLES: &str = "
     );
 ";
 
+/// Added for repositories. The links are of kind "imports" or "together".
+const REPOSITORY_TABLES: &str = "
+    CREATE TABLE repository (system TEXT NOT NULL);
+    CREATE TABLE commits (id INTEGER PRIMARY KEY, time INTEGER NOT NULL, subject TEXT NOT NULL);
+    CREATE TABLE commit_files (commit_id INTEGER NOT NULL, node INTEGER NOT NULL);
+    CREATE TABLE file_links (
+        kind TEXT NOT NULL, source INTEGER NOT NULL, target INTEGER NOT NULL,
+        strength REAL NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL
+    );
+";
+
 /// Everything that's saved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
@@ -63,6 +77,9 @@ pub struct Project {
     pub view: BTreeMap<String, String>,
     /// All its versions, if there are several. The network is one of those.
     pub history: Option<History>,
+    /// Its commits and other links, if the nodes are a repository's files. It needs
+    /// a history as well.
+    pub repository: Option<Repository>,
 }
 
 /// Save to `path`, replacing what's there only once everything is written.
@@ -72,6 +89,7 @@ pub fn save(
     positions: &[[f32; 4]],
     view: &BTreeMap<String, String>,
     history: Option<&History>,
+    repository: Option<&Repository>,
 ) -> Result<(), String> {
     if positions.len() != network.names.len() {
         return Err("every node needs a position".into());
@@ -82,7 +100,7 @@ pub fn save(
     let unfinished = Path::new(&unfinished);
     // Left over from a save that was cut short.
     let _ = std::fs::remove_file(unfinished);
-    let result = write(unfinished, network, positions, view, history)
+    let result = write(unfinished, network, positions, view, history, repository)
         .map_err(|e| e.to_string())
         .and_then(|()| std::fs::rename(unfinished, path).map_err(|e| e.to_string()));
     if result.is_err() {
@@ -97,12 +115,14 @@ fn write(
     positions: &[[f32; 4]],
     view: &BTreeMap<String, String>,
     history: Option<&History>,
+    repository: Option<&Repository>,
 ) -> rusqlite::Result<()> {
     let mut db = Connection::open(path)?;
     db.pragma_update(None, "application_id", APPLICATION)?;
-    let format = match history {
-        Some(_) => FORMAT_WITH_VERSIONS,
-        None => FORMAT,
+    let format = match (history, repository) {
+        (Some(_), Some(_)) => FORMAT_WITH_REPOSITORY,
+        (Some(_), None) => FORMAT_WITH_VERSIONS,
+        (None, _) => FORMAT,
     };
     db.pragma_update(None, "user_version", format)?;
     // One transaction: much faster than one per row.
@@ -157,6 +177,9 @@ fn write(
     }
     if let Some(history) = history {
         write_history(&all, history)?;
+        if let Some(repository) = repository {
+            write_repository(&all, repository)?;
+        }
     }
     all.commit()?;
     db.close().map_err(|(_, e)| e)
@@ -206,6 +229,81 @@ fn write_history(db: &Connection, history: &History) -> rusqlite::Result<()> {
     Ok(())
 }
 
+fn write_repository(db: &Connection, repository: &Repository) -> rusqlite::Result<()> {
+    db.execute_batch(REPOSITORY_TABLES)?;
+    db.execute("INSERT INTO repository VALUES (?)", [&repository.system])?;
+    let mut add = db.prepare("INSERT INTO commits VALUES (?, ?, ?)")?;
+    let mut add_file = db.prepare("INSERT INTO commit_files VALUES (?, ?)")?;
+    for (id, commit) in repository.commits.iter().enumerate() {
+        add.execute(params![id as i64, commit.time, commit.subject])?;
+        for node in &commit.nodes {
+            add_file.execute(params![id as i64, node])?;
+        }
+    }
+    let mut add = db.prepare("INSERT INTO file_links VALUES (?, ?, ?, ?, ?, ?)")?;
+    for (kind, links) in [
+        ("imports", &repository.imports),
+        ("together", &repository.together),
+    ] {
+        for l in links {
+            let ([source, target], span) = (l.ends, l.span);
+            add.execute(params![
+                kind, source, target, l.strength, span.first, span.last
+            ])?;
+        }
+    }
+    Ok(())
+}
+
+/// The reverse of [`write_repository`].
+fn read_repository(db: &Connection) -> rusqlite::Result<Repository> {
+    let mut commits: Vec<Commit> = Vec::new();
+    let mut query = db.prepare("SELECT time, subject FROM commits ORDER BY id")?;
+    let all = query.query_map([], |row| {
+        Ok(Commit {
+            time: row.get(0)?,
+            subject: row.get(1)?,
+            nodes: Vec::new(),
+        })
+    })?;
+    for commit in all {
+        commits.push(commit?);
+    }
+    let mut query = db.prepare("SELECT commit_id, node FROM commit_files ORDER BY rowid")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        // One that isn't there is left out.
+        if let Some(commit) = commits.get_mut(row.get::<_, u32>(0)? as usize) {
+            commit.nodes.push(row.get(1)?);
+        }
+    }
+    let links = |kind: &str| -> rusqlite::Result<Vec<LinkSpan>> {
+        let mut query = db.prepare(
+            "SELECT source, target, strength, first, last FROM file_links WHERE kind = ? \
+             ORDER BY rowid",
+        )?;
+        query.query_map([kind], link_span)?.collect()
+    };
+    Ok(Repository {
+        system: db.query_row("SELECT system FROM repository", [], |row| row.get(0))?,
+        imports: links("imports")?,
+        together: links("together")?,
+        commits,
+    })
+}
+
+/// A link and how long it lasted, from five columns.
+fn link_span(row: &rusqlite::Row) -> rusqlite::Result<LinkSpan> {
+    Ok(LinkSpan {
+        ends: [row.get(0)?, row.get(1)?],
+        strength: row.get(2)?,
+        span: Span {
+            first: row.get(3)?,
+            last: row.get(4)?,
+        },
+    })
+}
+
 /// Open a saved project.
 pub fn open(path: &Path) -> Result<Project, String> {
     // Without this, SQLite would say only that it can't open the file.
@@ -218,16 +316,21 @@ pub fn open(path: &Path) -> Result<Project, String> {
         return Err("this isn't a data-analyzer project".into());
     }
     let format = number("user_version").map_err(unreadable)?;
-    if ![FORMAT, FORMAT_WITH_VERSIONS].contains(&format) {
+    if !(FORMAT..=FORMAT_WITH_REPOSITORY).contains(&format) {
         return Err(format!(
             "this project uses format {format}; this version of the app reads up to \
-             {FORMAT_WITH_VERSIONS}"
+             {FORMAT_WITH_REPOSITORY}"
         ));
     }
     let mut project = read(&db).map_err(unreadable)??;
-    if format == FORMAT_WITH_VERSIONS {
+    if format >= FORMAT_WITH_VERSIONS {
         let names = project.network.names.clone();
         let history = read_history(&db, names).map_err(unreadable)??;
+        if format == FORMAT_WITH_REPOSITORY {
+            let repository = read_repository(&db).map_err(unreadable)?;
+            repository.check(&history)?;
+            project.repository = Some(repository);
+        }
         project.history = Some(history);
     }
     Ok(project)
@@ -261,16 +364,7 @@ fn read_history(db: &Connection, names: Vec<String>) -> rusqlite::Result<Result<
     let mut query = db.prepare(
         "SELECT source, target, strength, first, last FROM link_versions ORDER BY rowid",
     )?;
-    let links = query.query_map([], |row| {
-        Ok(LinkSpan {
-            ends: [row.get(0)?, row.get(1)?],
-            strength: row.get(2)?,
-            span: Span {
-                first: row.get(3)?,
-                last: row.get(4)?,
-            },
-        })
-    })?;
+    let links = query.query_map([], link_span)?;
     history.links = links.collect::<rusqlite::Result<_>>()?;
     let mut query = db.prepare("SELECT id, name, kind FROM column_versions ORDER BY id")?;
     let mut details = db.prepare(
@@ -376,6 +470,7 @@ fn read(db: &Connection) -> rusqlite::Result<Result<Project, String>> {
         positions,
         view,
         history: None,
+        repository: None,
     }))
 }
 
@@ -430,12 +525,18 @@ mod tests {
             positions: vec![[0.1, 0.2, 0.3, 0.4], [0.0; 4], [1e-20, -5.0, 1e10, 0.0]],
             view: BTreeMap::from([("selected".into(), "2".into())]),
             history: None,
+            repository: None,
         }
+    }
+
+    fn save_all(path: &Path, p: &Project) -> Result<(), String> {
+        let (history, repository) = (p.history.as_ref(), p.repository.as_ref());
+        save(path, &p.network, &p.positions, &p.view, history, repository)
     }
 
     fn save_example(path: &Path) -> Project {
         let p = example();
-        save(path, &p.network, &p.positions, &p.view, p.history.as_ref()).unwrap();
+        save_all(path, &p).unwrap();
         p
     }
 
@@ -463,16 +564,34 @@ mod tests {
         other.columns[0].values = Values::Number(vec![None, Some(1e-9), Some(-3.0)]);
         recorder.add(version("two", Some(-7)), &other);
         p.history = Some(recorder.finish());
-        save(
-            &folder.file(),
-            &p.network,
-            &p.positions,
-            &p.view,
-            p.history.as_ref(),
-        )
-        .unwrap();
+        save_all(&folder.file(), &p).unwrap();
         assert_eq!(open(&folder.file()).unwrap(), p);
 
+        // And as a repository.
+        let link = |ends, first| LinkSpan {
+            ends,
+            strength: 2.5,
+            span: Span { first, last: 1 },
+        };
+        let commit = |time, nodes| Commit {
+            time,
+            subject: "It's \"quoted\"".into(),
+            nodes,
+        };
+        p.repository = Some(Repository {
+            system: "Git".into(),
+            imports: vec![link([0, 1], 0), link([1, 2], 1)],
+            together: vec![link([0, 2], 1)],
+            commits: vec![commit(-3, vec![2, 0]), commit(9, vec![1])],
+        });
+        save_all(&folder.file(), &p).unwrap();
+        assert_eq!(open(&folder.file()).unwrap(), p);
+        let db = Connection::open(folder.file()).unwrap();
+        db.execute("UPDATE commit_files SET node = 7", []).unwrap();
+        db.close().unwrap();
+        assert!(open(&folder.file()).unwrap_err().contains("doesn't exist"));
+
+        save_all(&folder.file(), &p).unwrap();
         let db = Connection::open(folder.file()).unwrap();
         db.execute("UPDATE node_versions SET last = 9", []).unwrap();
         db.close().unwrap();
@@ -485,14 +604,7 @@ mod tests {
         save_example(&folder.file());
         let mut p = example();
         p.view.clear();
-        save(
-            &folder.file(),
-            &p.network,
-            &p.positions,
-            &p.view,
-            p.history.as_ref(),
-        )
-        .unwrap();
+        save_all(&folder.file(), &p).unwrap();
         assert_eq!(open(&folder.file()).unwrap(), p);
         assert_eq!(
             std::fs::read_dir(&folder.0).unwrap().count(),
@@ -507,16 +619,7 @@ mod tests {
         let saved = save_example(&folder.file());
         let mut p = example();
         p.network.names[1] = p.network.names[0].clone();
-        assert!(
-            save(
-                &folder.file(),
-                &p.network,
-                &p.positions,
-                &p.view,
-                p.history.as_ref()
-            )
-            .is_err()
-        );
+        assert!(save_all(&folder.file(), &p).is_err());
         assert_eq!(open(&folder.file()).unwrap(), saved);
         assert_eq!(
             std::fs::read_dir(&folder.0).unwrap().count(),

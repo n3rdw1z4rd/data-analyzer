@@ -27,6 +27,9 @@ impl App {
         ui.add_space(6.0);
         self.network_section(ui);
         ui.separator();
+        if self.dataset.as_ref().is_some_and(|d| d.files.is_some()) {
+            section(ui, "Files", |ui| self.files_section(ui));
+        }
         section(ui, "View", |ui| self.view_section(ui));
         if self.dataset.as_ref().is_some_and(|d| d.versions.is_some()) {
             section(ui, "Compare", |ui| self.compare_section(ui));
@@ -60,6 +63,12 @@ impl App {
                 if ui.button("Open…").clicked() {
                     self.choose_file(&ctx);
                 }
+                let hint = "A repository, with its files as nodes";
+                if ui.button("Folder…").on_hover_text(hint).clicked() {
+                    self.choose_folder(&ctx);
+                }
+            });
+            ui.horizontal(|ui| {
                 if ui.button("Save").clicked() {
                     self.save(&ctx, false);
                 }
@@ -121,12 +130,17 @@ impl App {
     fn arrange_buttons(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let (has_links, has_places) = (!d.draw_links.is_empty(), d.coordinates.is_some());
+        let has_folders = d.files.is_some();
         let (arrangement, hidden) = (d.arrangement, d.missing_count());
         ui.add_enabled_ui(!self.busy(), |ui| {
             ui.horizontal(|ui| {
                 let hint = "Places linked nodes near each other, using only the links";
                 if has_links && ui.button("Lay out by links").on_hover_text(hint).clicked() {
                     self.arrange_by_links(&ui.ctx().clone());
+                }
+                let hint = "Keeps files together with others from the same folder";
+                if has_folders && ui.button("By folder").on_hover_text(hint).clicked() {
+                    self.arrange_in_folders();
                 }
                 let hint = "Places nodes by their latitude and longitude";
                 if has_places && ui.button("Put on a globe").on_hover_text(hint).clicked() {
@@ -338,6 +352,10 @@ impl App {
         else {
             return;
         };
+        if d.files.is_some() {
+            self.file_links(ui, node);
+            return;
+        }
         let (g, names) = (&d.network.graph, &d.network.names);
         if g.links().is_empty() {
             return;

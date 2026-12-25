@@ -22,6 +22,7 @@ Use **Open…**, drop a file on the window, or give its name on the command line
 | File | What it becomes |
 |---|---|
 | `Cargo.lock` | A Rust project's packages. A link means "depends on". |
+| A folder | A repository or any folder with code. Its files become nodes. See [Look into a codebase](#look-into-a-codebase). |
 | `.csv`, `.tsv` | A table where each row is a link, or a node |
 | `.network` | A project you saved |
 
@@ -65,6 +66,53 @@ If the app guesses wrong about links or nodes, change **each row is** in the pan
 
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
+
+## Look into a codebase
+
+Press **Folder…**, drop a folder on the window, or name one on the command line. Every
+file becomes a node, and files are linked by what they import.
+
+| System | What's needed |
+|---|---|
+| Git, Mercurial, Subversion | A clone or working copy, and the program itself (`git`, `hg`, `svn`) |
+| Subversion on a server | A working copy. Imports are only known for the latest version. |
+| CVS, RCS | The repository's own folder, with the files that end in `,v`. No program is needed. |
+| None | Any folder. There's only the present then. |
+
+Nothing in a repository is run or changed.
+
+- **Folders** are circles, one inside the other. In the list under **Files**, click a
+  folder to show only what's in it. **By folder** brings this arrangement back after
+  laying out by links.
+- **Links are imports** runs from a file to those it imports, includes, copies or calls.
+- **Links are changes together** joins files that the same commits keep changing, stronger
+  the more often. Commits with over 30 files are left out, since they say nothing about
+  which belong together.
+- **Hidden pairs** change together although neither imports the other. Click one to see
+  the commits that changed both. It can be chance, so read those before you conclude
+  anything.
+- **Selection** lists what a file imports, what imports it, and its commits.
+- **The strip** below the 3D view replays the history by day, week, month or longer,
+  depending on how long it is. A file that was renamed stays the same node.
+
+Everything else works on files too. **Communities** finds the parts a codebase really
+has, **Dependencies** finds its layers and circles, and **Key nodes** finds the files
+that hold it together.
+
+### Which imports are found
+
+JavaScript, TypeScript, Vue, Svelte, Rust, Python, C, C++, Objective-C, Java, Kotlin,
+Scala, Go, PHP, Ruby, Perl, Lua, shell, CSS, Sass, HTML, Dart, Protocol Buffers, Zig, COBOL,
+Fortran, Pascal, Ada and assembler. Files in other languages show without imports.
+
+The app looks for the lines that import something and works out which file is meant,
+without running or building the code. Imports put together while a program runs aren't
+found, nor are special settings such as `paths` in a `tsconfig.json`. Where several files
+fit equally well, there's no link. In Java, classes of the same package use each other
+without an import, so that isn't seen either.
+
+**Save** keeps the first line of each commit's message in the `.network` file, but not who
+wrote it.
 
 ## Go through a network's history
 

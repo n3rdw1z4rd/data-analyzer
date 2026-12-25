@@ -55,6 +55,7 @@ crates/da-core       graph store, attributes, snapshots, random numbers, generat
 crates/da-io         importers, project file
 crates/da-analysis   layout, structure, communities, anomalies, change
 crates/da-quantum    quantum walk simulation, small QAOA experiments
+crates/da-repo       repositories: Git, Mercurial, Subversion, CVS; imports
 crates/da-render     wgpu: nodes, edges, picking, camera
 apps/data-analyzer   egui app: panels, selection, jobs
 ```
@@ -241,6 +242,22 @@ Real data often has no links. Finding them comes before analysing them.
 4. **Done:** tick a node's details to connect it to every node that shares them.
 5. **Done:** what's ticked can become links between all nodes, with a count first and a
    limit.
+
+## Before milestone 6: codebases
+
+1. **Done:** a repository opens with its files as nodes, in folders, linked by imports or
+   by changing together, over its whole history. Git, Mercurial, Subversion and CVS.
+   Measured on 2026-12-25:
+   - Django: 9,116 of the 9,117 imports that a separate check with Python's own parser
+     finds. It also found 15 others. Most are scripts importing their neighbours, which
+     that check doesn't look for; at least one is only an example in a comment.
+   - ripgrep and Redis: every count of commits and shared commits matched a separate one,
+     for files that were never renamed.
+   - 18 seconds for Django, with 7,109 files and 34,535 commits; 1 for ripgrep.
+   - Mercurial, Subversion and CVS are tested only on small repositories made for that.
+2. Other network formats: GraphML, GEXF, JSON graphs.
+3. Other tables: Excel, JSON lists, SQLite.
+4. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 
 ## Milestones
 

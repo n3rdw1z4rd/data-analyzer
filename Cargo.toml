@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "apps/data-analyzer"]
+members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo", "apps/data-analyzer"]
 # Plain `cargo test` skips the app, so everyday work never compiles egui.
-default-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render"]
+default-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo"]
 
 [workspace.package]
 version = "0.1.0"
@@ -24,6 +24,7 @@ da-analysis = { path = "crates/da-analysis" }
 da-core = { path = "crates/da-core" }
 da-io = { path = "crates/da-io" }
 da-render = { path = "crates/da-render" }
+da-repo = { path = "crates/da-repo" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
 csv = "1.4"
@@ -32,7 +33,9 @@ eframe = { version = "0.38.1", default-features = false, features = ["accesskit"
 egui_extras = { version = "0.38.1", default-features = false }
 glam = "0.34.4"
 pollster = "1.0"
+quick-xml = "0.39"
 rayon = "1.12"
+regex = "1"
 rfd = "0.18"
 # "bundled" compiles SQLite in, so nobody has to install it.
 rusqlite = { version = "0.44", features = ["bundled"] }
