@@ -49,7 +49,7 @@ pub struct Layers {
 
 impl<'a> Dependencies<'a> {
     /// The nodes that `node` needs, or that need it. May repeat, and include it.
-    fn next(self, node: u32, toward: Toward) -> impl Iterator<Item = u32> + 'a {
+    pub(crate) fn next(self, node: u32, toward: Toward) -> impl Iterator<Item = u32> + 'a {
         let is_forward = (toward == Toward::Needs) != self.reversed;
         let (links, far) = match is_forward {
             true => (self.graph.outgoing(node), 1),

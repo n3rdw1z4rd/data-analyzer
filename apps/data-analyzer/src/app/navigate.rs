@@ -163,7 +163,7 @@ fn reach(dataset: &Dataset, node: u32, node_scale: f32, alike: &[Alike]) -> f32 
         .flat_map(|&id| g.links()[id as usize])
         .chain(alike.iter().map(|a| a.node))
         // Hidden nodes aren't anywhere.
-        .filter(|&n| n != node && !dataset.hidden[n as usize])
+        .filter(|&n| n != node && dataset.is_shown(n))
         .collect();
     // Links can go both ways, or be repeated.
     others.sort_unstable();

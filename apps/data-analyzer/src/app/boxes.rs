@@ -1,0 +1,939 @@
+//! The node graph: boxes that filter nodes, and the wires between them. What they mean
+//! is up to [`da_analysis::filter`]; this draws them and applies the result.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use da_analysis::filter::{
+    Combine, Effect, Field, Filter, Follow, Grow, Placed, Show, Start, Step, Test, Where, Wire,
+    World,
+};
+use da_core::{Kind, Network, Summary, Values};
+use eframe::egui::{self, emath::TSTransform};
+use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
+use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
+
+use super::App;
+use super::rule::with_commas;
+use crate::pins::Spot;
+
+/// How far apart boxes in a row are put.
+const APART: f32 = 290.0;
+/// About how much room a box takes.
+const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
+/// How small the boxes can get.
+const SMALLEST: f32 = 0.3;
+/// Changes within this time of each other are undone together.
+const TOGETHER: Duration = Duration::from_millis(1_000);
+/// Most changes that can be undone.
+const MOST_UNDO: usize = 100;
+/// Most values to choose from in a list.
+const MOST_VALUES: usize = 40;
+
+/// What the panel at the bottom shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Tab {
+    #[default]
+    Table,
+    Graph,
+}
+
+/// The boxes, and what came of them.
+pub(super) struct Boxes {
+    snarl: Snarl<Step>,
+    /// Whether they have any effect.
+    pub on: bool,
+    /// How many nodes come out of each box, or what's wrong with it.
+    outcomes: HashMap<NodeId, Result<usize, String>>,
+    /// What the outcomes were worked out from.
+    from: Option<Basis>,
+    /// How the boxes were before each change.
+    undo: Vec<Filter>,
+    last: Filter,
+    changed: Instant,
+    /// From places among the boxes to places on screen.
+    to_screen: TSTransform,
+    canvas: egui::Rect,
+    /// Bring all boxes into view when they're drawn next.
+    fit: bool,
+}
+
+/// Everything that outcomes depend on. If it's the same, so are they.
+struct Basis {
+    filter: Filter,
+    network: Arc<Network>,
+    absent: Vec<bool>,
+    selected: Option<u32>,
+    pinned: Vec<u32>,
+    directed: usize,
+    reversed: bool,
+    on: bool,
+}
+
+impl Basis {
+    fn is_same(&self, other: &Self) -> bool {
+        // Comparing whole networks would take long, and a changed one is always new.
+        Arc::ptr_eq(&self.network, &other.network)
+            && same_logic(&self.filter, &other.filter)
+            && self.absent == other.absent
+            && (self.selected, &self.pinned) == (other.selected, &other.pinned)
+            && (self.directed, self.reversed, self.on) == (other.directed, other.reversed, other.on)
+    }
+}
+
+/// Whether two filters do the same, wherever their boxes are.
+fn same_logic(a: &Filter, b: &Filter) -> bool {
+    let steps = |f: &Filter| f.boxes.iter().map(|b| b.step.clone()).collect::<Vec<_>>();
+    a.wires == b.wires && steps(a) == steps(b)
+}
+
+impl Default for Boxes {
+    fn default() -> Self {
+        Self::new(Filter::new(), true)
+    }
+}
+
+impl Boxes {
+    fn new(filter: Filter, on: bool) -> Self {
+        Self {
+            snarl: to_snarl(&filter),
+            on,
+            outcomes: HashMap::new(),
+            from: None,
+            undo: Vec::new(),
+            last: filter,
+            changed: Instant::now(),
+            to_screen: TSTransform::IDENTITY,
+            canvas: egui::Rect::ZERO,
+            fit: true,
+        }
+    }
+
+    /// The boxes as they were saved. If they make no sense, the usual ones.
+    pub fn restore(view: &std::collections::BTreeMap<String, String>) -> Self {
+        let read = |text: &String| toml::from_str::<Filter>(text).ok();
+        let filter = view.get("node graph").and_then(read);
+        let on = view.get("node graph on").is_none_or(|v| v != "false");
+        let filter = filter.filter(|f| f.check().is_ok());
+        filter.map_or_else(Self::default, |f| Self::new(f, on))
+    }
+
+    /// Write down the boxes, unless they're as they always start.
+    pub fn save(&self, put: &mut impl FnMut(&str, String)) {
+        let (filter, _) = to_filter(&self.snarl);
+        if filter == Filter::new() {
+            return;
+        }
+        if let Ok(text) = toml::to_string(&filter) {
+            put("node graph", text);
+            put("node graph on", self.on.to_string());
+        }
+    }
+
+    /// Notice changes, so they can be undone.
+    fn remember(&mut self, filter: &Filter) {
+        if !same_logic(filter, &self.last) {
+            // Typing a word is one change, but a new box is always one of its own.
+            let is_new = filter.boxes.len() != self.last.boxes.len()
+                || filter.wires != self.last.wires
+                || self.changed.elapsed() > TOGETHER;
+            if is_new {
+                self.undo.push(self.last.clone());
+                if self.undo.len() > MOST_UNDO {
+                    self.undo.remove(0);
+                }
+            }
+            self.changed = Instant::now();
+        }
+        self.last.clone_from(filter);
+    }
+
+    /// Take back the last change.
+    fn undo(&mut self) {
+        if let Some(filter) = self.undo.pop() {
+            self.snarl = to_snarl(&filter);
+            self.last = filter;
+        }
+    }
+
+    /// Take out a box. If it's in the middle of a row, those beside it get joined.
+    fn take_out(&mut self, node: NodeId) {
+        let Some(step) = self.snarl.get_node(node) else {
+            return;
+        };
+        if step.inputs() == 1 && step.outputs() == 1 {
+            let before = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
+            let after = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
+            if let Some(&from) = before.first() {
+                after.into_iter().for_each(|to| {
+                    self.snarl.connect(from, to);
+                });
+            }
+        }
+        self.snarl.remove_node(node);
+    }
+
+    /// Add a box. One that passes nodes on goes right before the end, if it's clear
+    /// where that is; others go in the middle of what's in view.
+    fn add(&mut self, step: Step) {
+        let ends = self.snarl.nodes_ids_data();
+        let mut ends = ends.filter(|(_, b)| matches!(b.value, Step::Show(_)));
+        let end = match (ends.next(), ends.next()) {
+            (Some((id, end)), None) => Some((id, end.pos)),
+            _ => None,
+        };
+        let input = |node| InPinId { node, input: 0 };
+        let before = end.and_then(|(id, at)| {
+            let wire = self.snarl.in_pin(input(id)).remotes.first().copied()?;
+            Some((id, at, wire))
+        });
+        match before {
+            Some((end, at, wire)) if step.inputs() == 1 && step.outputs() == 1 => {
+                let node = self.snarl.insert_node(at, step);
+                if let Some(end) = self.snarl.get_node_info_mut(end) {
+                    end.pos.x += APART;
+                }
+                self.snarl.disconnect(wire, input(end));
+                self.snarl.connect(wire, input(node));
+                self.snarl.connect(OutPinId { node, output: 0 }, input(end));
+                self.fit = true;
+            }
+            _ => {
+                let middle = self.to_screen.inverse() * self.canvas.center();
+                self.snarl.insert_node(middle, step);
+            }
+        }
+    }
+}
+
+/// The boxes as egui-snarl draws them.
+fn to_snarl(filter: &Filter) -> Snarl<Step> {
+    let mut snarl = Snarl::new();
+    let insert = |b: &Placed| snarl.insert_node(b.at.into(), b.step.clone());
+    let ids: Vec<NodeId> = filter.boxes.iter().map(insert).collect();
+    for wire in &filter.wires {
+        let from = OutPinId {
+            node: ids[wire.from],
+            output: 0,
+        };
+        let to = InPinId {
+            node: ids[wire.to],
+            input: wire.input,
+        };
+        snarl.connect(from, to);
+    }
+    snarl
+}
+
+/// The boxes as the analysis knows them, and which each one is on screen.
+fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
+    let (mut boxes, mut ids) = (Vec::new(), Vec::new());
+    for (id, node) in snarl.nodes_ids_data() {
+        boxes.push(Placed {
+            at: node.pos.into(),
+            step: node.value.clone(),
+        });
+        ids.push(id);
+    }
+    let number: HashMap<NodeId, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let mut wires: Vec<Wire> = snarl
+        .wires()
+        .map(|(from, to)| Wire {
+            from: number[&from.node],
+            to: number[&to.node],
+            input: to.input,
+        })
+        .collect();
+    // They come in any order, which would look like a change.
+    wires.sort_by_key(|w| (w.to, w.input));
+    (Filter { boxes, wires }, ids)
+}
+
+impl App {
+    /// Work out the boxes again if anything they depend on changed.
+    pub(super) fn update_boxes(&mut self) {
+        let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
+            return;
+        };
+        let (filter, ids) = to_filter(&self.boxes.snarl);
+        self.boxes.remember(&filter);
+        let begins = |start| filter.boxes.iter().any(|b| b.step == Step::Start(start));
+        let pins = d.pins.list().iter().filter(|_| begins(Start::Pins));
+        let pinned = pins.filter_map(|p| match p.spot {
+            Spot::Node(n) => Some(n),
+            Spot::Link(_) => None,
+        });
+        let basis = Basis {
+            pinned: pinned.collect(),
+            selected: self.selected.filter(|_| begins(Start::Selection)),
+            network: d.network.clone(),
+            absent: d.absent.clone(),
+            directed: d.file_links(),
+            reversed: d
+                .layering
+                .as_ref()
+                .map_or(self.links_reversed, |l| l.reversed),
+            on: self.boxes.on,
+            filter,
+        };
+        if self.boxes.from.as_ref().is_some_and(|b| b.is_same(&basis)) {
+            return;
+        }
+        let outcomes = basis.filter.evaluate(&World {
+            network: &basis.network,
+            absent: &basis.absent,
+            selected: basis.selected,
+            pinned: &basis.pinned,
+            directed: basis.directed,
+            reversed: basis.reversed,
+        });
+        let effect = Some(basis.filter.effect(&outcomes));
+        let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
+        let effect = effect.unwrap_or_default();
+        let count = |nodes: Vec<bool>| nodes.iter().filter(|is_in| **is_in).count();
+        let counts = outcomes.into_iter().map(|o| o.map(count));
+        self.boxes.outcomes = ids.into_iter().zip(counts).collect();
+        self.boxes.from = Some(basis);
+        if d.effect == effect {
+            return;
+        }
+        table.passes = if effect.shown.is_empty() && effect.bright.is_empty() {
+            Vec::new()
+        } else {
+            let nodes = 0..d.network.graph.node_count();
+            nodes.map(|n| effect.passes(n)).collect()
+        };
+        d.effect = effect;
+        table.update(&d.network);
+        self.recolour();
+    }
+
+    /// Choose between the table and the node graph.
+    pub(super) fn tabs(ui: &mut egui::Ui, tab: &mut Tab) {
+        ui.selectable_value(tab, Tab::Table, "Table");
+        ui.selectable_value(tab, Tab::Graph, "Node Graph");
+        ui.separator();
+    }
+
+    /// The node graph, with buttons above it.
+    pub(super) fn graph(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
+        let boxes = &mut self.boxes;
+        ui.horizontal(|ui| {
+            Self::tabs(ui, &mut self.tab);
+            ui.menu_button("Add", |ui| {
+                if let Some(step) = choose_step(ui, |_| true) {
+                    boxes.add(step);
+                }
+            });
+            let undo = ui.add_enabled(!boxes.undo.is_empty(), egui::Button::new("Undo"));
+            let typing = ui.ctx().egui_wants_keyboard_input();
+            let keys = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
+            if undo.clicked() || (!typing && ui.input_mut(|i| i.consume_shortcut(&keys))) {
+                boxes.undo();
+            }
+            ui.checkbox(&mut boxes.on, "Use it")
+                .on_hover_text("Untick to see everything again, and keep the boxes");
+            ui.weak(
+                "Drag from dot to dot to connect. Right-click to add. Double-click to see all.",
+            );
+        });
+
+        boxes.canvas = ui.available_rect_before_wrap();
+        let mut viewer = Viewer {
+            network: &d.network,
+            summaries: &d.summaries,
+            outcomes: &boxes.outcomes,
+            to_screen: &mut boxes.to_screen,
+            canvas: boxes.canvas,
+            fit: std::mem::take(&mut boxes.fit),
+            removed: Vec::new(),
+        };
+        let style = SnarlStyle {
+            collapsible: Some(false),
+            max_scale: Some(1.0),
+            min_scale: Some(SMALLEST),
+            pin_size: Some(15.0),
+            ..SnarlStyle::new()
+        };
+        let id = egui::Id::unique("node graph");
+        let canvas = SnarlWidget::new().id(id).style(style);
+        canvas.show(&mut boxes.snarl, &mut viewer, ui);
+        let mut removed = viewer.removed;
+
+        let is_over = ui.rect_contains_pointer(boxes.canvas);
+        if is_over && !ui.ctx().egui_wants_keyboard_input() {
+            let keys = [egui::Key::Delete, egui::Key::Backspace];
+            if ui.input(|i| keys.iter().any(|k| i.key_pressed(*k))) {
+                removed.extend(egui_snarl::ui::get_selected_nodes(id, ui.ctx()));
+            }
+        }
+        for node in removed {
+            boxes.take_out(node);
+        }
+    }
+
+    /// Say that the node graph leaves some nodes out, with a way to stop that.
+    pub(super) fn graph_status(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
+        if d.effect == Effect::default() {
+            return;
+        }
+        let passed = (0..d.network.graph.node_count())
+            .filter(|&n| !d.absent[n as usize] && d.effect.passes(n))
+            .count();
+        let passed = with_commas(passed as u64);
+        ui.weak(format!("· {passed} pass the node graph"));
+        if ui.small_button("Turn it off").clicked() {
+            self.boxes.on = false;
+        }
+    }
+}
+
+/// Puts all boxes in the middle of the canvas, smaller if they need it.
+fn fitting(canvas: egui::Rect, snarl: &Snarl<Step>) -> TSTransform {
+    let boxes = snarl
+        .nodes_pos()
+        .map(|(at, _)| egui::Rect::from_min_size(at, BOX));
+    let Some(all) = boxes.reduce(|a, b| a.union(b)) else {
+        return TSTransform::from_translation(canvas.center().to_vec2());
+    };
+    let room = canvas.size() / (all.size() + egui::vec2(40.0, 24.0));
+    let scale = room.min_elem().clamp(SMALLEST, 1.0);
+    let shift = canvas.center().to_vec2() - scale * all.center().to_vec2();
+    TSTransform::new(shift, scale)
+}
+
+/// A menu of boxes to add.
+fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> {
+    let grow = Grow {
+        along: Follow::Links,
+        steps: 1,
+        keep: true,
+    };
+    let steps = [
+        (
+            Step::Where(Where::default()),
+            "Keep only nodes with a certain detail",
+        ),
+        (Step::Grow(grow), "Add nodes that are linked"),
+        (Step::Combine(Combine::Both), "Make one set of two"),
+        (Step::Invert, "Everything that didn't come in"),
+        (Step::Start(Start::Selection), "Begin with some nodes"),
+        (
+            Step::Show(Show::Colour([255, 215, 74])),
+            "Fade, hide or colour",
+        ),
+    ];
+    let mut chosen = None;
+    for (step, hint) in steps.into_iter().filter(|(step, _)| fits(step)) {
+        if ui.button(title(&step)).on_hover_text(hint).clicked() {
+            chosen = Some(step);
+            ui.close();
+        }
+    }
+    chosen
+}
+
+/// What a kind of box is called.
+fn title(step: &Step) -> &'static str {
+    match step {
+        Step::Start(_) => "Start",
+        Step::Where(_) => "Filter",
+        Step::Grow(_) => "Follow Links",
+        Step::Combine(_) => "Combine",
+        Step::Invert => "Everything Else",
+        Step::Show(_) => "Result",
+    }
+}
+
+/// Draws the boxes for egui-snarl.
+struct Viewer<'a> {
+    network: &'a Network,
+    summaries: &'a [Summary],
+    outcomes: &'a HashMap<NodeId, Result<usize, String>>,
+    to_screen: &'a mut TSTransform,
+    canvas: egui::Rect,
+    fit: bool,
+    /// Boxes to take out afterwards.
+    removed: Vec<NodeId>,
+}
+
+impl SnarlViewer<Step> for Viewer<'_> {
+    fn title(&mut self, step: &Step) -> String {
+        title(step).into()
+    }
+
+    fn inputs(&mut self, step: &Step) -> usize {
+        step.inputs()
+    }
+
+    fn outputs(&mut self, step: &Step) -> usize {
+        step.outputs()
+    }
+
+    fn show_header(
+        &mut self,
+        node: NodeId,
+        _: &[InPin],
+        _: &[OutPin],
+        ui: &mut egui::Ui,
+        snarl: &mut Snarl<Step>,
+    ) {
+        ui.strong(title(&snarl[node]));
+        if ui.small_button("×").on_hover_text("Take it out").clicked() {
+            self.removed.push(node);
+        }
+    }
+
+    // Rust: `impl SnarlPin` says what it can do, not which type it is.
+    #[allow(refining_impl_trait)]
+    fn show_input(
+        &mut self,
+        pin: &InPin,
+        ui: &mut egui::Ui,
+        snarl: &mut Snarl<Step>,
+    ) -> impl SnarlPin + 'static {
+        if let Step::Combine(_) = snarl[pin.id.node] {
+            ui.weak(["first", "second"][pin.id.input]);
+        }
+        dot()
+    }
+
+    #[allow(refining_impl_trait)]
+    fn show_output(
+        &mut self,
+        pin: &OutPin,
+        ui: &mut egui::Ui,
+        _: &mut Snarl<Step>,
+    ) -> impl SnarlPin + 'static {
+        if let Some(Ok(count)) = self.outcomes.get(&pin.id.node) {
+            // As wide as the highest count, so boxes keep their size as counts change.
+            let widest = with_commas(self.network.names.len() as u64).len();
+            // Ordinary spaces at the start of a line would be left out.
+            let count = format!("{:>widest$}", with_commas(*count as u64));
+            ui.label(count.replace(' ', "\u{a0}"))
+                .on_hover_text("How many nodes it passes on");
+        }
+        dot()
+    }
+
+    fn has_body(&mut self, step: &Step) -> bool {
+        !matches!(step, Step::Invert)
+    }
+
+    fn show_body(
+        &mut self,
+        node: NodeId,
+        _: &[InPin],
+        _: &[OutPin],
+        ui: &mut egui::Ui,
+        snarl: &mut Snarl<Step>,
+    ) {
+        ui.vertical(|ui| {
+            // Boxes grow with what's in them, so nothing has to go on a second line.
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            match &mut snarl[node] {
+                Step::Start(start) => {
+                    let choices = [
+                        (Start::Everything, "everything"),
+                        (Start::Selection, "the selected node"),
+                        (Start::Pins, "nodes with a pin"),
+                    ];
+                    choice(ui, "start", start, &choices);
+                }
+                Step::Where(test) => self.show_test(ui, test),
+                Step::Grow(grow) => show_grow(ui, grow),
+                Step::Combine(how) => {
+                    let choices = [
+                        (Combine::Both, "in both"),
+                        (Combine::Either, "in either"),
+                        (Combine::FirstOnly, "only in the first"),
+                    ];
+                    choice(ui, "combine", how, &choices);
+                }
+                Step::Invert => {}
+                Step::Show(show) => show_result(ui, show),
+            }
+            match (self.outcomes.get(&node), &snarl[node]) {
+                (Some(Err(problem)), _) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, problem);
+                }
+                (Some(Ok(count)), Step::Show(_)) => {
+                    ui.weak(format!("{} nodes", with_commas(*count as u64)));
+                }
+                _ => {}
+            }
+        });
+    }
+
+    fn connect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<Step>) {
+        join(snarl, from.id, to.id);
+    }
+
+    fn has_graph_menu(&mut self, _: egui::Pos2, _: &mut Snarl<Step>) -> bool {
+        true
+    }
+
+    fn show_graph_menu(&mut self, at: egui::Pos2, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
+        if let Some(step) = choose_step(ui, |_| true) {
+            snarl.insert_node(at, step);
+        }
+    }
+
+    fn has_dropped_wire_menu(&mut self, _: AnyPins, _: &mut Snarl<Step>) -> bool {
+        true
+    }
+
+    /// Add a box where a wire was let go of, and connect it.
+    fn show_dropped_wire_menu(
+        &mut self,
+        at: egui::Pos2,
+        ui: &mut egui::Ui,
+        from: AnyPins,
+        snarl: &mut Snarl<Step>,
+    ) {
+        match from {
+            AnyPins::Out(pins) => {
+                if let Some(step) = choose_step(ui, |s| s.inputs() > 0) {
+                    let node = snarl.insert_node(at, step);
+                    let to = InPinId { node, input: 0 };
+                    pins.iter().for_each(|&from| join(snarl, from, to));
+                }
+            }
+            AnyPins::In(pins) => {
+                if let Some(step) = choose_step(ui, |s| s.outputs() > 0) {
+                    let node = snarl.insert_node(at, step);
+                    let from = OutPinId { node, output: 0 };
+                    pins.iter().for_each(|&to| join(snarl, from, to));
+                }
+            }
+        }
+    }
+
+    fn has_node_menu(&mut self, _: &Step) -> bool {
+        true
+    }
+
+    fn show_node_menu(
+        &mut self,
+        node: NodeId,
+        _: &[InPin],
+        _: &[OutPin],
+        ui: &mut egui::Ui,
+        snarl: &mut Snarl<Step>,
+    ) {
+        if ui.button("Duplicate").clicked() {
+            if let Some(old) = snarl.get_node_info(node) {
+                let (at, step) = (old.pos + egui::vec2(30.0, 30.0), old.value.clone());
+                snarl.insert_node(at, step);
+            }
+            ui.close();
+        }
+        if ui.button("Take Out").clicked() {
+            self.removed.push(node);
+            ui.close();
+        }
+    }
+
+    fn current_transform(&mut self, to_screen: &mut TSTransform, snarl: &mut Snarl<Step>) {
+        if self.fit {
+            *to_screen = fitting(self.canvas, snarl);
+        }
+        *self.to_screen = *to_screen;
+    }
+}
+
+impl Viewer<'_> {
+    /// What a filter box tests.
+    fn show_test(&self, ui: &mut egui::Ui, test: &mut Where) {
+        let before = test.field.clone();
+        let shown = match &test.field {
+            Field::Name => "name",
+            Field::Links => "links",
+            Field::Column(name) => name,
+        };
+        egui::ComboBox::from_id_salt("field")
+            .selected_text(shown.to_string())
+            .width(170.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut test.field, Field::Name, "name");
+                ui.selectable_value(&mut test.field, Field::Links, "links");
+                for column in &self.network.columns {
+                    let field = Field::Column(column.name.clone());
+                    ui.selectable_value(&mut test.field, field, &column.name);
+                }
+            });
+        let place = match &test.field {
+            Field::Column(name) => self.network.columns.iter().position(|c| c.name == *name),
+            _ => None,
+        };
+        let values = place.map(|i| &self.network.columns[i].values);
+        let choices: &[(Test, &str)] = match (&test.field, values) {
+            (Field::Links, _) | (_, Some(Values::Number(_))) => &[
+                (Test::AtLeast, "at least"),
+                (Test::AtMost, "at most"),
+                (Test::Is, "is"),
+                (Test::Known, "is known"),
+            ],
+            (_, Some(Values::Time(_))) => &[
+                (Test::Is, "in"),
+                (Test::AtLeast, "from"),
+                (Test::AtMost, "until"),
+                (Test::Known, "is known"),
+            ],
+            _ => &[
+                (Test::Is, "is"),
+                (Test::Contains, "contains"),
+                (Test::StartsWith, "starts with"),
+                (Test::Known, "is known"),
+            ],
+        };
+        if test.field != before {
+            // What was typed was about something else.
+            test.value.clear();
+            let is_category = place.is_some_and(|i| self.summaries[i].kind == Kind::Category);
+            test.test = match choices[0].0 {
+                Test::Is
+                    if values.is_none()
+                        || (!is_category && matches!(values, Some(Values::Text(_)))) =>
+                {
+                    Test::Contains
+                }
+                first => first,
+            };
+        }
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut test.not, "not");
+            choice(ui, "test", &mut test.test, choices);
+        });
+        if test.test == Test::Known {
+            return;
+        }
+        ui.horizontal(|ui| {
+            let hint = match values {
+                Some(Values::Time(_)) => "2020-03",
+                Some(Values::Number(_)) => "a number",
+                None if test.field == Field::Links => "a number",
+                _ => "text",
+            };
+            let input = egui::TextEdit::singleline(&mut test.value);
+            ui.add(input.hint_text(hint).desired_width(140.0));
+            if let Some(Values::Text(values)) = values {
+                egui::ComboBox::from_id_salt("values")
+                    .selected_text("")
+                    .width(8.0)
+                    .height(260.0)
+                    .show_ui(ui, |ui| {
+                        for (value, count) in commonest(values) {
+                            let line = format!("{value} ({})", with_commas(count as u64));
+                            let is_it = test.value == *value;
+                            if ui.selectable_label(is_it, line).clicked() {
+                                test.value = value.into();
+                            }
+                        }
+                    });
+            }
+        });
+    }
+}
+
+/// The values that most nodes have, commonest first.
+fn commonest(values: &[String]) -> Vec<(&str, usize)> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for value in values.iter().filter(|v| !v.is_empty()) {
+        *counts.entry(value).or_default() += 1;
+    }
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    counts.sort_unstable_by_key(|&(value, count)| (std::cmp::Reverse(count), value));
+    counts.truncate(MOST_VALUES);
+    counts
+}
+
+fn show_grow(ui: &mut egui::Ui, grow: &mut Grow) {
+    let choices = [
+        (Follow::Links, "any link"),
+        (Follow::Needs, "to what's needed"),
+        (Follow::NeededBy, "to what needs it"),
+    ];
+    choice(ui, "along", &mut grow.along, &choices);
+    ui.horizontal(|ui| {
+        let steps = egui::DragValue::new(&mut grow.steps).range(0..=99);
+        ui.add(steps.custom_formatter(|n, _| match n as u32 {
+            0 => "all the way".into(),
+            1 => "1 link far".into(),
+            n => format!("{n} links far"),
+        }))
+        .on_hover_text("Drag, or click and type. 0 goes all the way.");
+    });
+    ui.checkbox(&mut grow.keep, "keep where it began");
+}
+
+fn show_result(ui: &mut egui::Ui, show: &mut Show) {
+    let mut colour = match show {
+        Show::Colour(colour) => *colour,
+        _ => [255, 215, 74],
+    };
+    ui.horizontal(|ui| {
+        let choices = [
+            (Show::FadeRest, "fade the rest"),
+            (Show::HideRest, "hide the rest"),
+            (Show::Colour(colour), "colour these"),
+        ];
+        choice(ui, "result", show, &choices);
+        if matches!(show, Show::Colour(_)) && ui.color_edit_button_srgb(&mut colour).changed() {
+            *show = Show::Colour(colour);
+        }
+    });
+}
+
+/// A list to choose one thing from.
+fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, now: &mut T, all: &[(T, &str)]) {
+    let shown = all.iter().find(|(value, _)| value == now);
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown.map_or("", |(_, text)| text))
+        .show_ui(ui, |ui| {
+            for (value, text) in all {
+                ui.selectable_value(now, *value, *text);
+            }
+        });
+}
+
+/// What wires are attached to.
+fn dot() -> PinInfo {
+    let grey = egui::Color32::from_gray(170);
+    PinInfo::circle().with_fill(grey).with_wire_color(grey)
+}
+
+/// Connect two boxes, unless that would go round in a circle. An input takes one wire,
+/// so a new one replaces the old.
+fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
+    let (filter, ids) = to_filter(snarl);
+    let number = |node| ids.iter().position(|id| *id == node);
+    let (Some(a), Some(b)) = (number(from.node), number(to.node)) else {
+        return;
+    };
+    if !filter.would_loop(a, b) {
+        snarl.drop_inputs(to);
+        snarl.connect(from, to);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wires(boxes: &Boxes) -> Vec<(usize, usize, usize)> {
+        let (filter, _) = to_filter(&boxes.snarl);
+        assert_eq!(filter.check(), Ok(()));
+        filter
+            .wires
+            .iter()
+            .map(|w| (w.from, w.to, w.input))
+            .collect()
+    }
+
+    #[test]
+    fn a_new_box_goes_before_the_end() {
+        let mut boxes = Boxes::default();
+        assert_eq!(wires(&boxes), [(0, 1, 0)]);
+        boxes.add(Step::Where(Where::default()));
+        assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
+        // These have no clear place, so they're left loose.
+        boxes.add(Step::Start(Start::Pins));
+        boxes.add(Step::Show(Show::HideRest));
+        boxes.add(Step::Invert);
+        assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
+    }
+
+    #[test]
+    fn wires_replace_each_other_and_never_loop() {
+        let mut boxes = Boxes::default();
+        boxes.add(Step::Invert);
+        boxes.add(Step::Start(Start::Pins));
+        let ids = to_filter(&boxes.snarl).1;
+        let out = |i: usize| OutPinId {
+            node: ids[i],
+            output: 0,
+        };
+        let input = |i: usize| InPinId {
+            node: ids[i],
+            input: 0,
+        };
+        join(&mut boxes.snarl, out(3), input(2));
+        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 2, 0)]);
+        join(&mut boxes.snarl, out(2), input(2));
+        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 2, 0)]);
+    }
+
+    #[test]
+    fn boxes_survive_saving() {
+        let mut boxes = Boxes::default();
+        let saved = |boxes: &Boxes| {
+            let mut view = std::collections::BTreeMap::new();
+            boxes.save(&mut |name: &str, value| {
+                view.insert(name.to_string(), value);
+            });
+            view
+        };
+        assert!(saved(&boxes).is_empty());
+        boxes.add(Step::Where(Where {
+            field: Field::Column("a \"b\"\n= c".into()),
+            test: Test::AtMost,
+            value: "2020".into(),
+            not: true,
+        }));
+        boxes.add(Step::Grow(Grow {
+            along: Follow::NeededBy,
+            steps: 3,
+            keep: false,
+        }));
+        boxes.add(Step::Show(Show::Colour([1, 2, 3])));
+        boxes.on = false;
+        let again = Boxes::restore(&saved(&boxes));
+        assert_eq!(to_filter(&again.snarl).0, to_filter(&boxes.snarl).0);
+        assert!(!again.on);
+
+        let nonsense = [("node graph".to_string(), "boxes = 3".to_string())];
+        let usual = Boxes::restore(&nonsense.into());
+        assert_eq!(to_filter(&usual.snarl).0, Filter::new());
+    }
+
+    #[test]
+    fn taking_out_a_box_joins_those_beside_it() {
+        let mut boxes = Boxes::default();
+        boxes.add(Step::Invert);
+        boxes.add(Step::Where(Where::default()));
+        let ids = to_filter(&boxes.snarl).1;
+        boxes.take_out(ids[2]);
+        // The filter moved up a place in the list.
+        assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
+        boxes.take_out(ids[3]);
+        assert_eq!(wires(&boxes), [(0, 1, 0)]);
+        // Twice does nothing more.
+        boxes.take_out(ids[3]);
+        assert_eq!(wires(&boxes), [(0, 1, 0)]);
+    }
+
+    #[test]
+    fn undo_takes_back_one_change() {
+        let mut boxes = Boxes::default();
+        boxes.add(Step::Invert);
+        boxes.remember(&to_filter(&boxes.snarl).0);
+        let node = to_filter(&boxes.snarl).1[0];
+        boxes.take_out(node);
+        boxes.remember(&to_filter(&boxes.snarl).0);
+        assert_eq!(wires(&boxes).len(), 1);
+        boxes.undo();
+        assert_eq!(wires(&boxes).len(), 2);
+        boxes.undo();
+        assert_eq!(to_filter(&boxes.snarl).0, Filter::new());
+    }
+
+    #[test]
+    fn lists_the_commonest_first() {
+        let values = ["b", "a", "", "c", "c"].map(String::from);
+        assert_eq!(commonest(&values), [("c", 2), ("a", 1), ("b", 1)]);
+    }
+}

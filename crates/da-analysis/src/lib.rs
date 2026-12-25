@@ -3,6 +3,7 @@
 //! - [`alike`]: finds nodes with similar details.
 //! - [`axes`]: turns columns into positions along x, y and z.
 //! - [`communities`]: finds groups of nodes that belong together.
+//! - [`filter`]: filters made of boxes joined by wires.
 //! - [`keys`]: finds the nodes that matter most to a network.
 //! - [`layers`]: sorts dependencies into layers, and finds what goes in circles.
 //! - [`layout`]: gives nodes places, so linked ones end up near each other.
@@ -16,6 +17,7 @@
 pub mod alike;
 pub mod axes;
 pub mod communities;
+pub mod filter;
 pub mod folders;
 pub mod keys;
 pub mod layers;

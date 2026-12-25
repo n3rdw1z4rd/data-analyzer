@@ -117,8 +117,7 @@ impl App {
     pub(super) fn draw_pins(&self, painter: &egui::Painter, rect: egui::Rect) {
         let Some(d) = &self.dataset else { return };
         let size = glam::Vec2::new(rect.width(), rect.height());
-        let is_shown =
-            |n: u32| !d.hidden[n as usize] && self.timeline.as_ref().is_none_or(|t| t.shows(n));
+        let is_shown = |n: u32| d.is_shown(n) && self.timeline.as_ref().is_none_or(|t| t.shows(n));
         // Where a node is on screen, and its radius there.
         let place = |n: u32| {
             let (at, scale) = self.camera.to_screen(d.place(n), size)?;

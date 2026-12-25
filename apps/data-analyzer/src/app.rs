@@ -2,6 +2,7 @@
 //!
 //! - `arrange`: where nodes go, and when they show.
 //! - `bars`: how things look, and what's going on.
+//! - `boxes`: the node graph, which filters nodes.
 //! - `files`: a repository's files, their folders and commits.
 //! - `matching`: connecting nodes with similar details.
 //! - `menu`: the menus, and every command in them.
@@ -13,6 +14,7 @@
 
 mod arrange;
 mod bars;
+mod boxes;
 mod communities;
 mod compare;
 mod files;
@@ -131,6 +133,9 @@ pub struct App {
     links_percent: f32,
     show_names: bool,
     show_table: bool,
+    /// What the panel at the bottom shows.
+    tab: boxes::Tab,
+    boxes: boxes::Boxes,
     show_legend: bool,
     /// Show details of the selected node on the right.
     show_selection: bool,
@@ -242,6 +247,8 @@ impl App {
             links_percent: 100.0,
             show_names: true,
             show_table: !bench,
+            tab: boxes::Tab::default(),
+            boxes: boxes::Boxes::default(),
             show_legend: true,
             show_selection: true,
             show_tools: true,
@@ -388,6 +395,7 @@ impl App {
                 put("selected", d.network.names[n as usize].clone());
             }
             d.pins.save(&d.network, &mut put);
+            self.boxes.save(&mut put);
             if let Some(v) = &d.versions {
                 put("version", v.now.to_string());
                 if let Some(c) = &v.compared {
@@ -595,6 +603,7 @@ impl App {
             dataset.title
         )));
         self.matching = matching::Matching::new(&dataset);
+        self.boxes = boxes::Boxes::restore(&view);
         self.forget_rule();
         self.finding.stop();
         self.reach = None;
@@ -704,7 +713,8 @@ impl App {
         let (Some(table), Some(d)) = (&mut self.table, &self.dataset) else {
             return;
         };
-        let events = table.show(ui, &d.network, self.selected);
+        let tabs = |ui: &mut egui::Ui| Self::tabs(ui, &mut self.tab);
+        let events = table.show(ui, &d.network, self.selected, tabs);
         if events.search_changed {
             self.recolour();
         }
@@ -721,11 +731,14 @@ fn styles(
     table: &Table,
     timeline: Option<&Timeline>,
 ) -> Vec<NodeStyle> {
-    let is_shown =
-        |node: u32| !dataset.hidden[node as usize] && timeline.is_none_or(|t| t.shows(node));
+    let is_shown = |node: u32| dataset.is_shown(node) && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
         let found = table.finds(node);
-        let [r, g, b] = if found { colouring.of(node) } else { FADED };
+        let given = dataset.effect.colours.get(node as usize).copied().flatten();
+        let [r, g, b] = match found {
+            true => given.unwrap_or_else(|| colouring.of(node)),
+            false => FADED,
+        };
         NodeStyle {
             // No opacity hides it, and its links with it.
             color: [r, g, b, if is_shown(node) { 255 } else { 0 }],
@@ -807,6 +820,8 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
+        self.update_boxes();
+
         // A measurement shows only itself, so that nothing else takes time.
         let measuring = self.bench.is_some();
         if measuring {
@@ -833,7 +848,10 @@ impl eframe::App for App {
                     // while a file opens. Keep the size it was given.
                     ui.set_min_height(ui.available_height());
                     ui.add_space(6.0);
-                    self.table(ui);
+                    match self.tab {
+                        boxes::Tab::Table => self.table(ui),
+                        boxes::Tab::Graph => self.graph(ui),
+                    }
                 });
         }
         if self.timeline.is_some() && self.bench.is_none() {

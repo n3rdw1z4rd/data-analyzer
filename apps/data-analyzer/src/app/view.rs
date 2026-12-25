@@ -297,7 +297,7 @@ impl App {
         let first = usize::from(self.selected.is_some());
         nodes.splice(first..first, pins);
         let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
-        nodes.retain(|&n| !d.hidden[n as usize] && is_now(n));
+        nodes.retain(|&n| d.is_shown(n) && is_now(n));
         nodes.truncate(MAX_NAMES);
         nodes
     }

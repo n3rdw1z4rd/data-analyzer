@@ -216,7 +216,7 @@ impl App {
         let mut chosen = Vec::new();
         if let (Some(n), Some(d)) = (self.selected, &self.dataset) {
             let time = self.timeline.as_ref();
-            let is_shown = |n: u32| !d.hidden[n as usize] && time.is_none_or(|t| t.shows(n));
+            let is_shown = |n: u32| d.is_shown(n) && time.is_none_or(|t| t.shows(n));
             chosen = self.matching.lines(n, is_shown);
             // Real links last, so they're on top. Those that are lines already keep
             // their colour, which says why they're there.
