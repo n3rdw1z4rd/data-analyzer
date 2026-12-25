@@ -22,6 +22,9 @@ impl App {
         ui.heading("View");
         self.view_section(ui);
         ui.separator();
+        ui.heading("Communities");
+        self.communities_section(ui);
+        ui.separator();
         ui.heading("Axes");
         ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
         ui.separator();

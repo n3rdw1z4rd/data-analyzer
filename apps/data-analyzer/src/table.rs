@@ -24,6 +24,8 @@ pub struct Table {
     pub search: String,
     /// Put the cursor in the search box next frame.
     pub focus_search: bool,
+    /// Show only nodes with this value in this column.
+    pub only: Option<(usize, String)>,
     sort: Key,
     descending: bool,
     /// Whether links have no direction that means anything.
@@ -52,6 +54,7 @@ impl Table {
         let mut table = Self {
             search: String::new(),
             focus_search: false,
+            only: None,
             sort: if is_two_way { Key::Links } else { Key::LinksIn },
             descending: true,
             is_two_way,
@@ -93,7 +96,7 @@ impl Table {
     }
 
     /// Search and sort again.
-    fn update(&mut self, network: &Network) {
+    pub fn update(&mut self, network: &Network) {
         let wanted = self.search.trim().to_lowercase();
         let nodes = 0..network.graph.node_count();
         self.found.clear();
@@ -108,6 +111,11 @@ impl Table {
                         Values::Number(_) => false,
                     })
             }));
+        }
+        if let Some((column, value)) = &self.only {
+            let values = &network.columns[*column].values;
+            let has = |n: u32| matches!(values, Values::Text(v) if v[n as usize] == *value);
+            self.found = nodes.clone().map(|n| self.finds(n) && has(n)).collect();
         }
         self.rows = nodes.filter(|&n| self.finds(n)).collect();
         let (sort, descending) = (self.sort, self.descending);
@@ -317,6 +325,22 @@ mod tests {
         assert_eq!((table.rows(), table.sort), (&[2, 1][..], Key::Links));
         table.links_changed(&network, false);
         assert_eq!(table.sort, Key::LinksIn);
+    }
+
+    #[test]
+    fn can_show_only_some() {
+        let network = network();
+        let mut table = Table::new(&network, false);
+        table.only = Some((1, "git".into()));
+        table.update(&network);
+        assert_eq!(table.rows(), [1, 2]);
+        assert!(table.is_searching() && !table.finds(0));
+        table.search = "serde".into();
+        table.update(&network);
+        assert_eq!(table.rows(), [2]);
+        (table.search, table.only) = (String::new(), None);
+        table.update(&network);
+        assert_eq!(table.rows().len(), 4);
     }
 
     #[test]

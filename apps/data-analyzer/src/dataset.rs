@@ -12,6 +12,8 @@ use da_core::{Network, Summary, Values};
 use da_io::{Problems, Project, Rows};
 use glam::Vec3;
 
+use crate::groups::Groups;
+
 /// The ending of saved projects.
 pub const PROJECT: &str = "network";
 /// The busiest nodes, which get their names shown.
@@ -153,6 +155,8 @@ pub struct Dataset {
     pub coordinates: Option<(usize, usize)>,
     /// The links that a rule made, if any.
     pub rule: Option<RuleLinks>,
+    /// The communities that were found, if any.
+    pub groups: Option<Groups>,
     /// What decided the nodes' places.
     pub arrangement: Arrangement,
     /// What decides x, y and z, used when arranged along axes.
@@ -229,6 +233,7 @@ impl Dataset {
                     let text = view.get("rule").cloned().unwrap_or_default();
                     (from < dataset.draw_links.len()).then_some(RuleLinks { from, text })
                 });
+                dataset.groups = Groups::restore(&dataset.network, &dataset.summaries, &view);
                 dataset.saved_at = Some(path.clone());
                 dataset.view = view;
                 Ok(dataset)
@@ -275,6 +280,7 @@ impl Dataset {
             coordinates: network.coordinates(),
             arrangement: Arrangement::Links,
             rule: None,
+            groups: None,
             along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
             } else {
@@ -308,6 +314,9 @@ impl Dataset {
         self.landmarks = looks.landmarks;
         self.unlinked = looks.unlinked;
         self.rule = rule;
+        if let Some(groups) = &mut self.groups {
+            groups.outdated = true;
+        }
         self.update_hidden();
         // The centre depends on who's shown.
         self.move_to(self.positions.clone());

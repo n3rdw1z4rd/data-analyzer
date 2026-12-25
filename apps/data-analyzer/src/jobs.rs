@@ -44,6 +44,18 @@ impl<T: Send + 'static> Job<T> {
     }
 }
 
+/// Do work that uses many cores, leaving one for the window.
+pub fn on_spare_cores<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(cores.saturating_sub(1).max(1))
+        .build();
+    match pool {
+        Ok(pool) => pool.install(work),
+        Err(_) => work(),
+    }
+}
+
 /// What a layout has to say. Only the newest matters, so there's one slot
 /// rather than a queue that could fill up behind a hidden window.
 #[derive(Default)]
@@ -102,7 +114,7 @@ impl LayoutJob {
                     all
                 }
             };
-            let mut work = || {
+            let work = || {
                 layout.run(graph, |step, so_far| {
                     let places = (shown.elapsed() > SHOW_EVERY).then(|| for_all(so_far()));
                     if places.is_some() {
@@ -122,15 +134,7 @@ impl LayoutJob {
                     }
                 })
             };
-            // Leave one core for the window.
-            let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-            let pool = rayon::ThreadPoolBuilder::new()
-                .num_threads(cores.saturating_sub(1).max(1))
-                .build();
-            let places = match pool {
-                Ok(pool) => pool.install(work),
-                Err(_) => work(),
-            };
+            let places = on_spare_cores(work);
             let mut news = news.lock().expect("no thread panicked");
             news.places = Some(for_all(places));
             news.finished = true;

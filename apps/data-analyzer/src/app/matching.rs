@@ -67,8 +67,16 @@ impl Matching {
             ticked: None,
             found: None,
         };
+        // Being placed with the same certainty says nothing about two nodes.
+        let certainty = dataset.groups.as_ref().map(|g| Source::Column(g.certainty));
+        let makes_sense = |field: &&Field| Some(field.source) != certainty;
         Self {
-            choices: dataset.fields.iter().map(choice).collect(),
+            choices: dataset
+                .fields
+                .iter()
+                .filter(makes_sense)
+                .map(choice)
+                .collect(),
             ..Self::default()
         }
     }

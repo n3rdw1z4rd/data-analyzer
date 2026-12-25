@@ -8,6 +8,7 @@
 //! - `view`: the 3D view.
 
 mod arrange;
+mod communities;
 mod matching;
 mod navigate;
 mod panel;
@@ -59,6 +60,8 @@ pub struct App {
     matching: matching::Matching,
     /// Links for everyone, being worked out.
     rule: rule::Rule,
+    /// Communities, being looked for.
+    finding: communities::Finding,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -144,6 +147,7 @@ impl App {
             timeline: None,
             matching: matching::Matching::default(),
             rule: rule::Rule::default(),
+            finding: communities::Finding::default(),
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -260,6 +264,9 @@ impl App {
             if let Some(rule) = &d.rule {
                 put("rule links from", rule.from.to_string());
                 put("rule", rule.text.clone());
+            }
+            if let Some(groups) = &d.groups {
+                groups.save(&d.network, &mut put);
             }
             self.matching.save(&mut put);
             put("hide unlinked", d.hides_unlinked().to_string());
@@ -414,6 +421,7 @@ impl App {
         )));
         self.matching = matching::Matching::new(&dataset);
         self.forget_rule();
+        self.finding = communities::Finding::new(dataset.groups.as_ref());
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
@@ -589,6 +597,7 @@ impl eframe::App for App {
 
         self.receive(&ctx);
         self.receive_rule(&ctx);
+        self.receive_communities(&ctx);
         self.shortcuts(&ctx);
         self.renderer.update(&self.gpu.device);
         let gpu_ms = self.renderer.take_gpu_ms();

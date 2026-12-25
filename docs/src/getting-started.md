@@ -105,6 +105,27 @@ that way. It counts them first, and nothing changes until you press **Make links
 
 The rule and its links are saved with the project.
 
+## Find communities
+
+**Find communities** looks for groups of nodes with more links between them than chance
+would give. It works on any links, whether from the file or your own rule, and stronger
+links count for more. Direction doesn't matter.
+
+- Each community is named after its busiest node, with its size and how **certain** it is:
+  how much of it comes back when the search is repeated from other random starts.
+- Where most of a community shares a detail that's rare elsewhere, the list says so, such
+  as "97% region: America".
+- Click one to show only its nodes. Click it again to show everyone.
+- **Detail** sets how fine the groups are. Higher finds more, smaller ones.
+- The **score** is compared with the same search on shuffled links. Random links have some
+  groups too, so a score near that means there's little to see, and the app says so.
+
+The result is two ordinary columns, **found community** and **community certainty**. You can
+colour by them, put them on an axis, search them and save them. They're marked as outdated
+when a rule changes the links.
+
+Communities are a way of looking, not a fact: another level of detail gives other groups.
+
 ## Choose what decides positions
 
 Under **Axes**, each of x, y and z can be:
