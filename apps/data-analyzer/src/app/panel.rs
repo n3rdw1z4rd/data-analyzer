@@ -30,6 +30,7 @@ impl App {
         section(ui, "View", |ui| self.view_section(ui));
         section(ui, "Communities", |ui| self.communities_section(ui));
         section(ui, "Key nodes", |ui| self.keys_section(ui));
+        section(ui, "Odd ones out", |ui| self.odd_section(ui));
         section(ui, "Dependencies", |ui| self.layers_section(ui));
         section(ui, "Axes", |ui| {
             ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
@@ -302,6 +303,7 @@ impl App {
             ui.label(about);
         }
         self.node_layer(ui, node);
+        self.node_odd(ui, node);
         self.details(ui, node);
         // Clicking a match may have selected another.
         let Some(d) = self

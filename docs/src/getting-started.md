@@ -145,6 +145,23 @@ Only influence looks at the direction and strength of links. The others follow l
 ways, so for dependencies "cuts off" doesn't mean "would break". In big networks, paths start
 from a random sample of nodes, and the list says so.
 
+## Find the odd ones out
+
+**Find odd ones** looks for what doesn't fit, and says why.
+
+- **Links** between groups that otherwise hardly touch, such as the only link between two
+  busy teams.
+- **Nodes** linked outside their group far more than the rest of it, such as an airport
+  listed under Asia that flies almost only to Europe.
+
+Choose the **groups** to compare with: communities you found, or any category in your data.
+Click a line to go there; the reason is in the **Selection** panel. The table gets two
+columns, *odd links* and *oddness*, blank for everything that's normal.
+
+These are leads to check, not verdicts: there may be a good reason for them. The app only
+reports what's both far from usual and very unlikely by chance, allowing for how much it
+tests. So in small networks it may find nothing, even where something is odd.
+
 ## See what depends on what
 
 **Find layers** sorts a network of dependencies from the ground up. Nodes that need nothing

@@ -14,6 +14,7 @@ mod keys;
 mod layers;
 mod matching;
 mod navigate;
+mod odd;
 mod panel;
 mod rule;
 mod view;
@@ -71,6 +72,10 @@ pub struct App {
     communities_detail: f64,
     /// Which list of key nodes is showing.
     key_list: keys::List,
+    /// The column whose groups to compare with for odd ones, if one was chosen.
+    odd_by: Option<usize>,
+    /// Which list of odd ones is showing.
+    odd_list: odd::List,
     /// Which way links point: to what's needed, or to what needs it.
     links_reversed: bool,
     /// Which list of dependencies is showing.
@@ -171,6 +176,8 @@ impl App {
             finding: finding::Finding::default(),
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
+            odd_by: None,
+            odd_list: odd::List::Links,
             links_reversed: false,
             layer_list: layers::List::NeededBy,
             reach: None,
@@ -296,6 +303,9 @@ impl App {
             }
             if let Some(keys) = &d.keys {
                 keys.save(&d.network, &mut put);
+            }
+            if let Some(odd) = &d.oddities {
+                odd.save(&d.network, &mut put);
             }
             if let Some(layering) = &d.layering {
                 layering.save(&d.network, &mut put);
@@ -458,6 +468,7 @@ impl App {
         self.forget_rule();
         self.finding.stop();
         self.reach = None;
+        self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         self.dataset = Some(dataset);

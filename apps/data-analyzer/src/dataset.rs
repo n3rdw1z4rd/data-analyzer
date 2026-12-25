@@ -15,6 +15,7 @@ use glam::Vec3;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
 use crate::key_nodes::{KeyNodes, top};
+use crate::oddities::Oddities;
 
 /// The ending of saved projects.
 pub const PROJECT: &str = "network";
@@ -161,6 +162,8 @@ pub struct Dataset {
     pub groups: Option<Groups>,
     /// The key nodes that were found, if any.
     pub keys: Option<KeyNodes>,
+    /// What doesn't fit, if that was looked for.
+    pub oddities: Option<Oddities>,
     /// The dependency layers that were found, if any.
     pub layering: Option<Layering>,
     /// What decided the nodes' places.
@@ -245,6 +248,7 @@ impl Dataset {
                 });
                 dataset.groups = Groups::restore(&dataset.network, &dataset.summaries, &view);
                 dataset.keys = KeyNodes::restore(&dataset.network, &view);
+                dataset.oddities = Oddities::restore(&dataset.network, &view);
                 dataset.layering = Layering::restore(&dataset.network, dataset.file_links(), &view);
                 dataset.size_by = view.get("size by").and_then(|name| {
                     let mut columns = dataset.network.columns.iter();
@@ -300,6 +304,7 @@ impl Dataset {
             groups: None,
             keys: None,
             layering: None,
+            oddities: None,
             along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
             } else {
@@ -339,6 +344,9 @@ impl Dataset {
         }
         if let Some(keys) = &mut self.keys {
             keys.outdated = true;
+        }
+        if let Some(odd) = &mut self.oddities {
+            odd.outdated = true;
         }
         self.resize();
         self.update_hidden();
