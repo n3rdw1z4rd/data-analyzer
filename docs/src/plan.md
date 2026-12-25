@@ -141,11 +141,32 @@ see-through so the picture looks the same. When it stops, draw them all once.
 NetworkX and igraph only produce expected results for tests. The app never needs
 Python.
 
-**Anomalies.** Compare the real network with many random ones that keep every
-node's number of links. A link is unusual if it is much rarer there than chance
-allows. Testing thousands of links always turns up some "rare" ones by luck, so
-results are corrected for that (false discovery rate). An anomaly is a lead to
+**Anomalies.** Compare with chance, keeping how much each group links to others. A link is
+odd if there are far fewer between its two groups than chance would give. A node is odd if
+far more of its links leave its group than is usual there. The chances are worked out
+directly (Poisson and binomial) rather than from many random networks, which would take
+long and be less exact. Testing thousands of links always turns up some "rare" ones by
+luck, so results are corrected for that (false discovery rate, 5%). An anomaly is a lead to
 check, not a verdict, and the UI says so.
+
+Measured on 10 generated networks per line, with 20 groups in a ring that link only to
+their neighbours, 20 planted links between far groups, and 10 nodes that link to anyone.
+Precision is how much of what it found was planted; recall is how much of what was planted
+it found.
+
+| Nodes | Links per node | Groups | Links: precision | Links: recall | Nodes: precision | Nodes: recall |
+|---:|---:|---|---:|---:|---:|---:|
+| 1,000 | 3 | known | none found | 0% | 100% | 97% |
+| 1,000 | 3 | found by the app | 94% | 16% | 100% | 93% |
+| 1,000 | 10 | known | 100% | 33% | 100% | 100% |
+| 1,000 | 10 | found by the app | 100% | 27% | 100% | 99% |
+| 4,000 | 5 | known | 100% | 94% | 99% | 100% |
+| 4,000 | 5 | found by the app | 89% | 64% | 100% | 95% |
+
+So what it reports is nearly always right, but it misses odd links in small networks, where
+there are too few links to tell. In 40 networks where only chance decides, it reported
+something in one. Planted nodes have four times as many links as others; ones with few
+links are harder to find.
 
 ## 4D
 
@@ -232,7 +253,7 @@ reference machine, an Apple M5 laptop.
 | 1 | Render test: 100,000 nodes and 500,000 links, orbit, picking | 60 FPS while orbiting on the M5, or a fallback is chosen |
 | 2 | Import, layout, search, table, selection, project file | A real `Cargo.lock` can be opened, explored, saved and reopened |
 | 3 | Structure, communities, hierarchy | **Done:** results match the references and planted communities |
-| 4 | Anomalies, with reasons, pins and notes | Precision and recall on planted data are measured and written down |
+| 4 | Anomalies, with reasons, pins and notes | **Done:** precision and recall on planted data are measured and written down |
 | 5 | Time: snapshots, scrubber, comparison | A repository's dependency history can be replayed and compared |
 | 6 | 4D spatial lens | Rotates at the milestone 1 frame rate |
 | 7 | Quantum lens | Side-by-side comparison works; the exit rule has been applied |

@@ -15,6 +15,9 @@ use glam::Vec3;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
 use crate::key_nodes::{KeyNodes, top};
+use crate::oddities::Oddities;
+use crate::pins::Pins;
+use crate::rescue;
 
 /// The ending of saved projects.
 pub const PROJECT: &str = "network";
@@ -30,6 +33,8 @@ pub enum Source {
     File(PathBuf),
     /// Import a table, saying what its rows are.
     Table(PathBuf, Rows),
+    /// Open a project that was put aside when the app closed.
+    Rescued(PathBuf),
 }
 
 /// What decided where the nodes are.
@@ -161,6 +166,12 @@ pub struct Dataset {
     pub groups: Option<Groups>,
     /// The key nodes that were found, if any.
     pub keys: Option<KeyNodes>,
+    /// What's worth keeping, with notes.
+    pub pins: Pins,
+    /// It was put aside when the app closed, and isn't saved yet.
+    pub rescued: bool,
+    /// What doesn't fit, if that was looked for.
+    pub oddities: Option<Oddities>,
     /// The dependency layers that were found, if any.
     pub layering: Option<Layering>,
     /// What decided the nodes' places.
@@ -245,6 +256,8 @@ impl Dataset {
                 });
                 dataset.groups = Groups::restore(&dataset.network, &dataset.summaries, &view);
                 dataset.keys = KeyNodes::restore(&dataset.network, &view);
+                dataset.pins = Pins::restore(&dataset.network, &view);
+                dataset.oddities = Oddities::restore(&dataset.network, &view);
                 dataset.layering = Layering::restore(&dataset.network, dataset.file_links(), &view);
                 dataset.size_by = view.get("size by").and_then(|name| {
                     let mut columns = dataset.network.columns.iter();
@@ -257,6 +270,17 @@ impl Dataset {
             }
             Source::File(path) => Self::import(path, None),
             Source::Table(path, rows) => Self::import(path, Some(*rows)),
+            Source::Rescued(path) => {
+                let mut dataset = Self::load(&Source::File(path.clone()))?;
+                // As if it had never been closed.
+                dataset.saved_at = dataset.view.get(rescue::FROM).map(PathBuf::from);
+                if let Some(title) = dataset.view.get(rescue::TITLE) {
+                    dataset.title.clone_from(title);
+                }
+                dataset.pins.mark_unsaved();
+                dataset.rescued = true;
+                Ok(dataset)
+            }
         }
     }
 
@@ -300,6 +324,9 @@ impl Dataset {
             groups: None,
             keys: None,
             layering: None,
+            oddities: None,
+            pins: Pins::default(),
+            rescued: false,
             along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
             } else {
@@ -339,6 +366,9 @@ impl Dataset {
         }
         if let Some(keys) = &mut self.keys {
             keys.outdated = true;
+        }
+        if let Some(odd) = &mut self.oddities {
+            odd.outdated = true;
         }
         self.resize();
         self.update_hidden();

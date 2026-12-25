@@ -145,6 +145,39 @@ Only influence looks at the direction and strength of links. The others follow l
 ways, so for dependencies "cuts off" doesn't mean "would break". In big networks, paths start
 from a random sample of nodes, and the list says so.
 
+## Find the odd ones out
+
+**Find odd ones** looks for what doesn't fit, and says why.
+
+- **Links** between groups that otherwise hardly touch, such as the only link between two
+  busy teams.
+- **Nodes** linked outside their group far more than the rest of it, such as an airport
+  listed under Asia that flies almost only to Europe.
+
+Choose the **groups** to compare with: communities you found, or any category in your data.
+Click a line to go there; the reason is in the **Selection** panel. The table gets two
+columns, *odd links* and *oddness*, blank for everything that's normal.
+
+These are leads to check, not verdicts: there may be a good reason for them. The app only
+reports what's both far from usual and very unlikely by chance, allowing for how much it
+tests. So in small networks it may find nothing, even where something is odd.
+
+## Pin what you find
+
+Select a node and press **Pin** to keep it, with a note on why it matters. Odd links have
+their own **Pin** button. If the app knows why something is odd, the note starts with that
+reason, so you keep the evidence even if you later compare other groups.
+
+- **Pins** on the left lists them all. Click one to go there.
+- In the 3D view they're gold and named, as far as there's room for names.
+- **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
+- **Copy all** copies every pin and note as Markdown, to paste in a document.
+
+Pins are saved in the `.network` file. If some aren't saved yet, the app asks before it
+closes or opens something else. If it has to close without asking, as with `Cmd+Q` on a
+Mac, it puts them aside and offers them back at the next start. A crash or a power cut
+can still lose what you haven't saved.
+
 ## See what depends on what
 
 **Find layers** sorts a network of dependencies from the ground up. Nodes that need nothing
@@ -226,7 +259,9 @@ A selected node and its links show through whatever is in front of them.
 
 ## Read the picture
 
-- **Colour** is the detail chosen under "colour by". Its eight commonest values get a
+- **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
+  Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
+- **Colour** is the detail chosen under "colour by". Its 24 commonest values get a
   colour each; the rest are grey.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.

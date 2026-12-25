@@ -3,9 +3,9 @@
 use da_analysis::keys::Search;
 use eframe::egui;
 
-use super::App;
 use super::finding::{Kind, What};
 use super::rule::with_commas;
+use super::{App, panel};
 use crate::key_nodes::{KeyNodes, Measure};
 
 /// Most connections listed.
@@ -144,37 +144,26 @@ impl App {
         if lines.is_empty() && !keys.outdated {
             ui.label("None: nothing hangs on a single one.");
         }
-        egui::ScrollArea::vertical()
-            .id_salt("key nodes")
-            .max_height(200.0)
-            .show(ui, |ui| {
-                for (title, value, node) in &lines {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // Room for the scroll bar.
-                            ui.add_space(12.0);
-                            ui.weak(value);
-                            ui.with_layout(
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    let is_selected = self.selected == Some(*node);
-                                    let button = egui::Button::selectable(is_selected, title);
-                                    if ui.add(button.truncate()).clicked() {
-                                        go_to = Some(*node);
-                                    }
-                                },
-                            );
-                        });
-                    });
-                }
-                let more = match list {
-                    List::Bridges => keys.bridges.len().saturating_sub(MAX_BRIDGES),
-                    List::Nodes(_) => 0,
-                };
-                if more > 0 {
-                    ui.weak(format!("and {} more", with_commas(more as u64)));
-                }
-            });
+        // Numbers go first, all as wide as the longest, so they stay in view.
+        let width = lines.iter().map(|l| l.1.len()).max().unwrap_or(0);
+        panel::list(ui, "key nodes", 200.0, |ui| {
+            for (title, value, node) in &lines {
+                ui.horizontal(|ui| {
+                    ui.weak(format!("{value:>width$}"));
+                    let is_selected = self.selected == Some(*node);
+                    if ui.selectable_label(is_selected, title).clicked() {
+                        go_to = Some(*node);
+                    }
+                });
+            }
+            let more = match list {
+                List::Bridges => keys.bridges.len().saturating_sub(MAX_BRIDGES),
+                List::Nodes(_) => 0,
+            };
+            if more > 0 {
+                ui.weak(format!("and {} more", with_commas(more as u64)));
+            }
+        });
         if let Some(node) = go_to {
             self.go_to(node);
         }

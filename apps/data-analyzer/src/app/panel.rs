@@ -28,8 +28,10 @@ impl App {
         self.network_section(ui);
         ui.separator();
         section(ui, "View", |ui| self.view_section(ui));
+        section(ui, "Pins", |ui| self.pins_section(ui));
         section(ui, "Communities", |ui| self.communities_section(ui));
         section(ui, "Key nodes", |ui| self.keys_section(ui));
+        section(ui, "Odd ones out", |ui| self.odd_section(ui));
         section(ui, "Dependencies", |ui| self.layers_section(ui));
         section(ui, "Axes", |ui| {
             ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
@@ -45,7 +47,7 @@ impl App {
     fn network_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let title = self.dataset.as_ref().map_or("", |d| d.title.as_str());
-        ui.add(egui::Label::new(egui::RichText::new(title).heading()).truncate());
+        ui.add(egui::Label::new(egui::RichText::new(title).heading()).wrap());
         if let Some(d) = &self.dataset {
             let (nodes, links) = (d.network.names.len(), d.draw_links.len());
             ui.weak(format!("{nodes} nodes, {links} links"));
@@ -287,8 +289,10 @@ impl App {
         ui.horizontal(|ui| {
             swatch(ui, self.colouring.of(node));
             let name = egui::RichText::new(&names[node as usize]).strong();
-            ui.add(egui::Label::new(name).truncate());
+            ui.add(egui::Label::new(name).wrap());
         });
+        self.node_pins(ui, node);
+        let Some(d) = &self.dataset else { return };
         if d.hides_unlinked() && d.network.degree(node) == 0 {
             ui.weak("It has no links, so it isn't shown.");
         } else if d.missing[node as usize] {
@@ -302,6 +306,7 @@ impl App {
             ui.label(about);
         }
         self.node_layer(ui, node);
+        self.node_odd(ui, node);
         self.details(ui, node);
         // Clicking a match may have selected another.
         let Some(d) = self
@@ -418,4 +423,17 @@ impl App {
             }
         });
     }
+}
+/// A list in a panel that scrolls both ways, so that long names can be read.
+pub(super) fn list(ui: &mut egui::Ui, id: &str, height: f32, lines: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::both()
+        .id_salt(id)
+        .max_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            lines(ui);
+            // Or the sideways scroll bar would cover the last line.
+            ui.add_space(8.0);
+        });
 }

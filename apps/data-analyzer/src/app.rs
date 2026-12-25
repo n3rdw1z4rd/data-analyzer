@@ -14,7 +14,9 @@ mod keys;
 mod layers;
 mod matching;
 mod navigate;
+mod odd;
 mod panel;
+mod pins;
 mod rule;
 mod view;
 
@@ -34,6 +36,7 @@ use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
+use crate::rescue;
 use crate::table::Table;
 use crate::timeline::Timeline;
 
@@ -50,6 +53,12 @@ pub struct App {
     planted: Planted,
     loading: Option<Job<Dataset>>,
     saving: Option<Job<PathBuf>>,
+    /// The state of the pins that are being saved.
+    saving_pins: u32,
+    /// What waits for an answer about unsaved pins.
+    leaving: Option<pins::Leaving>,
+    /// Pins were put aside last time, and wait for an answer.
+    offering: bool,
     layout: Option<LayoutJob>,
     /// The last thing that went wrong.
     error: Option<String>,
@@ -71,6 +80,10 @@ pub struct App {
     communities_detail: f64,
     /// Which list of key nodes is showing.
     key_list: keys::List,
+    /// The column whose groups to compare with for odd ones, if one was chosen.
+    odd_by: Option<usize>,
+    /// Which list of odd ones is showing.
+    odd_list: odd::List,
     /// Which way links point: to what's needed, or to what needs it.
     links_reversed: bool,
     /// Which list of dependencies is showing.
@@ -141,6 +154,12 @@ impl App {
         let info = gpu.adapter.get_info();
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         cc.egui_ctx.set_fonts(monospaced());
+        // Always show scroll bars faintly, so it's clear that there's more to see.
+        cc.egui_ctx.all_styles_mut(|style| {
+            let scroll = &mut style.spacing.scroll;
+            scroll.dormant_handle_opacity = 0.35;
+            scroll.dormant_background_opacity = 0.0;
+        });
         let mut app = Self {
             machine: format!(
                 "{} ({:?}), {}",
@@ -153,6 +172,10 @@ impl App {
             planted: planted.clone(),
             loading: None,
             saving: None,
+            saving_pins: 0,
+            leaving: None,
+            // A measurement has nobody to answer.
+            offering: !bench && rescue::file().is_some_and(|f| f.exists()),
             layout: None,
             error: None,
             message: None,
@@ -165,6 +188,8 @@ impl App {
             finding: finding::Finding::default(),
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
+            odd_by: None,
+            odd_list: odd::List::Links,
             links_reversed: false,
             layer_list: layers::List::NeededBy,
             reach: None,
@@ -199,7 +224,7 @@ impl App {
             report: None,
         };
         let source = file.map_or(Source::Generate(planted), Source::File);
-        app.load(&cc.egui_ctx, source);
+        app.start_loading(&cc.egui_ctx, source);
         Ok(app)
     }
 
@@ -209,12 +234,12 @@ impl App {
     }
 
     /// Start opening a network in the background.
-    fn load(&mut self, ctx: &egui::Context, source: Source) {
+    fn start_loading(&mut self, ctx: &egui::Context, source: Source) {
         self.error = None;
         self.message = None;
         self.loading = Some(Job::start(ctx, move || {
             Dataset::load(&source).map_err(|e| match &source {
-                Source::File(path) | Source::Table(path, _) => {
+                Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
                     format!("Can't open {}: {e}", path.display())
                 }
                 Source::Generate(_) => format!("Can't generate that: {e}"),
@@ -249,6 +274,7 @@ impl App {
         };
         let (network, positions) = (d.network.clone(), d.positions.clone());
         let view = self.view_to_save();
+        self.saving_pins = d.pins.edits();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
@@ -281,6 +307,7 @@ impl App {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
             }
+            d.pins.save(&d.network, &mut put);
             if let Some(rule) = &d.rule {
                 put("rule links from", rule.from.to_string());
                 put("rule", rule.text.clone());
@@ -290,6 +317,9 @@ impl App {
             }
             if let Some(keys) = &d.keys {
                 keys.save(&d.network, &mut put);
+            }
+            if let Some(odd) = &d.oddities {
+                odd.save(&d.network, &mut put);
             }
             if let Some(layering) = &d.layering {
                 layering.save(&d.network, &mut put);
@@ -389,7 +419,13 @@ impl App {
                             .file_stem()
                             .map_or(String::new(), |s| s.to_string_lossy().into_owned());
                         d.saved_at = Some(path);
+                        d.pins.saved(self.saving_pins);
+                        if d.rescued {
+                            d.rescued = false;
+                            rescue::discard();
+                        }
                     }
+                    self.leave(ctx);
                 }
                 Err(e) => self.error = Some(e),
             }
@@ -452,6 +488,7 @@ impl App {
         self.forget_rule();
         self.finding.stop();
         self.reach = None;
+        self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         self.dataset = Some(dataset);
@@ -530,7 +567,7 @@ impl App {
 
     /// Open files dropped on the window, and act on keyboard shortcuts.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.busy() {
+        if self.busy() || self.leaving.is_some() || self.offering {
             return;
         }
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
@@ -628,6 +665,7 @@ impl eframe::App for App {
         }
         self.frames_ms.push_back(dt * 1e3);
 
+        self.guard_closing(&ctx);
         self.receive(&ctx);
         self.receive_rule(&ctx);
         self.receive_finding(&ctx);
@@ -663,7 +701,7 @@ impl eframe::App for App {
         egui::Panel::left("controls")
             .default_size(300.0)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.panel(ui));
+                scroll_both_ways(ui, |ui| self.panel(ui));
             });
         // Always there, even with nothing selected, so that selecting something
         // doesn't resize the view.
@@ -673,7 +711,7 @@ impl eframe::App for App {
                 .show(ui, |ui| {
                     ui.add_space(6.0);
                     ui.heading("Selection");
-                    egui::ScrollArea::vertical().show(ui, |ui| self.selection_section(ui));
+                    scroll_both_ways(ui, |ui| self.selection_section(ui));
                 });
         }
         if self.show_table && self.bench.is_none() {
@@ -713,10 +751,29 @@ impl eframe::App for App {
         if !open {
             self.report = None;
         }
+        self.ask_to_save(&ctx);
+        self.offer_rescued(&ctx);
         if self.turning || self.bench.is_some() {
             ctx.request_repaint();
         }
     }
+
+    /// On a Mac, Command+Q gets here without the window being asked to close.
+    fn on_exit(&mut self) {
+        self.rescue_pins();
+    }
+}
+
+/// Lets a side panel scroll down, and sideways when it's narrower than what's in it.
+fn scroll_both_ways(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::both()
+        // Or the panel would shrink to its contents.
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            // Narrower than this, controls would be squashed.
+            ui.set_min_width(280.0);
+            content(ui);
+        });
 }
 
 #[cfg(test)]

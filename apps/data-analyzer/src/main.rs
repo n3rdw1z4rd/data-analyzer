@@ -10,6 +10,9 @@ mod detail;
 mod groups;
 mod jobs;
 mod key_nodes;
+mod oddities;
+mod pins;
+mod rescue;
 mod table;
 mod timeline;
 

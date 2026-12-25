@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui;
 
-/// The commonest values get a colour each; the rest share grey. More colours
-/// than this can't be told apart reliably.
-pub const COLOURS: [[u8; 3]; 8] = [
+/// The commonest values get a colour each; the rest share grey. Those after the
+/// eighth were picked one by one, each as far as possible from all before it, the
+/// greys, white and the background (by distance in the OKLab colour space).
+pub const COLOURS: [[u8; 3]; 24] = [
     [0x33, 0x8c, 0xed],
     [0xe7, 0x66, 0x24],
     [0x00, 0xa8, 0x88],
@@ -16,6 +17,22 @@ pub const COLOURS: [[u8; 3]; 8] = [
     [0x0a, 0xac, 0x23],
     [0x98, 0x87, 0xef],
     [0xeb, 0x62, 0x63],
+    [0xb0, 0xf8, 0x00],
+    [0x70, 0x00, 0xf8],
+    [0x00, 0xe8, 0xf8],
+    [0xd0, 0x08, 0xf8],
+    [0xf0, 0xb0, 0xd0],
+    [0x68, 0x68, 0x00],
+    [0x88, 0x48, 0x98],
+    [0xb8, 0x18, 0x18],
+    [0xf8, 0xd0, 0x70],
+    [0x00, 0x70, 0x88],
+    [0xf8, 0x70, 0xf0],
+    [0x80, 0xd0, 0x78],
+    [0x00, 0x58, 0xd8],
+    [0x90, 0xb8, 0xd8],
+    [0xa8, 0xf8, 0xb8],
+    [0x98, 0x60, 0x58],
 ];
 /// Everything that doesn't get one of them.
 pub const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
@@ -148,11 +165,12 @@ mod tests {
 
     #[test]
     fn too_many_values_share_grey() {
-        let values: Vec<String> = (0..20).map(|i| format!("{i:02}")).collect();
+        let values: Vec<String> = (0..30).map(|i| format!("{i:02}")).collect();
         let values: Vec<&str> = values.iter().map(String::as_str).collect();
         let c = Colouring::new(&network(&values), Some(0));
-        assert_eq!(c.groups.len(), 8);
-        assert_eq!(c.of(19), OTHER);
+        assert_eq!(c.groups.len(), COLOURS.len());
+        assert_eq!(c.of(23), COLOURS[23]);
+        assert_eq!(c.of(29), OTHER);
     }
 
     #[test]

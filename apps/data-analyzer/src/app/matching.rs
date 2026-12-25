@@ -75,7 +75,8 @@ impl Matching {
             .layering
             .iter()
             .flat_map(|l| l.columns[1..].to_vec());
-        let counted = certainty.chain(important).chain(needs);
+        let odd = dataset.oddities.iter().flat_map(|o| o.columns);
+        let counted = certainty.chain(important).chain(needs).chain(odd);
         let senseless: Vec<Source> = counted.map(Source::Column).collect();
         let makes_sense = |field: &&Field| !senseless.contains(&field.source);
         Self {

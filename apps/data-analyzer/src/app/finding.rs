@@ -17,12 +17,14 @@ use crate::dependencies::Layering;
 use crate::groups::Groups;
 use crate::jobs::{Job, on_spare_cores};
 use crate::key_nodes::{KeyNodes, Measure};
+use crate::oddities::Oddities;
 
 /// What an analysis found.
 pub(super) enum What {
     Groups(Groups),
     Keys(KeyNodes),
     Layers(Layering),
+    Odd(Oddities),
 }
 
 /// Which analysis it is.
@@ -31,6 +33,7 @@ pub(super) enum Kind {
     Communities,
     KeyNodes,
     Layers,
+    Odd,
 }
 
 /// A network with the new columns filled in, and what depends on its columns.
@@ -88,6 +91,7 @@ impl Finding {
                 Kind::Communities => "Finding communities",
                 Kind::KeyNodes => "Finding key nodes",
                 Kind::Layers => "Finding layers",
+                Kind::Odd => "Finding odd ones",
             };
             ui.add(egui::ProgressBar::new(done).text(text).desired_width(180.0));
             stop = ui.button("Stop").clicked();
@@ -179,13 +183,17 @@ impl App {
         d.network = Arc::new(found.network);
         d.summaries = found.summaries;
         d.fields = found.fields;
-        // Show it at once: communities by colour, the others by size.
+        // Show it at once: communities by colour, key nodes and layers by size.
         let columns = match found.what {
             What::Groups(groups) => {
                 let columns = vec![groups.column, groups.certainty];
                 table.only = None;
                 self.reach = None;
                 self.colouring = Colouring::new(&d.network, Some(groups.column));
+                // What stood out from the old ones may not from these.
+                if let Some(odd) = d.oddities.as_mut().filter(|o| o.by == groups.column) {
+                    odd.outdated = true;
+                }
                 d.groups = Some(groups);
                 columns
             }
@@ -206,6 +214,11 @@ impl App {
                     d.size_by = Some(layering.columns[2]);
                 }
                 d.layering = Some(layering);
+                columns
+            }
+            What::Odd(odd) => {
+                let columns = odd.columns.to_vec();
+                d.oddities = Some(odd);
                 columns
             }
         };

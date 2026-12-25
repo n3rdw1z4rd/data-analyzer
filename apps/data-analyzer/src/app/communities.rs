@@ -3,9 +3,9 @@
 use da_analysis::communities::Search;
 use eframe::egui;
 
-use super::App;
 use super::finding::{Kind, What};
 use super::rule::with_commas;
+use super::{App, panel};
 use crate::colour::swatch;
 use crate::groups::Groups;
 use crate::table::Only;
@@ -89,49 +89,33 @@ impl App {
             _ => None,
         };
         let before = chosen.clone();
-        egui::ScrollArea::vertical()
-            .id_salt("communities")
-            .max_height(220.0)
-            .show(ui, |ui| {
-                for group in groups.list.iter().take(MAX_LISTED) {
-                    let is_chosen = chosen.as_ref() == Some(&group.name);
-                    ui.horizontal(|ui| {
-                        if self.colouring.column == Some(groups.column) {
-                            let place = self.colouring.groups.iter().position(|g| *g == group.name);
-                            swatch(ui, self.colouring.of_group(place.unwrap_or(usize::MAX)));
-                        }
-                        let size = with_commas(group.size as u64);
-                        let sure = (group.certainty * 100.0).floor();
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // Room for the scroll bar.
-                            ui.add_space(12.0);
-                            ui.weak(format!("{size:>6} {sure:>4}%")).on_hover_text(
-                                "How many nodes it has, and how much of it comes back when \
-                                 the search is repeated",
-                            );
-                            ui.with_layout(
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    let name = egui::Button::selectable(is_chosen, &group.name);
-                                    if ui.add(name.truncate()).clicked() {
-                                        chosen = (!is_chosen).then(|| group.name.clone());
-                                    }
-                                },
-                            );
-                        });
-                    });
-                    if let Some(shared) = &group.shared {
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(format!("  {shared}")).weak())
-                                .truncate(),
-                        );
+        panel::list(ui, "communities", 220.0, |ui| {
+            for group in groups.list.iter().take(MAX_LISTED) {
+                let is_chosen = chosen.as_ref() == Some(&group.name);
+                ui.horizontal(|ui| {
+                    if self.colouring.column == Some(groups.column) {
+                        let place = self.colouring.groups.iter().position(|g| *g == group.name);
+                        swatch(ui, self.colouring.of_group(place.unwrap_or(usize::MAX)));
                     }
+                    let size = with_commas(group.size as u64);
+                    let sure = (group.certainty * 100.0).floor();
+                    ui.weak(format!("{size:>6} {sure:>4}%")).on_hover_text(
+                        "How many nodes it has, and how much of it comes back when \
+                             the search is repeated",
+                    );
+                    if ui.selectable_label(is_chosen, &group.name).clicked() {
+                        chosen = (!is_chosen).then(|| group.name.clone());
+                    }
+                });
+                if let Some(shared) = &group.shared {
+                    ui.weak(format!("  {shared}"));
                 }
-                if groups.list.len() > MAX_LISTED {
-                    let more = with_commas((groups.list.len() - MAX_LISTED) as u64);
-                    ui.weak(format!("and {more} smaller ones, in the table"));
-                }
-            });
+            }
+            if groups.list.len() > MAX_LISTED {
+                let more = with_commas((groups.list.len() - MAX_LISTED) as u64);
+                ui.weak(format!("and {more} smaller ones, in the table"));
+            }
+        });
         if chosen != before {
             let column = groups.column;
             self.show_only(chosen.map(|value| Only::Value(column, value)));
