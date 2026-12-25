@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
+use da_analysis::filter::Effect;
 use da_analysis::folders::{self, Folder};
 use da_analysis::place::{self, Places};
 use da_core::History;
@@ -176,6 +177,8 @@ pub struct Dataset {
     pub table: Option<(PathBuf, Rows)>,
     /// The file it's from, if that's in a Git repository.
     pub in_git: Option<PathBuf>,
+    /// What the node graph does to the picture.
+    pub effect: Effect,
     /// Its versions, if there are several.
     pub versions: Option<Versions>,
     /// What's known about a repository's files, if that's what the nodes are.
@@ -628,6 +631,7 @@ impl Dataset {
             versions: None,
             files: None,
             absent: vec![false; network.names.len()],
+            effect: Effect::default(),
             fields: alike::fields(&network, &summaries),
             summaries,
             coordinates: network.coordinates(),
@@ -998,9 +1002,14 @@ impl Dataset {
 
     /// Where all nodes are that aren't hidden.
     pub fn shown_places(&self) -> impl Iterator<Item = Vec3> {
-        let all = self.positions.iter().zip(&self.hidden);
-        let shown = all.filter(|(_, hidden)| !**hidden);
-        shown.map(|([x, y, z, _], _)| Vec3::new(*x, *y, *z))
+        let shown = (0u32..).zip(&self.positions);
+        let shown = shown.filter(|(n, _)| self.is_shown(*n));
+        shown.map(|(_, [x, y, z, _])| Vec3::new(*x, *y, *z))
+    }
+
+    /// Whether a node is shown, whatever the time.
+    pub fn is_shown(&self, node: u32) -> bool {
+        !self.hidden[node as usize] && self.effect.shows(node)
     }
 
     /// Both ends of every axis, if there are any.

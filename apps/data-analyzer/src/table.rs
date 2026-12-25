@@ -29,6 +29,8 @@ pub struct Table {
     /// Whether each node isn't in the version being looked at, and so isn't listed.
     /// Empty if all are.
     pub absent: Vec<bool>,
+    /// Whether each node passes the node graph. Empty if all do.
+    pub passes: Vec<bool>,
     sort: Key,
     descending: bool,
     /// Whether links have no direction that means anything.
@@ -71,6 +73,7 @@ impl Table {
             focus_search: false,
             only: None,
             absent: Vec::new(),
+            passes: Vec::new(),
             sort: if is_two_way { Key::Links } else { Key::LinksIn },
             descending: true,
             is_two_way,
@@ -141,6 +144,12 @@ impl Table {
             };
             self.found = nodes.clone().map(|n| self.finds(n) && has(n)).collect();
         }
+        if !self.passes.is_empty() {
+            self.found = nodes
+                .clone()
+                .map(|n| self.finds(n) && self.passes[n as usize])
+                .collect();
+        }
         let is_there = |n: u32| !self.absent.get(n as usize).is_some_and(|absent| *absent);
         self.rows = nodes.filter(|&n| self.finds(n) && is_there(n)).collect();
         let (sort, descending) = (self.sort, self.descending);
@@ -163,10 +172,17 @@ impl Table {
         self.sort = key;
     }
 
-    /// Draw it.
-    pub fn show(&mut self, ui: &mut egui::Ui, network: &Network, selected: Option<u32>) -> Events {
+    /// Draw it. `lead` draws whatever goes before the search box.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        network: &Network,
+        selected: Option<u32>,
+        lead: impl FnOnce(&mut egui::Ui),
+    ) -> Events {
         let mut events = Events::default();
         ui.horizontal(|ui| {
+            lead(ui);
             ui.label("Search");
             let input = egui::TextEdit::singleline(&mut self.search)
                 .hint_text("names and details")

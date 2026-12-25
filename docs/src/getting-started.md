@@ -23,6 +23,8 @@ Downloading it needs a GitHub account.
   from the tool's name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
   brings it back.
 - **The panel on the right** is about the selected node.
+- **The panel at the bottom** has two tabs: the table, and the
+  [node graph](#filter-with-the-node-graph).
 - **The line at the bottom** says what's going on, and what's hidden.
 
 The table and the strips for time and versions run the full width of the window. Drag the
@@ -302,6 +304,39 @@ or **What it needs** for the reverse. The choice stays on while you go from node
 
 This assumes that everything needed is really needed: the app can't tell an optional
 dependency from a vital one. Links from your own rule have no direction, so they're left out.
+
+## Filter with the node graph
+
+Choose **Analyze > Node Graph**, or press `Cmd+G` (Mac) or `Ctrl+G`. Each box takes some nodes
+and passes on others, and shows how many. The network changes as you build.
+
+| Box | What it does |
+|---|---|
+| **Start** | Begins with everything, the selected node, or the nodes with a pin |
+| **Filter** | Keeps nodes by name, number of links, or any detail. Dates can be a year, a month or a day. |
+| **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
+| **Combine** | Takes two sets: nodes in both, in either, or only in the first |
+| **Everything Else** | Passes on what didn't come in |
+| **Result** | Fades or hides the rest, or gives the nodes a colour |
+
+For example, to see what a change to one folder of a repository could reach, apart from tests:
+
+1. **Add > Filter**: `folder`, `starts with`, `src/engine`.
+2. **Add > Follow Links**: `to what needs it`. Drag the number down to `all the way`.
+3. **Add > Filter**: tick `not`, then `name`, `contains`, `test`.
+
+**Working with boxes:**
+
+- **Add** puts a box right before the result. To put one elsewhere, right-click the background,
+  or drag a wire from a dot and let go over empty space.
+- An input takes one wire, so a new one replaces it. To combine two sets, use **Combine**.
+- Take a box out with its **×**. The boxes beside it are joined.
+- **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the boxes.
+- **Use it** switches the whole graph on and off. So does **Turn it off** in the line at the
+  bottom of the window.
+
+A box that can't work says why, and the results after it do nothing. The graph works along with
+the table's search, and follows you through versions. It's saved with the project.
 
 ## Choose what decides positions
 

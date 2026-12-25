@@ -1,0 +1,891 @@
+//! Filters made of boxes joined by wires. Each box takes a set of nodes and passes on
+//! another; boxes at the end say what happens to the nodes that got there.
+
+use da_core::time::{DateOrder, parse, start_of_month, year_and_month};
+use da_core::{Network, Values};
+use serde::{Deserialize, Serialize};
+
+use crate::layers::{Dependencies, Toward};
+
+/// More boxes than this aren't read from a file.
+const MOST_BOXES: usize = 500;
+
+/// Boxes and the wires between them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Filter {
+    /// The boxes, in no particular order.
+    pub boxes: Vec<Placed>,
+    /// The wires, from one box into another.
+    pub wires: Vec<Wire>,
+}
+
+/// A box, and where it's drawn.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placed {
+    /// The place of its corner.
+    pub at: [f32; 2],
+    /// What it does.
+    pub step: Step,
+}
+
+/// A wire. Boxes are numbered by their place in [`Filter::boxes`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wire {
+    /// The box it comes from.
+    pub from: usize,
+    /// The box it leads to.
+    pub to: usize,
+    /// Which of that box's inputs, from 0.
+    pub input: usize,
+}
+
+/// What a box does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Step {
+    /// Begin with some nodes.
+    Start(Start),
+    /// Keep only nodes with a certain detail.
+    Where(Where),
+    /// Add nodes that are linked.
+    Grow(Grow),
+    /// Make one set of two.
+    Combine(Combine),
+    /// Everything that didn't come in.
+    Invert,
+    /// The end: do something with the nodes.
+    Show(Show),
+}
+
+/// Which nodes to begin with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Start {
+    /// All of them.
+    Everything,
+    /// The selected one.
+    Selection,
+    /// Those with a pin.
+    Pins,
+}
+
+/// A test that nodes have to pass.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Where {
+    /// What's tested.
+    pub field: Field,
+    /// How.
+    pub test: Test,
+    /// What it's compared with, as it was typed. Empty lets everything through.
+    pub value: String,
+    /// Keep the nodes that fail instead.
+    pub not: bool,
+}
+
+/// Something known about each node.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Field {
+    /// Its name.
+    Name,
+    /// How many links it has.
+    Links,
+    /// A column, by its name.
+    Column(String),
+}
+
+/// How to compare. Capitals don't matter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Test {
+    /// It's the same. For dates, it's in that year, month or day.
+    Is,
+    /// It has this in it somewhere.
+    Contains,
+    /// It begins with this.
+    StartsWith,
+    /// It's this much or more, or then or later.
+    AtLeast,
+    /// It's this much or less, or then or earlier.
+    AtMost,
+    /// It has any value at all.
+    Known,
+}
+
+/// How to add linked nodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grow {
+    /// Which links to follow.
+    pub along: Follow,
+    /// How many links far. 0 is as far as they go.
+    pub steps: u32,
+    /// Pass on the nodes it began with too.
+    pub keep: bool,
+}
+
+/// Which links to follow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Follow {
+    /// To what's needed.
+    Needs,
+    /// To what needs it.
+    NeededBy,
+    /// Any link, either way.
+    Links,
+}
+
+/// How to make one set of two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Combine {
+    /// Nodes in both.
+    Both,
+    /// Nodes in either one, or both.
+    Either,
+    /// Nodes in the first that aren't in the second.
+    FirstOnly,
+}
+
+/// What happens to the nodes at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Show {
+    /// The rest turns grey.
+    FadeRest,
+    /// The rest isn't shown.
+    HideRest,
+    /// They get this colour: red, green and blue.
+    Colour([u8; 3]),
+}
+
+/// What a filter works on.
+#[derive(Clone, Copy)]
+pub struct World<'a> {
+    /// The nodes, their details and links.
+    pub network: &'a Network,
+    /// Nodes that aren't in the version being looked at.
+    pub absent: &'a [bool],
+    /// The selected node.
+    pub selected: Option<u32>,
+    /// Nodes with a pin.
+    pub pinned: &'a [u32],
+    /// Only the first this many links have a direction.
+    pub directed: usize,
+    /// Links lead from what's needed to what needs it, instead of the other way.
+    pub reversed: bool,
+}
+
+/// For each node, whether it's in a set. Or why there's no telling.
+pub type Outcome = Result<Vec<bool>, String>;
+
+/// What a filter does to the picture. Lists are empty when nothing changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Effect {
+    /// Whether each node is shown.
+    pub shown: Vec<bool>,
+    /// Whether each node keeps its colour.
+    pub bright: Vec<bool>,
+    /// The colour that each node was given, if any.
+    pub colours: Vec<Option<[u8; 3]>>,
+}
+
+impl Step {
+    /// How many wires can lead into it.
+    pub fn inputs(&self) -> usize {
+        match self {
+            Self::Start(_) => 0,
+            Self::Combine(_) => 2,
+            _ => 1,
+        }
+    }
+
+    /// How many outputs it has. Any number of wires can leave from one.
+    pub fn outputs(&self) -> usize {
+        usize::from(!matches!(self, Self::Show(_)))
+    }
+}
+
+impl Default for Where {
+    fn default() -> Self {
+        Self {
+            field: Field::Name,
+            test: Test::Contains,
+            value: String::new(),
+            not: false,
+        }
+    }
+}
+
+impl Filter {
+    /// One that does nothing yet: everything goes straight to the end.
+    pub fn new() -> Self {
+        let place = |x, step| Placed { at: [x, 0.0], step };
+        Self {
+            boxes: vec![
+                place(0.0, Step::Start(Start::Everything)),
+                place(260.0, Step::Show(Show::FadeRest)),
+            ],
+            wires: vec![Wire {
+                from: 0,
+                to: 1,
+                input: 0,
+            }],
+        }
+    }
+
+    /// Whether another wire from one box to another would go round in a circle.
+    pub fn would_loop(&self, from: usize, to: usize) -> bool {
+        // It would if there's a way from `to` to `from` already.
+        let mut seen = vec![false; self.boxes.len()];
+        let mut open = vec![to];
+        while let Some(at) = open.pop() {
+            if at == from {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[at], true) {
+                open.extend(self.wires.iter().filter(|w| w.from == at).map(|w| w.to));
+            }
+        }
+        false
+    }
+
+    /// Check one that came from a file, since anything can be in there.
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.boxes.len() > MOST_BOXES {
+            return Err("it has too many boxes");
+        }
+        if !self.boxes.iter().flat_map(|b| b.at).all(f32::is_finite) {
+            return Err("a box is nowhere");
+        }
+        let mut so_far = Self {
+            boxes: self.boxes.clone(),
+            wires: Vec::new(),
+        };
+        for wire in &self.wires {
+            let ends = (self.boxes.get(wire.from), self.boxes.get(wire.to));
+            let (Some(from), Some(to)) = ends else {
+                return Err("a wire leads nowhere");
+            };
+            if from.step.outputs() == 0 || wire.input >= to.step.inputs() {
+                return Err("a wire doesn't fit");
+            }
+            let into = |w: &Wire| (w.to, w.input) == (wire.to, wire.input);
+            if so_far.wires.iter().any(into) {
+                return Err("two wires lead to the same place");
+            }
+            if so_far.would_loop(wire.from, wire.to) {
+                return Err("its wires go round in a circle");
+            }
+            so_far.wires.push(*wire);
+        }
+        Ok(())
+    }
+
+    /// What comes out of each box. Wires mustn't go round in a circle.
+    pub fn evaluate(&self, world: &World) -> Vec<Outcome> {
+        let mut done: Vec<Option<Outcome>> = vec![None; self.boxes.len()];
+        for i in 0..self.boxes.len() {
+            self.work_out(i, world, &mut done);
+        }
+        // Rust: `flatten` drops the `None`s, and by now there aren't any.
+        done.into_iter().flatten().collect()
+    }
+
+    /// Work out one box, after those it depends on.
+    fn work_out(&self, i: usize, world: &World, done: &mut Vec<Option<Outcome>>) {
+        if done[i].is_some() {
+            return;
+        }
+        let step = &self.boxes[i].step;
+        let mut inputs: [Option<Vec<bool>>; 2] = [None, None];
+        for (input, slot) in inputs.iter_mut().enumerate() {
+            let leads_here = |w: &&Wire| (w.to, w.input) == (i, input);
+            let Some(wire) = self.wires.iter().find(leads_here) else {
+                continue;
+            };
+            self.work_out(wire.from, world, done);
+            match &done[wire.from] {
+                Some(Ok(nodes)) => *slot = Some(nodes.clone()),
+                // The box it comes from says what's wrong.
+                _ => {
+                    done[i] = Some(Err("Waiting for the box before it".into()));
+                    return;
+                }
+            }
+        }
+        done[i] = Some(step.apply(world, inputs));
+    }
+
+    /// What it all does to the picture, given what came out of each box.
+    pub fn effect(&self, outcomes: &[Outcome]) -> Effect {
+        let mut effect = Effect::default();
+        let both = |all: &mut Vec<bool>, nodes: &[bool]| {
+            if all.is_empty() {
+                *all = nodes.to_vec();
+            } else {
+                all.iter_mut().zip(nodes).for_each(|(a, b)| *a &= b);
+            }
+        };
+        for (placed, outcome) in self.boxes.iter().zip(outcomes) {
+            let (Step::Show(show), Ok(nodes)) = (&placed.step, outcome) else {
+                continue;
+            };
+            match show {
+                Show::FadeRest => both(&mut effect.bright, nodes),
+                Show::HideRest => both(&mut effect.shown, nodes),
+                Show::Colour(colour) => {
+                    effect.colours.resize(nodes.len(), None);
+                    let all = effect.colours.iter_mut().zip(nodes);
+                    all.filter(|(_, is_in)| **is_in)
+                        .for_each(|(c, _)| *c = Some(*colour));
+                }
+            }
+        }
+        effect
+    }
+}
+
+impl Effect {
+    /// Whether it changes anything for nodes that are in the version.
+    pub fn is_nothing(&self, absent: &[bool]) -> bool {
+        let is_all = |nodes: &[bool]| {
+            nodes
+                .iter()
+                .zip(absent)
+                .all(|(is_in, absent)| *is_in || *absent)
+        };
+        is_all(&self.shown) && is_all(&self.bright) && self.colours.iter().all(Option::is_none)
+    }
+
+    /// Whether a node is shown.
+    pub fn shows(&self, node: u32) -> bool {
+        self.shown.get(node as usize).copied().unwrap_or(true)
+    }
+
+    /// Whether a node is shown and keeps its colour.
+    pub fn passes(&self, node: u32) -> bool {
+        self.shows(node) && self.bright.get(node as usize).copied().unwrap_or(true)
+    }
+}
+
+impl Step {
+    /// What comes out, given what comes in.
+    fn apply(&self, world: &World, inputs: [Option<Vec<bool>>; 2]) -> Outcome {
+        let everything = || -> Vec<bool> { world.absent.iter().map(|absent| !absent).collect() };
+        let only = |nodes: &[u32]| {
+            let mut set = vec![false; world.absent.len()];
+            nodes.iter().for_each(|&n| set[n as usize] = true);
+            set
+        };
+        let [first, second] = inputs;
+        match self {
+            Self::Start(Start::Everything) => Ok(everything()),
+            Self::Start(Start::Selection) => match world.selected {
+                Some(node) => Ok(only(&[node])),
+                None => Err("Nothing is selected".into()),
+            },
+            Self::Start(Start::Pins) => match world.pinned {
+                [] => Err("There are no pins".into()),
+                pinned => Ok(only(pinned)),
+            },
+            Self::Where(test) => test.keep(world.network, first.unwrap_or_else(everything)),
+            Self::Grow(grow) => grow.spread(world, &first.unwrap_or_else(everything)),
+            Self::Combine(how) => {
+                // With only one wire, there's nothing to combine it with yet.
+                let (a, b) = match (first, second) {
+                    (Some(a), Some(b)) => (a, b),
+                    (one, other) => return Ok(one.or(other).unwrap_or_else(everything)),
+                };
+                let join = |(a, b): (bool, bool)| match how {
+                    Combine::Both => a && b,
+                    Combine::Either => a || b,
+                    Combine::FirstOnly => a && !b,
+                };
+                Ok(a.into_iter().zip(b).map(join).collect())
+            }
+            Self::Invert => {
+                let nodes = first.unwrap_or_else(everything);
+                let rest = nodes.iter().zip(world.absent);
+                Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
+            }
+            Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),
+        }
+    }
+}
+
+impl Where {
+    /// Drop the nodes that fail.
+    fn keep(&self, network: &Network, mut nodes: Vec<bool>) -> Outcome {
+        let wanted = self.value.trim().to_lowercase();
+        if wanted.is_empty() && self.test != Test::Known {
+            return Ok(nodes);
+        }
+        let mut keep = |passes: &dyn Fn(usize) -> bool| {
+            for (i, is_in) in nodes.iter_mut().enumerate() {
+                *is_in = *is_in && passes(i) != self.not;
+            }
+        };
+        let values = match &self.field {
+            Field::Name => {
+                keep(&|i| self.fits_text(&network.names[i], &wanted));
+                return Ok(nodes);
+            }
+            Field::Links => {
+                let number = read_number(&wanted, self.test)?;
+                keep(&|i| self.fits_number(network.degree(i as u32) as f64, number));
+                return Ok(nodes);
+            }
+            Field::Column(name) => match network.columns.iter().find(|c| c.name == *name) {
+                Some(column) => &column.values,
+                None => return Err(format!("There's no detail called {name}")),
+            },
+        };
+        match values {
+            Values::Text(values) => keep(&|i| self.fits_text(&values[i], &wanted)),
+            Values::Number(values) => {
+                let number = read_number(&wanted, self.test)?;
+                keep(&|i| values[i].is_some_and(|v| self.fits_number(v, number)));
+            }
+            Values::Time(values) => {
+                let range = match self.test {
+                    Test::Known => (0, 0),
+                    _ => read_period(&wanted)
+                        .ok_or("Type a date, like 2020, 2020-03 or 2020-03-04")?,
+                };
+                keep(&|i| values[i].is_some_and(|v| self.fits_time(v, range)));
+            }
+        }
+        Ok(nodes)
+    }
+
+    fn fits_text(&self, text: &str, wanted: &str) -> bool {
+        let text = text.to_lowercase();
+        match self.test {
+            Test::Is => text == wanted,
+            Test::Contains => text.contains(wanted),
+            Test::StartsWith => text.starts_with(wanted),
+            // From A to Z.
+            Test::AtLeast => !text.is_empty() && *text >= *wanted,
+            Test::AtMost => !text.is_empty() && *text <= *wanted,
+            Test::Known => !text.is_empty(),
+        }
+    }
+
+    fn fits_number(&self, number: f64, wanted: f64) -> bool {
+        match self.test {
+            Test::AtLeast => number >= wanted,
+            Test::AtMost => number <= wanted,
+            Test::Known => true,
+            _ => number == wanted,
+        }
+    }
+
+    /// `period` is when it starts, and when what comes after it does.
+    fn fits_time(&self, time: i64, period: (i64, i64)) -> bool {
+        match self.test {
+            Test::AtLeast => time >= period.0,
+            Test::AtMost => time < period.1,
+            Test::Known => true,
+            _ => (period.0..period.1).contains(&time),
+        }
+    }
+}
+
+/// Read a number as people type it.
+fn read_number(text: &str, test: Test) -> Result<f64, String> {
+    if test == Test::Known {
+        return Ok(0.0);
+    }
+    let number = text.replace([',', ' '], "").parse::<f64>().ok();
+    number
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| "Type a number".into())
+}
+
+/// Read a year, a month, a day or a moment: when it starts, and when the next one does.
+fn read_period(text: &str) -> Option<(i64, i64)> {
+    let read = |text: &str| parse(text, DateOrder::MonthFirst);
+    // Reading is for lower case, but the "T" before a time is a capital.
+    if text.contains(':') {
+        let start = read(&text.replace('t', "T"))?;
+        return Some((start, start + 60));
+    }
+    if let Some(start) = read(&format!("{text}-01-01")) {
+        let (year, _) = year_and_month(start);
+        return Some((start, start_of_month(year + 1, 1)));
+    }
+    if let Some(start) = read(&format!("{text}-01")) {
+        let (year, month) = year_and_month(start);
+        let next = if month == 12 {
+            (year + 1, 1)
+        } else {
+            (year, month + 1)
+        };
+        return Some((start, start_of_month(next.0, next.1)));
+    }
+    let start = read(text)?;
+    Some((start, start + 86_400))
+}
+
+impl Grow {
+    /// Follow links from some nodes.
+    fn spread(&self, world: &World, from: &[bool]) -> Outcome {
+        let graph = &world.network.graph;
+        let toward = match self.along {
+            Follow::Needs => Some(Toward::Needs),
+            Follow::NeededBy => Some(Toward::NeededBy),
+            Follow::Links => None,
+        };
+        if toward.is_some() && world.directed == 0 {
+            return Err("These links have no direction".into());
+        }
+        let dependencies = Dependencies {
+            graph,
+            links: world.directed,
+            reversed: world.reversed,
+        };
+        let mut found = from.to_vec();
+        let nodes = 0..graph.node_count();
+        let mut edge: Vec<u32> = nodes.filter(|&n| from[n as usize]).collect();
+        let mut step = 0;
+        while !edge.is_empty() && (self.steps == 0 || step < self.steps) {
+            let mut next = Vec::new();
+            let mut visit = |node: u32| {
+                if !std::mem::replace(&mut found[node as usize], true) {
+                    next.push(node);
+                }
+            };
+            for &node in &edge {
+                if let Some(toward) = toward {
+                    dependencies.next(node, toward).for_each(&mut visit);
+                } else {
+                    let ends = graph.links();
+                    let out = graph.outgoing(node).iter().map(|&l| ends[l as usize][1]);
+                    let back = graph.incoming(node).iter().map(|&l| ends[l as usize][0]);
+                    out.chain(back).for_each(&mut visit);
+                }
+            }
+            edge = next;
+            step += 1;
+        }
+        if !self.keep {
+            found.iter_mut().zip(from).for_each(|(f, was)| *f &= !was);
+        }
+        Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use da_core::Graph;
+    use da_core::network::Column;
+
+    use super::*;
+
+    /// app needs lib and util, lib needs util, and test needs app. "odd" is alone.
+    fn network() -> Network {
+        let names = ["src/app", "src/lib", "src/util", "test/all", "odd"].map(String::from);
+        let links = vec![[0, 1], [0, 2], [1, 2], [3, 0]];
+        let day = |text| parse(text, DateOrder::MonthFirst);
+        let column = |name: &str, values| Column {
+            name: name.into(),
+            values,
+        };
+        Network {
+            graph: Graph::new(5, links).unwrap(),
+            names: names.to_vec(),
+            strength: vec![1.0; 4],
+            columns: vec![
+                column(
+                    "kind",
+                    Values::Text(
+                        ["Code", "code", "code", "test", ""]
+                            .map(String::from)
+                            .to_vec(),
+                    ),
+                ),
+                column(
+                    "lines",
+                    Values::Number(vec![Some(10.0), Some(200.0), Some(30.0), Some(-1.0), None]),
+                ),
+                column(
+                    "changed",
+                    Values::Time(vec![
+                        day("2020-01-01"),
+                        day("2020-12-31T23:59:59"),
+                        day("2021-03-04T10:30:00"),
+                        None,
+                        day("2019-12-31T23:59:59"),
+                    ]),
+                ),
+            ],
+        }
+    }
+
+    fn world(network: &Network) -> World<'_> {
+        World {
+            network,
+            absent: &[false; 5],
+            selected: Some(1),
+            pinned: &[2, 4],
+            directed: 4,
+            reversed: false,
+        }
+    }
+
+    /// The nodes that come out at the end of a row of boxes.
+    fn run(steps: &[Step], world: &World) -> Result<Vec<usize>, String> {
+        let place = |step: &Step| Placed {
+            at: [0.0; 2],
+            step: step.clone(),
+        };
+        let wire = |i: usize| Wire {
+            from: i - 1,
+            to: i,
+            input: 0,
+        };
+        let filter = Filter {
+            boxes: steps.iter().map(place).collect(),
+            wires: (1..steps.len()).map(wire).collect(),
+        };
+        filter.check().unwrap();
+        let last = filter.evaluate(world).pop().unwrap()?;
+        Ok((0..last.len()).filter(|&i| last[i]).collect())
+    }
+
+    fn column(name: &str, test: Test, value: &str) -> Where {
+        Where {
+            field: Field::Column(name.into()),
+            test,
+            value: value.into(),
+            not: false,
+        }
+    }
+
+    #[test]
+    fn tests_every_kind_of_detail() {
+        let network = network();
+        let world = world(&network);
+        let run = |test: Where| run(&[Step::Where(test)], &world);
+        let ok = |nodes: &[usize]| Ok(nodes.to_vec());
+        use Test::*;
+        assert_eq!(run(column("kind", Is, "CODE")), ok(&[0, 1, 2]));
+        assert_eq!(run(column("kind", Known, "")), ok(&[0, 1, 2, 3]));
+        assert_eq!(run(column("lines", AtLeast, "30")), ok(&[1, 2]));
+        assert_eq!(run(column("lines", AtMost, "10")), ok(&[0, 3]));
+        assert_eq!(run(column("lines", Is, "200")), ok(&[1]));
+        assert_eq!(run(column("changed", Is, "2020")), ok(&[0, 1]));
+        assert_eq!(run(column("changed", Is, "2020-12")), ok(&[1]));
+        assert_eq!(run(column("changed", AtLeast, "2020-12-31")), ok(&[1, 2]));
+        assert_eq!(run(column("changed", AtMost, "2020")), ok(&[0, 1, 4]));
+        assert_eq!(run(column("changed", Is, "2021-03-04 10:30")), ok(&[2]));
+        let by = |field, test, value: &str, not| Where {
+            field,
+            test,
+            value: value.into(),
+            not,
+        };
+        assert_eq!(
+            run(by(Field::Name, StartsWith, "SRC/", false)),
+            ok(&[0, 1, 2])
+        );
+        assert_eq!(run(by(Field::Name, Contains, "l", true)), ok(&[0, 4]));
+        assert_eq!(run(by(Field::Links, AtLeast, "3", false)), ok(&[0]));
+        // Not filled in yet.
+        assert_eq!(run(column("lines", AtLeast, " ")), ok(&[0, 1, 2, 3, 4]));
+        // Nodes without a value fail, so they're among the rest.
+        let not = Where {
+            not: true,
+            ..column("lines", AtLeast, "30")
+        };
+        assert_eq!(run(not), ok(&[0, 3, 4]));
+        for bad in [
+            column("lines", Is, "many"),
+            column("changed", Is, "soon"),
+            column("changed", Is, "2020-13"),
+            column("gone", Is, "x"),
+        ] {
+            assert!(run(bad.clone()).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn follows_links() {
+        let network = network();
+        let world = world(&network);
+        let grow = |along, steps, keep| Step::Grow(Grow { along, steps, keep });
+        let from = |world: &World, step| run(&[Step::Start(Start::Selection), step], world);
+        assert_eq!(from(&world, grow(Follow::Needs, 0, true)), Ok(vec![1, 2]));
+        assert_eq!(
+            from(&world, grow(Follow::NeededBy, 0, false)),
+            Ok(vec![0, 3])
+        );
+        assert_eq!(from(&world, grow(Follow::NeededBy, 1, false)), Ok(vec![0]));
+        assert_eq!(
+            from(&world, grow(Follow::Links, 1, true)),
+            Ok(vec![0, 1, 2])
+        );
+        let reversed = World {
+            reversed: true,
+            ..world
+        };
+        assert_eq!(from(&reversed, grow(Follow::Needs, 1, false)), Ok(vec![0]));
+        let undirected = World {
+            directed: 0,
+            ..world
+        };
+        assert!(from(&undirected, grow(Follow::Needs, 0, true)).is_err());
+        assert_eq!(
+            from(&undirected, grow(Follow::Links, 0, true)),
+            Ok(vec![0, 1, 2, 3])
+        );
+        let nobody = World {
+            selected: None,
+            ..world
+        };
+        assert!(from(&nobody, Step::Invert).is_err());
+    }
+
+    #[test]
+    fn leaves_out_nodes_of_other_versions() {
+        let network = network();
+        let world = World {
+            absent: &[false, false, false, false, true],
+            ..world(&network)
+        };
+        assert_eq!(
+            run(&[Step::Start(Start::Everything)], &world),
+            Ok(vec![0, 1, 2, 3])
+        );
+        assert_eq!(
+            run(&[Step::Start(Start::Selection), Step::Invert], &world),
+            Ok(vec![0, 2, 3])
+        );
+    }
+
+    /// The example from the guide: what a change to `lib` could reach, without tests.
+    fn example(show: Show) -> Filter {
+        let place = |step| Placed { at: [0.0; 2], step };
+        let named = |value: &str| {
+            Step::Where(Where {
+                test: Test::StartsWith,
+                value: value.into(),
+                ..Where::default()
+            })
+        };
+        let wire = |from, to, input| Wire { from, to, input };
+        Filter {
+            boxes: vec![
+                place(Step::Show(show)),
+                place(named("src/lib")),
+                place(Step::Grow(Grow {
+                    along: Follow::NeededBy,
+                    steps: 0,
+                    keep: true,
+                })),
+                place(named("test/")),
+                place(Step::Combine(Combine::FirstOnly)),
+            ],
+            wires: vec![wire(4, 0, 0), wire(1, 2, 0), wire(2, 4, 0), wire(3, 4, 1)],
+        }
+    }
+
+    #[test]
+    fn combines_sets_and_says_what_changes() {
+        let network = network();
+        let world = world(&network);
+        let effect = |filter: &Filter| filter.effect(&filter.evaluate(&world));
+        let expected = vec![true, true, false, false, false];
+
+        let faded = effect(&example(Show::FadeRest));
+        assert_eq!((&faded.bright, faded.shown.len()), (&expected, 0));
+        assert!(faded.shows(2) && !faded.passes(2) && faded.passes(0));
+        let hidden = effect(&example(Show::HideRest));
+        assert_eq!((&hidden.shown, hidden.bright.len()), (&expected, 0));
+        assert!(!hidden.shows(2));
+        let red = Some([255, 0, 0]);
+        let coloured = effect(&example(Show::Colour([255, 0, 0])));
+        assert_eq!(coloured.colours, [red, red, None, None, None]);
+        assert!(!coloured.is_nothing(world.absent));
+
+        for (how, nodes) in [(Combine::Both, 1), (Combine::Either, 3)] {
+            let mut filter = example(Show::FadeRest);
+            filter.boxes[4].step = Step::Combine(how);
+            let count = effect(&filter).bright.iter().filter(|b| **b).count();
+            assert_eq!(count, nodes, "{how:?}");
+        }
+
+        // A box that can't work changes nothing, rather than hiding everyone.
+        let mut broken = example(Show::HideRest);
+        broken.boxes[1].step = Step::Where(column("gone", Test::Is, "x"));
+        assert!(effect(&broken).is_nothing(world.absent));
+        assert!(effect(&Filter::new()).is_nothing(world.absent));
+        assert!(effect(&Filter::default()).is_nothing(world.absent));
+    }
+
+    #[test]
+    fn refuses_what_makes_no_sense() {
+        let good = example(Show::FadeRest);
+        assert_eq!(good.check(), Ok(()));
+        assert!(good.would_loop(0, 1) && good.would_loop(2, 1) && good.would_loop(1, 1));
+        assert!(!good.would_loop(3, 1));
+        let wire = |from, to, input| Wire { from, to, input };
+        for bad in [
+            wire(9, 0, 0),
+            wire(1, 9, 0),
+            wire(1, 3, 1),
+            wire(0, 1, 0),
+            wire(1, 0, 0),
+            wire(4, 1, 0),
+        ] {
+            let mut filter = good.clone();
+            filter.wires.push(bad);
+            assert!(filter.check().is_err(), "{bad:?}");
+        }
+        let mut nowhere = good;
+        nowhere.boxes[0].at[1] = f32::NAN;
+        assert!(nowhere.check().is_err());
+    }
+
+    #[test]
+    fn follows_links_as_far_as_the_layers_do() {
+        let planted = da_core::generate::Planted {
+            nodes: 300,
+            links: 450,
+            ..Default::default()
+        };
+        let graph = planted.generate().unwrap().graph;
+        let network = Network {
+            names: vec![String::new(); 300],
+            strength: vec![1.0; graph.links().len()],
+            graph,
+            columns: Vec::new(),
+        };
+        let links = network.graph.links().len();
+        let dependencies = Dependencies {
+            graph: &network.graph,
+            links,
+            reversed: true,
+        };
+        for (along, toward) in [
+            (Follow::Needs, Toward::Needs),
+            (Follow::NeededBy, Toward::NeededBy),
+        ] {
+            let grow = Step::Grow(Grow {
+                along,
+                steps: 0,
+                keep: false,
+            });
+            for n in 0..300 {
+                let world = World {
+                    network: &network,
+                    absent: &[false; 300],
+                    selected: Some(n),
+                    pinned: &[],
+                    directed: links,
+                    reversed: true,
+                };
+                let found = run(&[Step::Start(Start::Selection), grow.clone()], &world);
+                let mut reach = dependencies.reach(n, toward);
+                reach[n as usize] = false;
+                let expected = (0..300).filter(|&i| reach[i]).collect();
+                assert_eq!(found, Ok(expected));
+            }
+        }
+    }
+}

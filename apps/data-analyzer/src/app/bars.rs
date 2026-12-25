@@ -54,6 +54,7 @@ impl App {
                     show_problems = ui.add(button).on_hover_text("Shows what").clicked();
                 }
             }
+            self.graph_status(ui);
             let doing = match (&self.loading, &self.saving) {
                 (Some(_), _) => Some("Opening"),
                 (_, Some(_)) => Some("Saving"),

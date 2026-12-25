@@ -10,6 +10,7 @@ license-file = "../../LICENSE"
 [dependencies]
 da-core.workspace = true
 rayon.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

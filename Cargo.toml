@@ -31,6 +31,8 @@ csv = "1.4"
 # wgpu must match the version eframe uses (0.38 needs 30); upgrade them together.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wayland", "wgpu", "x11"] }
 egui_extras = { version = "0.38.1", default-features = false }
+# Draws boxes and wires. Its minor version goes with egui's.
+egui-snarl = "0.14"
 glam = "0.34.4"
 pollster = "1.0"
 quick-xml = "0.39"

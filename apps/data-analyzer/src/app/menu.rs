@@ -4,6 +4,7 @@
 use eframe::egui::{self, AtomExt, Key, KeyboardShortcut, Modifiers};
 
 use super::App;
+use super::boxes::Tab;
 use super::tools::Tool;
 use crate::dataset::Source;
 
@@ -31,6 +32,8 @@ pub(super) enum Command {
     ByFolder,
     OnGlobe,
     InLayers,
+    /// Show the node graph at the bottom.
+    NodeGraph,
     /// Show one of the tools on the left.
     Show(Tool),
     Guide,
@@ -123,6 +126,7 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Show(Tool::Network)),
             Do(C::Show(Tool::Files)),
             Line,
+            Do(C::NodeGraph),
             Do(C::Show(Tool::Communities)),
             Do(C::Show(Tool::KeyNodes)),
             Do(C::Show(Tool::Odd)),
@@ -162,7 +166,7 @@ impl Command {
             C::Toggle(switch) => match switch {
                 Switch::Tools => "Tool Panel",
                 Switch::Selection => "Selection Panel",
-                Switch::Table => "Table",
+                Switch::Table => "Table and Node Graph",
                 Switch::Legend => "Legend",
                 Switch::Names => "Names",
                 Switch::FrameSelection => "Frame the Selection",
@@ -172,6 +176,7 @@ impl Command {
             C::ByFolder => "By Folder",
             C::OnGlobe => "On a Globe",
             C::InLayers => "In Layers",
+            C::NodeGraph => "Node Graph",
             C::Show(tool) => tool.title(),
             C::Guide => "Guide on the Web",
         }
@@ -191,6 +196,7 @@ impl Command {
             C::SaveAs => shift(Key::S),
             C::Quit => command(Key::Q),
             C::Find => command(Key::F),
+            C::NodeGraph => command(Key::G),
             C::Toggle(Switch::Tools) => command(Key::B),
             _ => None,
         }
@@ -361,8 +367,13 @@ impl App {
             C::SaveAs => self.save(ctx, true),
             // Asks about unsaved pins first.
             C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            C::NodeGraph => {
+                self.show_table = true;
+                self.tab = Tab::Graph;
+            }
             C::Find => {
                 self.show_table = true;
+                self.tab = Tab::Table;
                 if let Some(table) = &mut self.table {
                     table.focus_search = true;
                 }
