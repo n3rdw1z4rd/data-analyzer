@@ -45,7 +45,7 @@ impl App {
             self.move_camera(&ctx, &response, rect);
         }
 
-        let total = self.dataset.as_ref().map_or(0, |d| d.draw_links.len());
+        let total = self.dataset.as_ref().map_or(0, |d| d.links_to_draw().len());
         let shown = (total as f64 * self.links_percent as f64 / 100.0).round() as u32;
         let wanted = FrameInput {
             camera: self.camera,
@@ -278,7 +278,15 @@ impl App {
                 nodes
             }
             None if table.is_searching() => table.rows().to_vec(),
-            None => d.landmarks.clone(),
+            None => {
+                // When comparing, what's different matters more than what's large.
+                let compared = d.compared().filter(|_| self.colouring.by_change);
+                let mut nodes = compared.map_or(Vec::new(), |c| {
+                    [&c.appeared[..], &c.gone, &c.updated].concat()
+                });
+                nodes.extend(&d.landmarks);
+                nodes
+            }
         };
         // Pins always, right after the selection.
         let pins = d.pins.list().iter().flat_map(|p| match p.spot {
@@ -338,9 +346,11 @@ impl App {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     // Stay inside the 3D view.
                     ui.set_max_width(rect.width() - 40.0);
-                    if let Some(column) = colouring.column {
+                    let column = colouring.column.map(|c| d.network.columns[c].name.as_str());
+                    let title = column.or(colouring.by_change.then_some("compared"));
+                    if let Some(title) = title {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(&d.network.columns[column].name);
+                            ui.label(title);
                             for (i, group) in colouring.groups.iter().enumerate() {
                                 let mut short: String = group.chars().take(MAX_LEGEND).collect();
                                 if short.len() < group.len() {
@@ -350,7 +360,12 @@ impl App {
                             }
                             if colouring.others {
                                 let grey = colouring.of_group(colouring.groups.len());
-                                ui.label(entry(ui, grey, "others"));
+                                let rest = if colouring.by_change {
+                                    "the same"
+                                } else {
+                                    "others"
+                                };
+                                ui.label(entry(ui, grey, rest));
                             }
                         });
                     }

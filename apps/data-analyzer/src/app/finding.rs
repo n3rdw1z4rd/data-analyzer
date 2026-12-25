@@ -11,6 +11,7 @@ use eframe::egui;
 
 use super::App;
 use super::matching::Matching;
+use crate::comparison::Regrouped;
 use crate::dataset::{Along, Arrangement};
 use crate::dependencies::Layering;
 use crate::groups::Groups;
@@ -24,6 +25,7 @@ pub(super) enum What {
     Keys(KeyNodes),
     Layers(Layering),
     Odd(Oddities),
+    Moves(Regrouped),
 }
 
 /// Which analysis it is.
@@ -33,6 +35,7 @@ pub(super) enum Kind {
     KeyNodes,
     Layers,
     Odd,
+    Moves,
 }
 
 /// A network with the new columns filled in, and what depends on its columns.
@@ -91,6 +94,7 @@ impl Finding {
                 Kind::KeyNodes => "Finding key nodes",
                 Kind::Layers => "Finding layers",
                 Kind::Odd => "Finding odd ones",
+                Kind::Moves => "Comparing",
             };
             ui.add(egui::ProgressBar::new(done).text(text).desired_width(180.0));
             stop = ui.button("Stop").clicked();
@@ -219,6 +223,14 @@ impl App {
                 let columns = odd.columns.to_vec();
                 d.oddities = Some(odd);
                 columns
+            }
+            What::Moves(moves) => {
+                if let Some(c) = d.versions.as_mut().and_then(|v| v.compared.as_mut()) {
+                    c.regrouped = Some(moves);
+                }
+                self.compare_list = super::compare::List::Moved;
+                self.colouring = d.colouring_by_change();
+                Vec::new()
             }
         };
         d.resize();

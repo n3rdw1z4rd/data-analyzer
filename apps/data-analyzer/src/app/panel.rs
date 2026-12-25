@@ -28,6 +28,9 @@ impl App {
         self.network_section(ui);
         ui.separator();
         section(ui, "View", |ui| self.view_section(ui));
+        if self.dataset.as_ref().is_some_and(|d| d.versions.is_some()) {
+            section(ui, "Compare", |ui| self.compare_section(ui));
+        }
         section(ui, "Pins", |ui| self.pins_section(ui));
         section(ui, "Communities", |ui| self.communities_section(ui));
         section(ui, "Key nodes", |ui| self.keys_section(ui));
@@ -262,20 +265,32 @@ impl App {
     fn colour_choice(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let columns = &d.network.columns;
-        let mut chosen = self.colouring.column;
-        let shown = chosen.map_or("nothing", |c| &columns[c].name);
+        // Either what's different between versions, or a column.
+        let now = (self.colouring.by_change, self.colouring.column);
+        let mut chosen = now;
+        let shown = match chosen {
+            (true, _) => "what's different",
+            (_, Some(c)) => &columns[c].name,
+            (_, None) => "nothing",
+        };
         egui::ComboBox::from_label("colour by")
             .selected_text(shown)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut chosen, None, "nothing");
+                if d.compared().is_some() {
+                    ui.selectable_value(&mut chosen, (true, None), "what's different");
+                }
+                ui.selectable_value(&mut chosen, (false, None), "nothing");
                 for (i, column) in columns.iter().enumerate() {
                     if matches!(column.values, Values::Text(_)) {
-                        ui.selectable_value(&mut chosen, Some(i), &column.name);
+                        ui.selectable_value(&mut chosen, (false, Some(i)), &column.name);
                     }
                 }
             });
-        if chosen != self.colouring.column {
-            self.colouring = d.colouring(chosen);
+        if chosen != now {
+            self.colouring = match chosen {
+                (true, _) => d.colouring_by_change(),
+                (false, column) => d.colouring(column),
+            };
             self.recolour();
         }
     }
@@ -304,6 +319,7 @@ impl App {
         } else if d.missing[node as usize] {
             ui.weak("It has no value to place it by, so it isn't shown.");
         }
+        self.node_change(ui, node);
         if self.timeline.as_ref().is_some_and(|t| !t.shows(node)) {
             ui.weak("It isn't shown at this moment.");
         }

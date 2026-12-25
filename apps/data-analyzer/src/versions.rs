@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::comparison::Compared;
 use da_core::history::{Change, Span, Version};
 use da_core::{History, Network, time};
 
@@ -29,6 +30,8 @@ pub struct Versions {
     progress: f32,
     /// How much changed over time, from 0 to 1.
     pub bars: Vec<f32>,
+    /// How it differs from another one, while comparing.
+    pub compared: Option<Compared>,
 }
 
 impl Versions {
@@ -53,6 +56,7 @@ impl Versions {
             duration: (count as f32 / 8.0).clamp(5.0, 60.0),
             progress: 0.0,
             bars,
+            compared: None,
             history: Arc::new(history),
         }
     }
@@ -105,6 +109,13 @@ impl Versions {
             Some(t) => format!("{place}, {}", day(t)),
             None => place,
         }
+    }
+
+    /// A version's number, date and name.
+    pub fn name_of(&self, version: usize) -> String {
+        let v = &self.history.versions[version];
+        let date = v.time.map_or(String::new(), |t| format!(" ({})", day(t)));
+        format!("{}{date}: {}", version + 1, v.name)
     }
 
     /// What's different from the version before, in words.

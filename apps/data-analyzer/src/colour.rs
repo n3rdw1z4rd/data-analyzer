@@ -1,5 +1,7 @@
 //! Colours nodes by one of their details.
 
+use crate::comparison::Compared;
+use da_core::compare::Fate;
 use std::collections::HashMap;
 
 use da_core::{Kind, Network, Summary, Values};
@@ -34,6 +36,13 @@ pub const COLOURS: [[u8; 3]; 24] = [
     [0xa8, 0xf8, 0xb8],
     [0x98, 0x60, 0x58],
 ];
+/// What can be different about a node between two versions. In this order they get
+/// the first of the colours, which stay apart for colour-blind people too.
+const CHANGES: [&str; 4] = ["appeared", "gone", "updated", "changed group"];
+/// For links that only the later of two versions has.
+pub const NEW_LINK: [u8; 3] = COLOURS[0];
+/// For links that only the earlier one has.
+pub const GONE_LINK: [u8; 3] = COLOURS[1];
 /// Everything that doesn't get one of them.
 pub const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
 /// For nodes a search didn't find. Links take their nodes' colours, so they
@@ -68,6 +77,8 @@ pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
 pub struct Colouring {
     /// The column it's based on, if any.
     pub column: Option<usize>,
+    /// Whether it tells what's different between two versions instead.
+    pub by_change: bool,
     /// What each colour stands for, commonest first.
     pub groups: Vec<String>,
     /// Whether some nodes are grey because their value isn't in `groups`.
@@ -105,10 +116,43 @@ impl Colouring {
             .collect();
         Self {
             column,
+            by_change: false,
             groups: common.iter().map(|c| c.0.to_string()).collect(),
             others: group.contains(&other),
             group,
         }
+    }
+
+    /// Colour by what's different between two versions. What stayed the same is
+    /// grey.
+    pub fn by_change(compared: &Compared) -> Self {
+        let fates = compared.diff.fates.iter();
+        let place = |fate: &Fate| match fate {
+            Fate::Appeared => 0,
+            Fate::Gone => 1,
+            Fate::Updated => 2,
+            Fate::Same | Fate::Absent => CHANGES.len() as u8,
+        };
+        let mut group: Vec<u8> = fates.map(place).collect();
+        if let Some(r) = &compared.regrouped {
+            r.moves
+                .moved
+                .iter()
+                .for_each(|m| group[m.node as usize] = 3);
+        }
+        Self {
+            column: None,
+            by_change: true,
+            groups: CHANGES.map(String::from).to_vec(),
+            others: true,
+            group,
+        }
+    }
+
+    /// The group a node is in, if it has a colour of its own.
+    pub fn name_of(&self, node: u32) -> Option<&str> {
+        let group = self.group[node as usize] as usize;
+        self.groups.get(group).map(String::as_str)
     }
 
     /// The nodes have other values now. What each colour stands for stays.

@@ -27,16 +27,25 @@ impl App {
 
     /// Look at another version. Nodes stay where they are.
     pub(super) fn go_to_version(&mut self, version: usize) {
-        let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
-            return;
-        };
+        let Some(d) = &mut self.dataset else { return };
         if d.versions.as_ref().is_none_or(|v| v.now == version) {
             return;
         }
         // It would be about the version that was shown until now.
         self.finding.stop();
         d.go_to_version(version);
-        self.colouring.follow(&d.network);
+        match self.colouring.by_change {
+            true => self.colouring = d.colouring_by_change(),
+            false => self.colouring.follow(&d.network),
+        }
+        self.version_changed();
+    }
+
+    /// Show the version that was just gone to, or compared.
+    pub(super) fn version_changed(&mut self) {
+        let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
+            return;
+        };
         if matches!(table.only, Some(Only::Cycle(..))) {
             table.only = None;
         }
@@ -45,7 +54,7 @@ impl App {
         let styles = styles(d, &self.colouring, table, None);
         let shown =
             self.renderer
-                .set_network(&self.gpu.device, &d.positions, &styles, &d.draw_links);
+                .set_network(&self.gpu.device, &d.positions, &styles, &d.links_to_draw());
         if let Err(e) = shown {
             self.error = Some(e);
         }
@@ -90,6 +99,7 @@ impl App {
             return;
         };
         let mut to = None;
+        let mut base = v.compared.as_ref().map(|c| c.base);
         ui.horizontal(|ui| {
             // As wide either way, so the rest doesn't shift.
             let word = if v.playing { "Pause" } else { "Play " };
@@ -111,6 +121,24 @@ impl App {
             ui.add(egui::Slider::new(&mut v.duration, 3.0..=120.0).text("seconds to play"));
             ui.label(egui::RichText::new(v.describe()).strong());
         });
+        ui.horizontal(|ui| {
+            let mut compares = base.is_some();
+            let hint = "Shows what's different. Shift-click below to choose which.";
+            let tick = ui.checkbox(&mut compares, "Compare with");
+            if tick.on_hover_text(hint).changed() {
+                // From the start, or from here on if this is the start.
+                base = compares.then(|| if v.now == 0 { v.count() - 1 } else { 0 });
+            }
+            if let Some(base) = &mut base {
+                let mut number = *base + 1;
+                ui.add(egui::DragValue::new(&mut number).range(1..=v.count()));
+                *base = number - 1;
+                if v.now > 0 && ui.button("The one before").clicked() {
+                    *base = v.now - 1;
+                }
+                ui.add(egui::Label::new(egui::RichText::new(v.name_of(*base)).weak()).truncate());
+            }
+        });
         // Commits can say a lot, so on a line of its own.
         let about = format!("{}: {}", v.describe_change(), v.version().name);
         ui.add(egui::Label::new(about).truncate());
@@ -118,8 +146,13 @@ impl App {
         let size = egui::vec2(ui.available_width(), TRACK_HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
         if let Some(p) = response.interact_pointer_pos() {
-            to = Some(v.at_share((p.x - rect.left()) / rect.width()));
-            v.playing = false;
+            let at = v.at_share((p.x - rect.left()) / rect.width());
+            if ui.input(|i| i.modifiers.shift) {
+                base = Some(at);
+            } else {
+                to = Some(at);
+                v.playing = false;
+            }
         }
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
@@ -132,6 +165,10 @@ impl App {
                 egui::pos2(left + (width - 1.0).max(1.0), rect.bottom()),
             );
             let mut colour = ui.visuals().widgets.inactive.bg_fill;
+            let is_base = base.is_some_and(|b| v.bar_of(b) == i);
+            if is_base {
+                painter.rect_filled(column, 0.0, ui.visuals().selection.bg_fill);
+            }
             if i == now {
                 painter.rect_filled(column, 0.0, egui::Color32::from_gray(70));
                 colour = egui::Color32::WHITE;
@@ -140,6 +177,7 @@ impl App {
             *bar.top_mut() = rect.bottom() - height * (rect.height() - 4.0);
             painter.rect_filled(bar, 0.0, colour);
         }
+        self.compare_with(base);
         if let Some(to) = to {
             self.go_to_version(to);
         }

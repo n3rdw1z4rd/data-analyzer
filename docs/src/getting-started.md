@@ -73,7 +73,7 @@ A network can have several versions, such as a project's dependencies over the y
 - **From Git:** open a `Cargo.lock` or a table that's in a Git repository, then press
   **Load its history**. Every commit that changed the file is a version, and so is the file
   as it is now if that isn't committed. This needs Git on your computer.
-- **From files:** choose or drop several files at once. They're put in order of their names,
+- **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
 A strip under the 3D view then shows how much each version changed. **Play** goes through
@@ -89,6 +89,24 @@ to see how it differs. **Selection** tells in which versions a node was.
 - Links of your own and **time** don't work in a network with versions yet.
 
 **Save** keeps all versions in the `.network` file.
+
+### Compare two versions
+
+Tick **Compare with** to see what's different between the version you're looking at and
+another. Type that one's number, choose **The one before**, or hold Shift and click on the
+strip. It stays the same while you go to other versions or play them.
+
+Colours show what appeared, what's gone and what was updated; what's gone is still drawn, in
+its old place. Links that came or went stand out in the same colours. **Compare** on the
+left lists it all, always from the earlier version to the later. Click a line to go there.
+
+**Compare communities** finds the groups in both versions, and lists the nodes that went to
+another. When a group splits, its largest part counts as the old one. The search is
+partly down to chance, so nodes it isn't certain about are only counted. In generated
+networks with clear communities, nearly every node that was moved was found, and nine in ten
+reports or more were right. Without clear communities, expect more mistakes.
+
+What you find elsewhere is still about the version you're looking at, without what's gone.
 
 ## Find connections
 

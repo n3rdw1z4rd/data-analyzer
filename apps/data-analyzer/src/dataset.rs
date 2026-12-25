@@ -1,5 +1,6 @@
 //! A network made ready to show, from a file or generated.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use da_io::{Problems, Project, Rows, title_of};
 use glam::Vec3;
 
 use crate::colour::Colouring;
+use crate::comparison::Compared;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
 use crate::key_nodes::{KeyNodes, top};
@@ -108,6 +110,11 @@ pub struct RuleLinks {
     pub text: String,
 }
 
+/// How large a node is by its links.
+fn radius(network: &Network, node: u32) -> f32 {
+    0.12 + 0.07 * (network.degree(node) as f32).sqrt()
+}
+
 /// What a network's links decide about how it's drawn.
 pub struct Looks {
     radii: Vec<f32>,
@@ -120,10 +127,7 @@ impl Looks {
     /// Takes a moment for a big network.
     pub fn new(network: &Network) -> Self {
         let nodes = 0..network.graph.node_count();
-        let radii = nodes
-            .clone()
-            .map(|n| 0.12 + 0.07 * (network.degree(n) as f32).sqrt())
-            .collect();
+        let radii = nodes.clone().map(|n| radius(network, n)).collect();
 
         let strength = |id: u32| network.strength[id as usize];
         let mut order: Vec<u32> = (0..network.strength.len() as u32).collect();
@@ -286,6 +290,9 @@ impl Dataset {
                     columns.position(|c| c.name == *name)
                 });
                 dataset.resize();
+                if let Some(base) = view.get("compare with").and_then(|v| v.parse().ok()) {
+                    dataset.compare_with(Some(base));
+                }
                 dataset.saved_at = Some(path.clone());
                 dataset.view = view;
                 Ok(dataset)
@@ -383,8 +390,80 @@ impl Dataset {
             return;
         };
         versions.now = version;
+        let base = versions.compared.as_ref().map(|c| c.base);
+        self.show_version(base);
+        if let Some(layering) = &mut self.layering {
+            layering.outdated = true;
+        }
+    }
+
+    /// Compare with another version, or stop comparing. What was found stays valid,
+    /// since it's still the same version that's being looked at.
+    pub fn compare_with(&mut self, base: Option<usize>) {
+        let Some(versions) = &self.versions else {
+            return;
+        };
+        let base = base.map(|b| b.min(versions.count() - 1));
+        let size_by = self.size_by;
+        let groups = self.groups.as_ref().map(|g| g.outdated);
+        let keys = self.keys.as_ref().map(|k| k.outdated);
+        let odd = self.oddities.as_ref().map(|o| o.outdated);
+        self.show_version(base);
+        if let (Some(g), Some(was)) = (&mut self.groups, groups) {
+            g.outdated = was;
+        }
+        if let (Some(k), Some(was)) = (&mut self.keys, keys) {
+            k.outdated = was;
+        }
+        if let (Some(o), Some(was)) = (&mut self.oddities, odd) {
+            o.outdated = was;
+        }
+        self.size_by = size_by;
+        self.resize();
+    }
+
+    /// The comparison with another version, if there is one.
+    pub fn compared(&self) -> Option<&Compared> {
+        self.versions.as_ref()?.compared.as_ref()
+    }
+
+    /// Colours for what's different between two versions.
+    pub fn colouring_by_change(&self) -> Colouring {
+        self.compared()
+            .map_or_else(Colouring::default, Colouring::by_change)
+    }
+
+    /// The links to draw, strongest first. When comparing, those that only the other
+    /// version has come last.
+    pub fn links_to_draw(&self) -> Cow<'_, [[u32; 2]]> {
+        // Rust: `Cow` is either borrowed or owned, so nothing is copied without need.
+        match self.compared() {
+            Some(c) if !c.ghost_links.is_empty() => {
+                [&self.draw_links[..], &c.ghost_links].concat().into()
+            }
+            _ => (&self.draw_links).into(),
+        }
+    }
+
+    /// Get everything ready to show the current version, compared with `base` if
+    /// there is one.
+    fn show_version(&mut self, base: Option<usize>) {
+        let Some(versions) = &mut self.versions else {
+            return;
+        };
+        let version = versions.now;
         let history = &versions.history;
+        let compared = base.map(|base| Compared::new(history, version, base));
         let mut network = history.at(version);
+        if let Some(c) = &compared {
+            // Ghosts have no links, but show what they were.
+            let ghosts = c.ghosts.iter().zip(0u32..).filter(|(is, _)| **is);
+            let ghosts: Vec<u32> = ghosts.map(|(_, n)| n).collect();
+            let columns = network.columns.iter_mut().zip(&c.other(version).columns);
+            for (column, other) in columns {
+                column.values.copy_from(&other.values, &ghosts);
+            }
+        }
         // What analyses added isn't in the history.
         let added = self.network.columns.iter().skip(history.columns.len());
         network.columns.extend(added.cloned());
@@ -393,12 +472,15 @@ impl Dataset {
         self.size_by = self.size_by.filter(|&column| column < from_file);
         self.absent = history.present(version);
         self.absent.iter_mut().for_each(|there| *there = !*there);
-        let looks = Looks::new(&network);
+        let mut looks = Looks::new(&network);
+        if let Some(c) = &compared {
+            for (n, _) in c.ghosts.iter().enumerate().filter(|(_, is)| **is) {
+                looks.radii[n] = radius(c.other(version), n as u32);
+            }
+        }
+        versions.compared = compared;
         self.relink(network, looks, None);
         self.count_unlinked();
-        if let Some(layering) = &mut self.layering {
-            layering.outdated = true;
-        }
         match self.arrangement {
             Arrangement::Globe => {
                 self.place_on_globe();
@@ -760,8 +842,10 @@ impl Dataset {
         let network = &self.network;
         let nodes = self.missing.iter().zip(0..);
         let is_absent = |n: u32| self.absent[n as usize];
-        let is_hidden =
-            |(&missing, n)| missing || is_absent(n) || (hides && network.degree(n) == 0);
+        let ghosts = self.versions.as_ref().and_then(|v| v.compared.as_ref());
+        let is_ghost = |n: u32| ghosts.is_some_and(|c| c.ghosts[n as usize]);
+        let is_out = |n: u32| is_absent(n) || (hides && network.degree(n) == 0);
+        let is_hidden = |(&missing, n)| missing || (is_out(n) && !is_ghost(n));
         self.hidden = nodes.map(is_hidden).collect();
     }
 
@@ -1146,5 +1230,39 @@ mod tests {
         opened.go_to_version(1);
         d.go_to_version(1);
         assert_eq!(opened.network, d.network);
+    }
+
+    #[test]
+    fn comparing_shows_what_is_gone() {
+        let mut d = with_versions();
+        let places: Vec<[f32; 4]> = (0..4).map(|i| [i as f32 * 5.0, 1.0, 0.0, 0.0]).collect();
+        d.move_to(places.clone());
+        d.compare_with(Some(0));
+        let names = |d: &Dataset, nodes: &[u32]| -> Vec<String> {
+            nodes
+                .iter()
+                .map(|&n| d.network.names[n as usize].clone())
+                .collect()
+        };
+        let c = d.compared().unwrap();
+        assert_eq!(names(&d, &c.gone), ["c"]);
+        assert_eq!(names(&d, &c.appeared), ["d"]);
+        assert_eq!(c.is_new([0, 3]), Some(true));
+        assert_eq!(c.is_new([1, 2]), Some(false));
+        assert_eq!(c.is_new([0, 1]), None);
+        // It's seen where it was, but the network is still that of one version.
+        assert_eq!(d.positions, places);
+        assert_eq!(d.links_to_draw().len(), 3);
+        assert_eq!((d.node_count(), d.draw_links.len()), (3, 2));
+
+        // The other way around, it's still from the earlier to the later.
+        d.go_to_version(0);
+        assert!(d.compared().unwrap().is_same(), "with itself");
+        d.compare_with(Some(1));
+        assert_eq!(names(&d, &d.compared().unwrap().gone), ["c"]);
+        assert_eq!(d.compared().unwrap().ghosts, [false, false, false, true]);
+        d.compare_with(None);
+        assert_eq!(d.links_to_draw().len(), 2);
+        assert_eq!(d.hidden, [false, false, false, true]);
     }
 }

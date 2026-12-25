@@ -19,6 +19,7 @@ pub mod communities;
 pub mod keys;
 pub mod layers;
 pub mod layout;
+pub mod moves;
 mod octree;
 pub mod odd;
 pub mod place;

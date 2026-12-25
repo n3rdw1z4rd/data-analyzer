@@ -254,7 +254,7 @@ reference machine, an Apple M5 laptop.
 | 2 | Import, layout, search, table, selection, project file | A real `Cargo.lock` can be opened, explored, saved and reopened |
 | 3 | Structure, communities, hierarchy | **Done:** results match the references and planted communities |
 | 4 | Anomalies, with reasons, pins and notes | **Done:** precision and recall on planted data are measured and written down |
-| 5 | Time: snapshots, scrubber, comparison | **Snapshots and scrubber done.** A repository's dependency history can be replayed and compared |
+| 5 | Time: snapshots, scrubber, comparison | **Done.** A repository's dependency history can be replayed and compared |
 | 6 | 4D spatial lens | Rotates at the milestone 1 frame rate |
 | 7 | Quantum lens | Side-by-side comparison works; the exit rule has been applied |
 | 8 | Packaged Mac app | Installs and opens on a clean Mac |

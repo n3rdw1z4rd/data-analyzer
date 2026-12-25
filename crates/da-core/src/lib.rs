@@ -8,6 +8,7 @@
 //! - [`hash`], [`rng`]: repeatable randomness. The same seed gives the same
 //!   result on every platform.
 
+pub mod compare;
 pub mod generate;
 pub mod graph;
 pub mod hash;
@@ -16,6 +17,7 @@ pub mod network;
 pub mod rng;
 pub mod time;
 
+pub use compare::Comparison;
 pub use graph::{Graph, GraphError};
 pub use history::History;
 pub use network::{Column, Kind, Network, Summary, Values};

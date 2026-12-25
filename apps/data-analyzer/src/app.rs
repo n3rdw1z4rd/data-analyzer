@@ -9,6 +9,7 @@
 
 mod arrange;
 mod communities;
+mod compare;
 mod finding;
 mod keys;
 mod layers;
@@ -81,6 +82,10 @@ pub struct App {
     communities_detail: f64,
     /// Which list of key nodes is showing.
     key_list: keys::List,
+    /// Which list of differences is shown.
+    compare_list: compare::List,
+    /// The column nodes were coloured by before comparing versions.
+    colour_before: Option<usize>,
     /// The column whose groups to compare with for odd ones, if one was chosen.
     odd_by: Option<usize>,
     /// Which list of odd ones is showing.
@@ -143,7 +148,7 @@ impl App {
     /// asked.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        file: Option<PathBuf>,
+        mut files: Vec<PathBuf>,
         planted: Planted,
         bench: bool,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -189,6 +194,8 @@ impl App {
             finding: finding::Finding::default(),
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
+            compare_list: compare::List::default(),
+            colour_before: None,
             odd_by: None,
             odd_list: odd::List::Links,
             links_reversed: false,
@@ -224,7 +231,11 @@ impl App {
             quit_after_bench: bench,
             report: None,
         };
-        let source = file.map_or(Source::Generate(planted), Source::File);
+        let source = match files.len() {
+            0 => Source::Generate(planted),
+            1 => Source::File(files.remove(0)),
+            _ => Source::Versions(files),
+        };
         app.start_loading(&cc.egui_ctx, source);
         Ok(app)
     }
@@ -325,6 +336,10 @@ impl App {
             d.pins.save(&d.network, &mut put);
             if let Some(v) = &d.versions {
                 put("version", v.now.to_string());
+                if let Some(c) = &v.compared {
+                    put("compare with", c.base.to_string());
+                    put("colour by change", self.colouring.by_change.to_string());
+                }
             }
             if let Some(rule) = &d.rule {
                 put("rule links from", rule.from.to_string());
@@ -360,7 +375,11 @@ impl App {
                 put("time width", t.width.to_string());
                 put("time builds up", t.building.to_string());
             }
-            if let Some(c) = self.colouring.column {
+            let column = match self.colouring.by_change {
+                true => self.colour_before,
+                false => self.colouring.column,
+            };
+            if let Some(c) = column {
                 put("colour by", d.network.columns[c].name.clone());
             }
         }
@@ -468,7 +487,12 @@ impl App {
             .get("colour by")
             .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
             .or_else(|| best_column(&dataset.network, &dataset.summaries));
-        let colouring = dataset.colouring(colour_by);
+        self.colour_before = colour_by;
+        let is_plain = (dataset.view.get("colour by change")).is_some_and(|v| v == "false");
+        let colouring = match dataset.compared() {
+            Some(_) if !is_plain => dataset.colouring_by_change(),
+            _ => dataset.colouring(colour_by),
+        };
         let mut table = Table::new(&dataset.network, dataset.rule.is_some());
         table.absent.clone_from(&dataset.absent);
         table.update(&dataset.network);
@@ -476,7 +500,7 @@ impl App {
             &self.gpu.device,
             &dataset.positions,
             &styles(&dataset, &colouring, &table, None),
-            &dataset.draw_links,
+            &dataset.links_to_draw(),
         )?;
         // Replacing a running layout also stops it.
         self.layout = None;
@@ -526,7 +550,11 @@ impl App {
             self.stale = true;
         }
         // Other matches may show now, and there's only room for some.
-        if !self.matching.alike.is_empty() {
+        let compares = self
+            .dataset
+            .as_ref()
+            .is_some_and(|d| d.compared().is_some());
+        if compares || !self.matching.alike.is_empty() {
             self.connect();
         }
     }
