@@ -14,6 +14,7 @@ pub mod graph;
 pub mod hash;
 pub mod history;
 pub mod network;
+pub mod repository;
 pub mod rng;
 pub mod time;
 
@@ -21,4 +22,5 @@ pub use compare::Comparison;
 pub use graph::{Graph, GraphError};
 pub use history::History;
 pub use network::{Column, Kind, Network, Summary, Values};
+pub use repository::Repository;
 pub use rng::Pcg32;

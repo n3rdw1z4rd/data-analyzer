@@ -7,6 +7,7 @@ use eframe::{egui, wgpu};
 use glam::Vec2;
 
 use super::App;
+use crate::dataset::Arrangement;
 use crate::detail::matching_opacity;
 use crate::pins::Spot;
 
@@ -308,7 +309,7 @@ impl App {
         };
         let size = Vec2::new(rect.width(), rect.height());
         let font = egui::FontId::monospace(12.0);
-        let mut taken: Vec<egui::Rect> = Vec::new();
+        let mut taken = self.folder_names(painter, rect);
         for node in self.nodes_to_name() {
             let Some((at, scale)) = self.camera.to_screen(d.place(node), size) else {
                 continue;
@@ -319,8 +320,12 @@ impl App {
                 radius = radius * 1.5 + 5.0;
             }
             let at = rect.min + egui::vec2(at.x + radius.max(3.0) + 3.0, at.y);
-            let name = d.network.names[node as usize].clone();
-            let text = painter.layout_no_wrap(name, font.clone(), egui::Color32::WHITE);
+            let mut name = d.network.names[node as usize].as_str();
+            // The circles around it already tell the folder.
+            if d.arrangement == Arrangement::Folders {
+                name = short_name(name);
+            }
+            let text = painter.layout_no_wrap(name.into(), font.clone(), egui::Color32::WHITE);
             let area = egui::Align2::LEFT_CENTER.anchor_size(at, text.size());
             if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
                 continue;
@@ -376,6 +381,19 @@ impl App {
     }
 }
 
+/// A file's name without its folder, unless it's one that many folders have.
+fn short_name(path: &str) -> &str {
+    let mut slashes = path.rmatch_indices('/').map(|(at, _)| at + 1);
+    let Some(own) = slashes.next() else {
+        return path;
+    };
+    let stem = path[own..].split('.').next().unwrap_or("");
+    if ["__init__", "index", "lib", "main", "mod"].contains(&stem) {
+        return &path[slashes.next().unwrap_or(0)..];
+    }
+    &path[own..]
+}
+
 /// A coloured dot and a name, as one piece of text so that a line can't break
 /// between them.
 fn entry(ui: &egui::Ui, [r, g, b]: [u8; 3], name: &str) -> egui::text::LayoutJob {
@@ -387,4 +405,18 @@ fn entry(ui: &egui::Ui, [r, g, b]: [u8; 3], name: &str) -> egui::text::LayoutJob
     let name = format!("\u{a0}{}", name.replace(' ', "\u{a0}"));
     text.append(&name, 0.0, format(ui.visuals().text_color()));
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_short_but_tell_files_apart() {
+        let short = ["a/b/walk.rs", "a/b/mod.rs", "b/__init__.py", "main.c", "x"].map(short_name);
+        assert_eq!(
+            short,
+            ["walk.rs", "b/mod.rs", "b/__init__.py", "main.c", "x"]
+        );
+    }
 }

@@ -71,6 +71,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      - name: Install version control systems for tests to read
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends cvs mercurial subversion
+          echo "DA_REQUIRE_VCS=1" >> "$GITHUB_ENV"
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
@@ -80,7 +85,7 @@ jobs:
       - name: Only the renderer and the app may depend on wgpu or egui
         if: runner.os == 'Linux'
         run: |
-          for crate in da-core da-io da-analysis; do
+          for crate in da-core da-io da-analysis da-repo; do
             if cargo tree -p "$crate" -e normal --prefix none | grep -qE '^(wgpu|egui|eframe)'; then
               echo "::error::$crate depends on the GPU or UI (docs/src/plan.md, rule 1)"
               exit 1

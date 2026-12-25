@@ -54,6 +54,7 @@ impl App {
             Arrangement::Globe => self.arrange_on_globe(),
             Arrangement::Axes => self.arrange_on_axes(ctx, along),
             Arrangement::Scattered => self.scatter(),
+            Arrangement::Folders => self.arrange_in_folders(),
         }
         self.connect();
     }
@@ -63,6 +64,15 @@ impl App {
         let Some(d) = &mut self.dataset else { return };
         let from = d.positions.clone();
         d.scatter();
+        self.start_moving(from);
+    }
+
+    /// Put files with others from the same folder.
+    pub(super) fn arrange_in_folders(&mut self) {
+        let Some(d) = &mut self.dataset else { return };
+        let from = d.positions.clone();
+        d.place_in_folders();
+        self.layout = None;
         self.start_moving(from);
     }
 

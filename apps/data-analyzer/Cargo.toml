@@ -12,6 +12,7 @@ da-analysis.workspace = true
 da-core.workspace = true
 da-io.workspace = true
 da-render.workspace = true
+da-repo.workspace = true
 eframe.workspace = true
 egui_extras.workspace = true
 glam.workspace = true

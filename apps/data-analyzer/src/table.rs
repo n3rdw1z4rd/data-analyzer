@@ -49,6 +49,8 @@ pub enum Only {
     Cycle(usize, Vec<bool>),
     /// What a node needs or what needs it.
     Reach(Vec<bool>),
+    /// A folder of files: its path, and everything in it.
+    Folder(String, Vec<bool>),
 }
 
 /// What happened in the table this frame.
@@ -133,7 +135,9 @@ impl Table {
                     let values = &network.columns[*column].values;
                     matches!(values, Values::Text(v) if v[n as usize] == *value)
                 }
-                Only::Cycle(_, nodes) | Only::Reach(nodes) => nodes[n as usize],
+                Only::Cycle(_, nodes) | Only::Reach(nodes) | Only::Folder(_, nodes) => {
+                    nodes[n as usize]
+                }
             };
             self.found = nodes.clone().map(|n| self.finds(n) && has(n)).collect();
         }

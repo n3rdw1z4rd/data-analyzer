@@ -16,6 +16,7 @@
 pub mod alike;
 pub mod axes;
 pub mod communities;
+pub mod folders;
 pub mod keys;
 pub mod layers;
 pub mod layout;

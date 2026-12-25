@@ -1,0 +1,444 @@
+//! Tests with real repositories, made by each system's own program. Those that
+//! aren't installed are skipped, unless `DA_REQUIRE_VCS` is set, as it is in CI.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use da_core::history::LinkSpan;
+
+use crate::{Found, Scratch, read};
+
+/// Run something, and stop the test if it fails.
+fn run(folder: &Path, line: &[&str], date: Option<&str>) {
+    let mut command = Command::new(line[0]);
+    command.args(&line[1..]).current_dir(folder);
+    // The settings of whoever runs the tests don't matter.
+    command
+        .env("GIT_CONFIG_GLOBAL", folder.join("none"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("HGRCPATH", "");
+    if let Some(date) = date {
+        command
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date);
+    }
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{line:?}: {output:?}");
+}
+
+fn has(program: &str) -> bool {
+    let is_there = Command::new(program)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    assert!(
+        is_there || std::env::var_os("DA_REQUIRE_VCS").is_none(),
+        "{program} is missing"
+    );
+    is_there
+}
+
+fn write(folder: &Path, path: &str, text: &str) {
+    let path = folder.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// What each version has, and its links, as text.
+fn shown(found: &Found, links: &[LinkSpan]) -> Vec<String> {
+    let h = &found.history;
+    let name = |n: u32| h.names[n as usize].as_str();
+    let version = |v: usize| {
+        let present = h.present(v);
+        let mut files: Vec<&str> = (0..h.names.len())
+            .filter(|&n| present[n])
+            .map(|n| name(n as u32))
+            .collect();
+        files.sort_unstable();
+        let now = links.iter().filter(|l| l.span.contains(v));
+        let mut now: Vec<String> = now
+            .map(|l| format!("{}>{}", name(l.ends[0]), name(l.ends[1])))
+            .collect();
+        now.sort_unstable();
+        format!(
+            "{}: {} | {}",
+            h.versions[v].name,
+            files.join(" "),
+            now.join(" ")
+        )
+    };
+    (0..h.versions.len()).map(version).collect()
+}
+
+/// Every system goes through the same three days: two files where one includes the
+/// other, then a third, then one gets another name and one goes.
+fn check(found: &Found, system: &str, keeps_names: bool) {
+    assert_eq!(found.repository.system, system);
+    found.history.check().unwrap();
+    found.repository.check(&found.history).unwrap();
+    let main = if keeps_names {
+        "src/start.c"
+    } else {
+        "src/main.c"
+    };
+    let expected = [
+        format!("2001-02-03: {main} src/util.h | {main}>src/util.h"),
+        format!("2001-02-04: a b.h.txt {main} src/util.h | {main}>src/util.h"),
+        "2001-02-05: b.h.txt src/start.c src/util.h | src/start.c>src/util.h".into(),
+    ];
+    assert_eq!(shown(found, &found.repository.imports), expected);
+    let subjects: Vec<&str> = found
+        .repository
+        .commits
+        .iter()
+        .map(|c| c.subject.as_str())
+        .collect();
+    assert_eq!(subjects, ["First & <best>", "More", "Moved"]);
+    // Both changed in the first and second commit, which is often enough here.
+    let together = shown(found, &found.repository.together);
+    assert!(
+        together[1].ends_with(&format!("| {main}>src/util.h")),
+        "{together:?}"
+    );
+    let network = found.history.at(1);
+    let main = network.names.iter().position(|n| n == main).unwrap();
+    let value = |name: &str| {
+        network
+            .columns
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .values
+            .show(main as u32)
+    };
+    assert_eq!(value("commits"), "2");
+    assert_eq!(value("people"), "1");
+    assert_eq!(value("lines"), "2");
+    assert_eq!(value("folder"), "src");
+}
+
+const MAIN: &str = "#include \"util.h\"\n";
+
+fn first(folder: &Path) {
+    write(folder, "src/main.c", MAIN);
+    write(folder, "src/util.h", "// one @ two\n");
+}
+
+fn second(folder: &Path) {
+    write(folder, "src/main.c", &format!("{MAIN}int a;\n"));
+    write(folder, "src/util.h", "// one @@ two\nint b;\n");
+    write(folder, "a", "will go");
+    write(folder, "b.h.txt", "é\n");
+}
+
+const DAYS: [&str; 3] = [
+    "2001-02-03T10:00:00Z",
+    "2001-02-04T10:00:00Z",
+    "2001-02-05T10:00:00Z",
+];
+
+#[test]
+fn git() {
+    let top = Scratch::new().unwrap();
+    let f = &top.0;
+    let commit = |message: &str, day: usize| {
+        run(f, &["git", "add", "-A"], None);
+        let who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+        let line = [&["git"], &who[..], &["commit", "-q", "-m", message]].concat();
+        run(f, &line, Some(DAYS[day]));
+    };
+    run(f, &["git", "init", "-q"], None);
+    first(f);
+    commit("First & <best>", 0);
+    second(f);
+    commit("More", 1);
+    run(f, &["git", "mv", "src/main.c", "src/start.c"], None);
+    run(f, &["git", "rm", "-q", "a"], None);
+    commit("Moved", 2);
+    // From a folder in it as well.
+    for folder in [f.clone(), f.join("src")] {
+        check(&read(&folder).unwrap(), "Git", true);
+    }
+}
+
+#[test]
+fn mercurial() {
+    if !has("hg") {
+        return;
+    }
+    let top = Scratch::new().unwrap();
+    let f = &top.0;
+    let commit = |message: &str, day: usize| {
+        let date = DAYS[day].replace('T', " ").replace('Z', " +0000");
+        run(
+            f,
+            &[
+                "hg", "commit", "-A", "-q", "-u", "T", "-m", message, "-d", &date,
+            ],
+            None,
+        );
+    };
+    run(f, &["hg", "init"], None);
+    first(f);
+    commit("First & <best>", 0);
+    second(f);
+    commit("More", 1);
+    run(f, &["hg", "mv", "src/main.c", "src/start.c"], None);
+    run(f, &["hg", "rm", "a"], None);
+    commit("Moved", 2);
+    check(&read(f).unwrap(), "Mercurial", true);
+}
+
+/// A file address, for paths without anything special.
+fn address(path: &Path) -> String {
+    format!("file://{}", path.display())
+}
+
+#[test]
+fn subversion() {
+    if !has("svn") {
+        return;
+    }
+    let top = Scratch::new().unwrap();
+    let (store, copy) = (top.0.join("store"), top.0.join("copy"));
+    run(&top.0, &["svnadmin", "create", "store"], None);
+    // Dates can only be set afterwards, and only if a script allows it.
+    let hook = store.join("hooks/pre-revprop-change");
+    std::fs::write(&hook, "#!/bin/sh\nexit 0\n").unwrap();
+    run(&top.0, &["chmod", "+x", hook.to_str().unwrap()], None);
+    let url = address(&store);
+    let trunk = format!("{url}/trunk");
+    run(
+        &top.0,
+        &["svn", "mkdir", "-q", "-m", "Folders", &trunk],
+        None,
+    );
+    run(&top.0, &["svn", "checkout", "-q", &trunk, "copy"], None);
+    let commit = |message: &str, day: usize| {
+        run(&copy, &["svn", "add", "-q", "--force", "."], None);
+        run(&copy, &["svn", "commit", "-q", "-m", message], None);
+        let number = (day + 2).to_string();
+        let date = DAYS[day].replace('Z', ".000000Z");
+        run(
+            &top.0,
+            &[
+                "svn",
+                "propset",
+                "-q",
+                "--revprop",
+                "-r",
+                &number,
+                "svn:date",
+                &date,
+                &url,
+            ],
+            None,
+        );
+    };
+    run(
+        &top.0,
+        &[
+            "svn",
+            "propset",
+            "-q",
+            "--revprop",
+            "-r",
+            "1",
+            "svn:date",
+            "2001-02-03T09:00:00.000000Z",
+            &url,
+        ],
+        None,
+    );
+    first(&copy);
+    commit("First & <best>", 0);
+    second(&copy);
+    commit("More", 1);
+    run(
+        &copy,
+        &["svn", "mv", "-q", "src/main.c", "src/start.c"],
+        None,
+    );
+    run(&copy, &["svn", "rm", "-q", "a"], None);
+    commit("Moved", 2);
+    run(&copy, &["svn", "update", "-q"], None);
+    // Both the working copy and the repository itself.
+    for folder in [&copy, &store] {
+        check(&read(folder).unwrap(), "Subversion", true);
+    }
+    // Moving a folder moves what's in it.
+    run(&copy, &["svn", "mv", "-q", "src", "code"], None);
+    run(&copy, &["svn", "commit", "-q", "-m", "Folder"], None);
+    let found = read(&copy).unwrap();
+    assert!(found.history.names.iter().any(|n| n == "code/start.c"));
+    assert!(found.history.names.iter().all(|n| !n.starts_with("src/")));
+}
+
+#[test]
+fn cvs() {
+    // Made by hand, so there's no need for the program. The latest text is whole,
+    // and earlier ones say how to get back to them.
+    let top = Scratch::new().unwrap();
+    let f = &top.0;
+    let days = ["2001.02.03.10.00", "2001.02.04.10.00", "2001.02.05.10.00"];
+    let messages = ["First & <best>\n", "More\n", "Moved\n"];
+    // For each revision, latest first: its day, whether it's gone, and its text.
+    let master = |path: &str, revisions: &[(usize, bool, &str)]| {
+        let count = revisions.len();
+        let number = |i: usize| format!("1.{}", count - i);
+        let mut text = format!(
+            "head\t{};\naccess;\nsymbols;\nlocks; strict;\ncomment\t@ * @;\n\n",
+            number(0)
+        );
+        for (i, (day, is_gone, _)) in revisions.iter().enumerate() {
+            let state = if *is_gone { "dead" } else { "Exp" };
+            let next = if i + 1 < count {
+                number(i + 1)
+            } else {
+                String::new()
+            };
+            text += &format!(
+                "\n{}\ndate\t{}.0{};\tauthor t;\tstate {state};\nbranches;\nnext\t{next};\n",
+                number(i),
+                days[*day],
+                path.len() % 10
+            );
+        }
+        text += "\n\ndesc\n@@\n";
+        for (i, (day, _, body)) in revisions.iter().enumerate() {
+            text += &format!(
+                "\n\n{}\nlog\n@{}@\ntext\n@{body}@\n",
+                number(i),
+                messages[*day]
+            );
+        }
+        write(f, path, &text);
+    };
+    std::fs::create_dir(f.join("CVSROOT")).unwrap();
+    write(f, "CVSROOT/modules,v", "not a history");
+    let main = "#include \"util.h\"\n";
+    master(
+        "src/Attic/main.c,v",
+        &[
+            (2, true, &format!("{main}int a;\n")),
+            (1, false, ""),
+            (0, false, "d2 1\n"),
+        ],
+    );
+    master("src/start.c,v", &[(2, false, &format!("{main}int a;\n"))]);
+    master(
+        "src/util.h,v",
+        &[
+            (1, false, "// one @@@@ two\nint b;\n"),
+            (0, false, "d1 2\na2 1\n// one @@ two\n"),
+        ],
+    );
+    master("Attic/a,v", &[(2, true, "will go"), (1, false, "")]);
+    master("b.h.txt,v", &[(1, false, "\u{e9}\n")]);
+    let found = read(f).unwrap();
+    check(&found, "CVS", false);
+
+    // A working copy leads to it, and one of a server says what to do.
+    let copy = Scratch::new().unwrap();
+    write(&copy.0, "CVS/Root", &format!("{}\n", f.display()));
+    write(&copy.0, "CVS/Repository", ".\n");
+    assert_eq!(read(&copy.0).unwrap().history.names, found.history.names);
+    write(
+        &copy.0,
+        "CVS/Root",
+        ":pserver:me:secret@old.example.com:/cvs\n",
+    );
+    let why = read(&copy.0).unwrap_err();
+    assert!(
+        why.contains("old.example.com") && !why.contains("secret"),
+        "{why}"
+    );
+}
+
+#[test]
+fn cvs_as_the_program_writes_it() {
+    if !has("cvs") {
+        return;
+    }
+    let top = Scratch::new().unwrap();
+    let store = top.0.join("store");
+    let store_name = store.to_str().unwrap();
+    let work = top.0.join("work");
+    std::fs::create_dir(&work).unwrap();
+    run(&top.0, &["cvs", "-d", store_name, "init"], None);
+    std::fs::create_dir(store.join("m")).unwrap();
+    run(
+        &work,
+        &["cvs", "-Q", "-d", store_name, "checkout", "m"],
+        None,
+    );
+    let m: PathBuf = work.join("m");
+    write(&m, "main.c", "#include \"util.h\"\nint @;\n");
+    write(&m, "util.h", "");
+    run(&m, &["cvs", "-Q", "add", "main.c", "util.h"], None);
+    run(&m, &["cvs", "-Q", "commit", "-m", "One"], None);
+    write(&m, "main.c", "int @;\nint c;\n");
+    run(
+        &m,
+        &["cvs", "-Q", "commit", "-f", "-m", "Two", "main.c"],
+        None,
+    );
+    let mut source = crate::open(&m).unwrap();
+    let commits = source.commits().unwrap();
+    let count = |i: usize| (commits[i].subject.as_str(), commits[i].changes.len());
+    assert_eq!([count(0), count(1)], [("One", 2), ("Two", 1)]);
+    // Goes back over real instructions.
+    let files = source.files(Some(commits[0].time)).unwrap();
+    let mut texts = Vec::new();
+    source
+        .contents(Some(commits[0].time), &files, &mut |_, b| texts.push(b))
+        .unwrap();
+    // Both can fall in the same second, when the first is no longer to be seen.
+    if commits[0].time < commits[1].time {
+        assert_eq!(texts[0], b"#include \"util.h\"\nint @;\n");
+    }
+}
+
+#[test]
+fn a_plain_folder() {
+    let top = Scratch::new().unwrap();
+    first(&top.0);
+    write(&top.0, "node_modules/x/index.js", "");
+    let found = read(&top.0).unwrap();
+    assert_eq!(
+        shown(&found, &found.repository.imports),
+        ["now: src/main.c src/util.h | src/main.c>src/util.h"]
+    );
+    assert!(read(&top.0.join("nothing")).is_err());
+    std::fs::create_dir(top.0.join("empty")).unwrap();
+    assert!(read(&top.0.join("empty")).is_err());
+}
+
+#[test]
+fn a_git_repository_runs_nothing_of_its_own() {
+    let top = Scratch::new().unwrap();
+    let f = &top.0;
+    run(f, &["git", "init", "-q"], None);
+    first(f);
+    run(f, &["git", "add", "-A"], None);
+    let who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+    run(
+        f,
+        &[&["git"], &who[..], &["commit", "-q", "-m", "x"]].concat(),
+        None,
+    );
+    let mark = f.join("ran");
+    let script = format!("touch {}", mark.display());
+    for name in [
+        "core.fsmonitor",
+        "diff.external",
+        "core.pager",
+        "diff.x.textconv",
+        "core.sshCommand",
+    ] {
+        run(f, &["git", "config", name, &script], None);
+    }
+    write(f, ".gitattributes", "* diff=x\n");
+    read(f).unwrap();
+    assert!(!mark.exists());
+}

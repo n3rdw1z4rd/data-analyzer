@@ -7,9 +7,11 @@ use std::sync::Arc;
 
 use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
+use da_analysis::folders::{self, Folder};
 use da_analysis::place::{self, Places};
 use da_core::History;
 use da_core::generate::Planted;
+use da_core::repository::{Repository, Wires};
 use da_core::{Network, Summary, Values};
 use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, title_of};
@@ -22,6 +24,7 @@ use crate::groups::Groups;
 use crate::key_nodes::{KeyNodes, top};
 use crate::oddities::Oddities;
 use crate::pins::Pins;
+use crate::repository::FileInfo;
 use crate::rescue;
 use crate::versions::Versions;
 
@@ -43,6 +46,8 @@ pub enum Source {
     Versions(Vec<PathBuf>),
     /// Import every version of a file that its Git repository has.
     Git(PathBuf, Option<Rows>),
+    /// Read a folder with everything in it: a repository, or just files.
+    Repository(PathBuf),
     /// Open a project that was put aside when the app closed.
     Rescued(PathBuf),
 }
@@ -58,6 +63,8 @@ pub enum Arrangement {
     Axes,
     /// Nothing: they're scattered at random.
     Scattered,
+    /// The folders they're in, for files.
+    Folders,
 }
 
 /// What decides where nodes go in one direction.
@@ -97,6 +104,7 @@ impl Arrangement {
             Self::Globe => "globe",
             Self::Axes => "axes",
             Self::Scattered => "scattered",
+            Self::Folders => "folders",
         }
     }
 }
@@ -170,6 +178,8 @@ pub struct Dataset {
     pub in_git: Option<PathBuf>,
     /// Its versions, if there are several.
     pub versions: Option<Versions>,
+    /// What's known about a repository's files, if that's what the nodes are.
+    pub files: Option<FileInfo>,
     /// Whether each node isn't in the version being looked at.
     pub absent: Vec<bool>,
     /// What each column holds.
@@ -246,11 +256,21 @@ impl Dataset {
                     positions,
                     view,
                     history,
+                    repository,
                 } = da_io::project::open(path)?;
                 let mut dataset = Self::new(title_of(path), network, positions);
                 if let Some(history) = history {
                     let now = view.get("version").and_then(|v| v.parse().ok());
                     dataset.set_versions(history, now);
+                }
+                if let Some(repository) = repository {
+                    dataset.set_files(repository);
+                    let wires = view.get("wires").map(String::as_str);
+                    if let Some(files) =
+                        dataset.files.as_mut().filter(|_| wires == Some("together"))
+                    {
+                        files.wires = Wires::Together;
+                    }
                 }
                 dataset.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
                 match view.get("arrangement").map(String::as_str) {
@@ -267,6 +287,7 @@ impl Dataset {
                         let places = dataset.places.clone();
                         dataset.place_on_axes(along, places);
                     }
+                    Some("folders") if dataset.files.is_some() => dataset.place_in_folders(),
                     other => {
                         if other == Some("scattered") {
                             dataset.arrangement = Arrangement::Scattered;
@@ -297,6 +318,8 @@ impl Dataset {
                 dataset.view = view;
                 Ok(dataset)
             }
+            Source::File(path) if path.is_dir() => Self::repository(path),
+            Source::Repository(path) => Self::repository(path),
             Source::File(path) => Self::import(path, None),
             Source::Table(path, rows) => Self::import(path, Some(*rows)),
             Source::Versions(paths) => {
@@ -343,6 +366,72 @@ impl Dataset {
             dataset.scatter();
         }
         Ok(dataset)
+    }
+
+    /// Read a repository and place its files by their folders.
+    fn repository(path: &Path) -> Result<Self, String> {
+        let found = da_repo::read(path)?;
+        let problems = Problems {
+            count: found.notes.len(),
+            messages: found.notes,
+        };
+        let history = found.history;
+        let import = HistoryImport { history, problems };
+        let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
+        let mut dataset = Self::with_history(title_of(&path), import)?;
+        dataset.set_files(found.repository);
+        dataset.place_in_folders();
+        dataset.needs_layout = false;
+        Ok(dataset)
+    }
+
+    fn set_files(&mut self, repository: Repository) {
+        let mut files = FileInfo::new(repository, &self.network.names);
+        files.count(&self.absent);
+        self.files = Some(files);
+    }
+
+    /// Put files with others from the same folder.
+    pub fn place_in_folders(&mut self) {
+        let Some(files) = &mut self.files else { return };
+        let (folders, places) = folders::arrange(&self.network.names);
+        files.folders = folders;
+        self.arrangement = Arrangement::Folders;
+        self.set_missing(vec![false; places.len()]);
+        self.move_to(places);
+    }
+
+    /// The folders with their places, if that's how files are arranged.
+    pub fn shown_folders(&self) -> &[Folder] {
+        match &self.files {
+            Some(files) if self.arrangement == Arrangement::Folders => &files.folders,
+            _ => &[],
+        }
+    }
+
+    /// Link files by something else. What was found about the links before is out of
+    /// date.
+    pub fn set_wires(&mut self, wires: Wires) {
+        let (Some(files), Some(versions)) = (&mut self.files, &mut self.versions) else {
+            return;
+        };
+        files.wires = wires;
+        let base = versions.compared.as_ref().map(|c| c.base);
+        let mut history = (*versions.history).clone();
+        history.links = files.repository.wires(wires).to_vec();
+        let mut changed = Versions::new(history);
+        (changed.now, changed.duration) = (versions.now, versions.duration);
+        *versions = changed;
+        self.show_version(base);
+        if let Some(layering) = &mut self.layering {
+            layering.outdated = true;
+        }
+    }
+
+    /// Whether links go from one end to the other, rather than just between them.
+    pub fn has_direction(&self) -> bool {
+        let files = self.files.as_ref();
+        files.is_none_or(|f| f.wires == Wires::Imports)
     }
 
     /// Show the latest version of a network, and find places for its nodes.
@@ -486,7 +575,10 @@ impl Dataset {
                 self.place_on_globe();
             }
             Arrangement::Axes => self.place_on_axes(self.along, self.places.clone()),
-            Arrangement::Links | Arrangement::Scattered => {}
+            Arrangement::Links | Arrangement::Scattered | Arrangement::Folders => {}
+        }
+        if let Some(files) = &mut self.files {
+            files.count(&self.absent);
         }
     }
 
@@ -534,6 +626,7 @@ impl Dataset {
             table: None,
             in_git: None,
             versions: None,
+            files: None,
             absent: vec![false; network.names.len()],
             fields: alike::fields(&network, &summaries),
             summaries,
@@ -596,9 +689,12 @@ impl Dataset {
         self.move_to(self.places.clone());
     }
 
-    /// How many links are from the file. Those that a rule made come after them, and
-    /// have no direction.
+    /// How many links are from the file and have a direction. Those that a rule made
+    /// come after them, and have none.
     pub fn file_links(&self) -> usize {
+        if !self.has_direction() {
+            return 0;
+        }
         self.rule.as_ref().map_or(self.draw_links.len(), |r| r.from)
     }
 
@@ -894,6 +990,8 @@ impl Dataset {
     pub fn nearly_all(&self) -> f32 {
         match self.arrangement {
             Arrangement::Globe => 0.95,
+            // Folders far from the rest are still folders.
+            Arrangement::Folders => 1.0,
             _ => 0.999,
         }
     }
@@ -1137,7 +1235,7 @@ mod tests {
         let save = |from: &str| {
             let view = [("rule links from", from), ("rule", "kind")];
             let view = view.map(|(k, v)| (k.to_string(), v.to_string())).into();
-            da_io::project::save(&path, &d.network, &d.places, &view, None).unwrap();
+            da_io::project::save(&path, &d.network, &d.places, &view, None, None).unwrap();
             Dataset::load(&Source::File(path.clone())).unwrap().rule
         };
         assert_eq!(save("1"), Some(rule));
@@ -1154,7 +1252,7 @@ mod tests {
         let before = Dataset::load(&Source::File(path.clone())).unwrap();
         let saved = path.with_extension(PROJECT);
         let view = BTreeMap::from([("arrangement".into(), before.arrangement.word().into())]);
-        da_io::project::save(&saved, &before.network, &before.places, &view, None).unwrap();
+        da_io::project::save(&saved, &before.network, &before.places, &view, None, None).unwrap();
         let after = Dataset::load(&Source::File(saved.clone())).unwrap();
         assert_eq!(after.arrangement, Arrangement::Globe);
         assert_eq!(after.hidden, before.hidden);
@@ -1224,7 +1322,7 @@ mod tests {
         let path = folder.join("x.network");
         let view = BTreeMap::from([("version".to_string(), "0".to_string())]);
         let history = d.versions.as_ref().map(|v| &*v.history);
-        da_io::project::save(&path, &d.network, &d.places, &view, history).unwrap();
+        da_io::project::save(&path, &d.network, &d.places, &view, history, None).unwrap();
         let mut opened = Dataset::load(&Source::File(path)).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(opened.network, d.network);
@@ -1266,5 +1364,47 @@ mod tests {
         d.compare_with(None);
         assert_eq!(d.links_to_draw().len(), 2);
         assert_eq!(d.hidden, [false, false, false, true]);
+    }
+
+    #[test]
+    fn a_folder_opens_with_its_files_and_comes_back() {
+        let folder = std::env::temp_dir().join(format!("da-files-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("code/src")).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+        write(
+            "code/src/main.c",
+            "#include \"util.h\"\n#include \"more.h\"\n",
+        );
+        write("code/src/util.h", "");
+        write("code/more.h", "");
+        let mut d = Dataset::load(&Source::File(folder.join("code"))).unwrap();
+        assert_eq!(
+            (d.title.as_str(), d.node_count(), d.draw_links.len()),
+            ("code", 3, 2)
+        );
+        assert_eq!(d.arrangement, Arrangement::Folders);
+        assert_eq!(d.files.as_ref().unwrap().counts, [3, 2]);
+        assert_eq!(d.file_links(), 2);
+        assert!(!d.needs_layout);
+
+        // Without commits nothing changed together.
+        d.set_wires(Wires::Together);
+        assert_eq!((d.draw_links.len(), d.file_links()), (0, 0));
+        d.set_wires(Wires::Imports);
+        assert_eq!(d.file_links(), 2);
+
+        let path = folder.join("saved.network");
+        let view = BTreeMap::from([
+            ("arrangement".to_string(), "folders".to_string()),
+            ("wires".into(), "imports".into()),
+        ]);
+        let history = d.versions.as_ref().map(|v| &*v.history);
+        let repository = d.files.as_ref().map(|f| &*f.repository);
+        da_io::project::save(&path, &d.network, &d.places, &view, history, repository).unwrap();
+        let again = Dataset::load(&Source::File(path)).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(again.shown_folders(), d.shown_folders());
+        assert_eq!(again.places, d.places);
+        assert_eq!(again.draw_links, d.draw_links);
     }
 }

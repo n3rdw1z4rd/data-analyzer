@@ -13,6 +13,7 @@ mod jobs;
 mod key_nodes;
 mod oddities;
 mod pins;
+mod repository;
 mod rescue;
 mod table;
 mod timeline;
@@ -31,7 +32,8 @@ data-analyzer: explore large networks in 3D
 Usage: data-analyzer [options] [files]
 
 A file is a saved .network, a Cargo.lock, or a .csv or .tsv table. Several are opened as
-versions of one network. Without any, a sample network is generated:
+versions of one network. A folder is opened as a repository (Git, Mercurial, Subversion or
+CVS), with its files as nodes. Without any, a sample network is generated:
 
   --nodes N         nodes to generate (default 100000)
   --links N         links to generate (default 500000)
