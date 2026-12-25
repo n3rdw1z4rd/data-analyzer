@@ -820,30 +820,8 @@ impl eframe::App for App {
             });
             egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         }
-        if self.show_tools || measuring {
-            egui::Panel::left("tools")
-                .default_size(300.0)
-                .show(ui, |ui| {
-                    if !measuring {
-                        self.tool_header(ui);
-                    }
-                    // Each tool stays scrolled to where it was.
-                    ui.push_id(self.tool.title(), |ui| {
-                        scroll_both_ways(ui, |ui| self.tool_contents(ui));
-                    });
-                });
-        }
-        // There even with nothing selected, so that selecting something doesn't
-        // resize the view.
-        if self.show_selection && !measuring {
-            egui::Panel::right("selection")
-                .default_size(300.0)
-                .show(ui, |ui| {
-                    ui.add_space(6.0);
-                    ui.heading("Selection");
-                    scroll_both_ways(ui, |ui| self.selection_section(ui));
-                });
-        }
+        // Panels take their room in this order: those at the bottom go first, to be as
+        // wide as the window, and the ones at the sides end where they begin.
         if self.show_table && self.bench.is_none() {
             egui::Panel::bottom("table")
                 .resizable(true)
@@ -872,6 +850,30 @@ impl eframe::App for App {
                 self.version_strip(ui);
                 ui.add_space(4.0);
             });
+        }
+        if self.show_tools || measuring {
+            egui::Panel::left("tools")
+                .default_size(300.0)
+                .show(ui, |ui| {
+                    if !measuring {
+                        self.tool_header(ui);
+                    }
+                    // Each tool stays scrolled to where it was.
+                    ui.push_id(self.tool.title(), |ui| {
+                        scroll_both_ways(ui, |ui| self.tool_contents(ui));
+                    });
+                });
+        }
+        // There even with nothing selected, so that selecting something doesn't
+        // resize the view.
+        if self.show_selection && !measuring {
+            egui::Panel::right("selection")
+                .default_size(300.0)
+                .show(ui, |ui| {
+                    ui.add_space(6.0);
+                    ui.heading("Selection");
+                    scroll_both_ways(ui, |ui| self.selection_section(ui));
+                });
         }
         egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
 

@@ -25,6 +25,9 @@ Downloading it needs a GitHub account.
 - **The panel on the right** is about the selected node.
 - **The line at the bottom** says what's going on, and what's hidden.
 
+The table and the strips for time and versions run the full width of the window. Drag the
+table's upper edge to give it more or less room; the panels at the sides follow.
+
 The **View** menu shows or hides each of these panels, the table, the names and the legend.
 
 ## Open your own data
