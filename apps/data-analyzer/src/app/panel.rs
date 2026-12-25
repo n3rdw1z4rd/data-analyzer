@@ -28,6 +28,7 @@ impl App {
         self.network_section(ui);
         ui.separator();
         section(ui, "View", |ui| self.view_section(ui));
+        section(ui, "Pins", |ui| self.pins_section(ui));
         section(ui, "Communities", |ui| self.communities_section(ui));
         section(ui, "Key nodes", |ui| self.keys_section(ui));
         section(ui, "Odd ones out", |ui| self.odd_section(ui));
@@ -290,6 +291,8 @@ impl App {
             let name = egui::RichText::new(&names[node as usize]).strong();
             ui.add(egui::Label::new(name).wrap());
         });
+        self.node_pins(ui, node);
+        let Some(d) = &self.dataset else { return };
         if d.hides_unlinked() && d.network.degree(node) == 0 {
             ui.weak("It has no links, so it isn't shown.");
         } else if d.missing[node as usize] {
@@ -430,5 +433,7 @@ pub(super) fn list(ui: &mut egui::Ui, id: &str, height: f32, lines: impl FnOnce(
         .show(ui, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             lines(ui);
+            // Or the sideways scroll bar would cover the last line.
+            ui.add_space(8.0);
         });
 }

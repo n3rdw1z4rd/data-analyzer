@@ -8,6 +8,7 @@ use glam::Vec2;
 
 use super::App;
 use crate::detail::matching_opacity;
+use crate::pins::Spot;
 
 /// The view counts as moving until it has kept still for this long, in seconds.
 const STILL_AFTER: f32 = 0.2;
@@ -70,6 +71,7 @@ impl App {
             // While nodes move, nobody is where the dataset says yet.
             if self.moving.is_none() {
                 self.draw_axes(&painter, rect);
+                self.draw_pins(&painter, rect);
                 self.names(&painter, rect);
                 self.point(&painter, &response, rect, input);
             }
@@ -260,7 +262,7 @@ impl App {
     }
 
     /// Which nodes deserve a name just now: the selection and its neighbours, or
-    /// what a search found, or the busiest nodes. Most important first.
+    /// what a search found, or the largest nodes. Pins too. Most important first.
     fn nodes_to_name(&self) -> Vec<u32> {
         let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
             return Vec::new();
@@ -278,6 +280,13 @@ impl App {
             None if table.is_searching() => table.rows().to_vec(),
             None => d.landmarks.clone(),
         };
+        // Pins always, right after the selection.
+        let pins = d.pins.list().iter().flat_map(|p| match p.spot {
+            Spot::Node(n) => vec![n],
+            Spot::Link(ends) => ends.to_vec(),
+        });
+        let first = usize::from(self.selected.is_some());
+        nodes.splice(first..first, pins);
         let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
         nodes.retain(|&n| !d.hidden[n as usize] && is_now(n));
         nodes.truncate(MAX_NAMES);

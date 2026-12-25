@@ -16,6 +16,7 @@ mod matching;
 mod navigate;
 mod odd;
 mod panel;
+mod pins;
 mod rule;
 mod view;
 
@@ -35,6 +36,7 @@ use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
+use crate::rescue;
 use crate::table::Table;
 use crate::timeline::Timeline;
 
@@ -51,6 +53,12 @@ pub struct App {
     planted: Planted,
     loading: Option<Job<Dataset>>,
     saving: Option<Job<PathBuf>>,
+    /// The state of the pins that are being saved.
+    saving_pins: u32,
+    /// What waits for an answer about unsaved pins.
+    leaving: Option<pins::Leaving>,
+    /// Pins were put aside last time, and wait for an answer.
+    offering: bool,
     layout: Option<LayoutJob>,
     /// The last thing that went wrong.
     error: Option<String>,
@@ -164,6 +172,10 @@ impl App {
             planted: planted.clone(),
             loading: None,
             saving: None,
+            saving_pins: 0,
+            leaving: None,
+            // A measurement has nobody to answer.
+            offering: !bench && rescue::file().is_some_and(|f| f.exists()),
             layout: None,
             error: None,
             message: None,
@@ -212,7 +224,7 @@ impl App {
             report: None,
         };
         let source = file.map_or(Source::Generate(planted), Source::File);
-        app.load(&cc.egui_ctx, source);
+        app.start_loading(&cc.egui_ctx, source);
         Ok(app)
     }
 
@@ -222,12 +234,12 @@ impl App {
     }
 
     /// Start opening a network in the background.
-    fn load(&mut self, ctx: &egui::Context, source: Source) {
+    fn start_loading(&mut self, ctx: &egui::Context, source: Source) {
         self.error = None;
         self.message = None;
         self.loading = Some(Job::start(ctx, move || {
             Dataset::load(&source).map_err(|e| match &source {
-                Source::File(path) | Source::Table(path, _) => {
+                Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
                     format!("Can't open {}: {e}", path.display())
                 }
                 Source::Generate(_) => format!("Can't generate that: {e}"),
@@ -262,6 +274,7 @@ impl App {
         };
         let (network, positions) = (d.network.clone(), d.positions.clone());
         let view = self.view_to_save();
+        self.saving_pins = d.pins.edits();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
@@ -294,6 +307,7 @@ impl App {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
             }
+            d.pins.save(&d.network, &mut put);
             if let Some(rule) = &d.rule {
                 put("rule links from", rule.from.to_string());
                 put("rule", rule.text.clone());
@@ -405,7 +419,13 @@ impl App {
                             .file_stem()
                             .map_or(String::new(), |s| s.to_string_lossy().into_owned());
                         d.saved_at = Some(path);
+                        d.pins.saved(self.saving_pins);
+                        if d.rescued {
+                            d.rescued = false;
+                            rescue::discard();
+                        }
                     }
+                    self.leave(ctx);
                 }
                 Err(e) => self.error = Some(e),
             }
@@ -547,7 +567,7 @@ impl App {
 
     /// Open files dropped on the window, and act on keyboard shortcuts.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.busy() {
+        if self.busy() || self.leaving.is_some() || self.offering {
             return;
         }
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
@@ -645,6 +665,7 @@ impl eframe::App for App {
         }
         self.frames_ms.push_back(dt * 1e3);
 
+        self.guard_closing(&ctx);
         self.receive(&ctx);
         self.receive_rule(&ctx);
         self.receive_finding(&ctx);
@@ -730,9 +751,16 @@ impl eframe::App for App {
         if !open {
             self.report = None;
         }
+        self.ask_to_save(&ctx);
+        self.offer_rescued(&ctx);
         if self.turning || self.bench.is_some() {
             ctx.request_repaint();
         }
+    }
+
+    /// On a Mac, Command+Q gets here without the window being asked to close.
+    fn on_exit(&mut self) {
+        self.rescue_pins();
     }
 }
 

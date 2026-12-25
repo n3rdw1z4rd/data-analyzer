@@ -7,6 +7,7 @@ use super::finding::{Kind, What};
 use super::rule::with_commas;
 use super::{App, panel};
 use crate::oddities::{Oddities, search};
+use crate::pins::Spot;
 
 /// Most lines in each list.
 const MAX_LISTED: usize = 100;
@@ -165,7 +166,7 @@ impl App {
 
     /// Why the selected node or its links don't fit, if they don't.
     pub(super) fn node_odd(&mut self, ui: &mut egui::Ui, node: u32) {
-        let Some(d) = &self.dataset else { return };
+        let Some(d) = &mut self.dataset else { return };
         let Some(found) = d.oddities.as_ref().filter(|o| !o.outdated) else {
             return;
         };
@@ -175,7 +176,7 @@ impl App {
             ui.colored_label(warning, "Odd node");
             ui.label(why);
         }
-        let mut go_to = None;
+        let (mut go_to, mut pin) = (None, None);
         for link in found.links_of(node).take(MAX_REASONS) {
             let [a, b] = link.ends;
             let other = if a == node { b } else { a };
@@ -184,12 +185,19 @@ impl App {
                 if ui.link(&network.names[other as usize]).clicked() {
                     go_to = Some(other);
                 }
+                let spot = Spot::link(link.ends);
+                if d.pins.on(spot).is_none() && ui.small_button("Pin").clicked() {
+                    pin = Some((spot, found.why_link(network, link)));
+                }
             });
             ui.label(found.why_link(network, link));
         }
         let more = found.links_of(node).count().saturating_sub(MAX_REASONS);
         if more > 0 {
             ui.weak(format!("and {more} more odd links"));
+        }
+        if let Some((spot, why)) = pin {
+            d.pins.add(spot, why);
         }
         if let Some(other) = go_to {
             self.go_to(other);

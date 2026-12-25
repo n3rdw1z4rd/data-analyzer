@@ -162,6 +162,22 @@ These are leads to check, not verdicts: there may be a good reason for them. The
 reports what's both far from usual and very unlikely by chance, allowing for how much it
 tests. So in small networks it may find nothing, even where something is odd.
 
+## Pin what you find
+
+Select a node and press **Pin** to keep it, with a note on why it matters. Odd links have
+their own **Pin** button. If the app knows why something is odd, the note starts with that
+reason, so you keep the evidence even if you later compare other groups.
+
+- **Pins** on the left lists them all. Click one to go there.
+- In the 3D view they're gold and named, as far as there's room for names.
+- **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
+- **Copy all** copies every pin and note as Markdown, to paste in a document.
+
+Pins are saved in the `.network` file. If some aren't saved yet, the app asks before it
+closes or opens something else. If it has to close without asking, as with `Cmd+Q` on a
+Mac, it puts them aside and offers them back at the next start. A crash or a power cut
+can still lose what you haven't saved.
+
 ## See what depends on what
 
 **Find layers** sorts a network of dependencies from the ground up. Nodes that need nothing
