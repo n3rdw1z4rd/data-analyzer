@@ -89,7 +89,7 @@ impl App {
             _ => None,
         };
         let before = chosen.clone();
-        panel::list(ui, "communities", 220.0, |ui| {
+        panel::tall_list(ui, "communities", |ui| {
             for group in groups.list.iter().take(MAX_LISTED) {
                 let is_chosen = chosen.as_ref() == Some(&group.name);
                 ui.horizontal(|ui| {

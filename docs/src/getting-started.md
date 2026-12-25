@@ -15,9 +15,21 @@ A Linux build, and sometimes macOS and Windows ones, is also attached to each ru
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
 Downloading it needs a GitHub account.
 
+## Find your way around
+
+- **The menus** hold every command. Point at a grey one to see why it can't be used now.
+- **The bar below them** decides how the network looks: colours, sizes, and which links show.
+- **The panel on the left** shows one tool at a time. Choose another from the **Analyze** menu, or
+  from the tool's name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
+  brings it back.
+- **The panel on the right** is about the selected node.
+- **The line at the bottom** says what's going on, and what's hidden.
+
+The **View** menu shows or hides each of these panels, the table, the names and the legend.
+
 ## Open your own data
 
-Use **Open…**, drop a file on the window, or give its name on the command line.
+Choose **File > Open…**, drop a file on the window, or give its name on the command line.
 
 | File | What it becomes |
 |---|---|
@@ -38,7 +50,7 @@ ann,bo,3
 bo,cy,1.5
 ```
 
-Rows that make no sense are left out and listed under the file's name.
+Rows that make no sense are left out and listed under **Analyze > This Network**.
 
 The nodes are then laid out: linked nodes pull together, the rest push apart. You can
 look around meanwhile, or stop it early. The same file always gets the same layout.
@@ -46,7 +58,7 @@ look around meanwhile, or stop it early. The same file always gets the same layo
 ### Tables of anything else
 
 Any other table gets one node per row, with every column as a detail. The app works out
-what each column holds; see **Columns** in the panel:
+what each column holds; see **Analyze > This Network**:
 
 - **Number**: amounts. Codes with leading zeros, like the postcode 02134, stay text.
 - **Date**: `2020-03-04`, `3/4/2020 5:30 PM`, `4.3.2020` and similar, with a four-digit
@@ -57,19 +69,19 @@ what each column holds; see **Columns** in the panel:
 - **Text**: everything else.
 
 Empty cells, `NA`, `N/A`, `NULL` and `NaN` count as missing. A value that doesn't fit the
-rest of its column becomes missing too, and is listed under the file's name.
+rest of its column becomes missing too, and is listed there.
 
 With coordinates, nodes go on a globe, and those without any are hidden and counted.
 Without coordinates they're scattered at random, so their places mean nothing yet.
 
-If the app guesses wrong about links or nodes, change **each row is** in the panel.
+If the app guesses wrong about links or nodes, change **Each row is** in **Analyze > This Network**.
 
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
 
 ## Look into a codebase
 
-Press **Folder…**, drop a folder on the window, or name one on the command line. Every
+Choose **File > Open Folder…**, drop a folder on the window, or name one on the command line. Every
 file becomes a node, and files are linked by what they import.
 
 | System | What's needed |
@@ -81,11 +93,11 @@ file becomes a node, and files are linked by what they import.
 
 Nothing in a repository is run or changed.
 
-- **Folders** are circles, one inside the other. In the list under **Files**, click a
-  folder to show only what's in it. **By folder** brings this arrangement back after
+- **Folders** are circles, one inside the other. Under **Analyze > Files and Folders**, click
+  a folder to show only what's in it. **Arrange > By Folder** brings this arrangement back after
   laying out by links.
-- **Links are imports** runs from a file to those it imports, includes, copies or calls.
-- **Links are changes together** joins files that the same commits keep changing, stronger
+- **Links are**, in the bar at the top, chooses between two kinds. **Imports** runs from a file to those it imports, includes, copies or calls.
+- **Changes together** joins files that the same commits keep changing, stronger
   the more often. Commits with over 30 files are left out, since they say nothing about
   which belong together.
 - **Hidden pairs** change together although neither imports the other. Click one to see
@@ -118,8 +130,8 @@ wrote it.
 
 A network can have several versions, such as a project's dependencies over the years.
 
-- **From Git:** open a `Cargo.lock` or a table that's in a Git repository, then press
-  **Load its history**. Every commit that changed the file is a version, and so is the file
+- **From Git:** open a `Cargo.lock` or a table that's in a Git repository, then choose
+  **File > Load Its History**. Every commit that changed the file is a version, and so is the file
   as it is now if that isn't committed. This needs Git on your computer.
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
@@ -145,8 +157,8 @@ another. Type that one's number, choose **The one before**, or hold Shift and cl
 strip. It stays the same while you go to other versions or play them.
 
 Colours show what appeared, what's gone and what was updated; what's gone is still drawn, in
-its old place. Links that came or went stand out in the same colours. **Compare** on the
-left lists it all, always from the earlier version to the later. Click a line to go there.
+its old place. Links that came or went stand out in the same colours. **Compare Versions**
+on the left lists it all, always from the earlier version to the later. Click a line to go there.
 
 **Compare communities** finds the groups in both versions, and lists the nodes that went to
 another. When a group splits, its largest part counts as the old one. The search is
@@ -190,14 +202,14 @@ that way. It counts them first, and nothing changes until you press **Make links
   one don't get another.
 - One rule holds at a time: applying another replaces its links. **Remove these links**
   takes them away again.
-- **Lay out by links** then groups nodes by what they share. Usually many nodes have no
+- **Arrange > By Links** then groups nodes by what they share. Usually many nodes have no
   links at all; tick **Hide … without links** to leave them out.
 
 The rule and its links are saved with the project.
 
 ## Find communities
 
-**Find communities** looks for groups of nodes with more links between them than chance
+**Analyze > Communities** looks for groups of nodes with more links between them than chance
 would give. It works on any links, whether from the file or your own rule, and stronger
 links count for more. Direction doesn't matter.
 
@@ -218,7 +230,7 @@ Communities are a way of looking, not a fact: another level of detail gives othe
 
 ## Find key nodes
 
-**Find key nodes** ranks nodes in three ways, and lists the links that something hangs on:
+**Analyze > Key Nodes** ranks nodes in three ways, and lists the links that something hangs on:
 
 - **Paths:** how many of all shortest paths go through a node. High ones connect groups
   that would otherwise be far apart, even if they have few links themselves.
@@ -228,7 +240,7 @@ Communities are a way of looking, not a fact: another level of detail gives othe
 - **Links:** the same for a single connection between two nodes.
 
 Click a line to go to that node. The selection panel then says how much depends on it.
-Nodes are sized by paths afterwards; **size by**, under View, changes that to links or any
+Nodes are sized by paths afterwards; **Size by**, in the bar at the top, changes that to links or any
 column of numbers.
 
 Only influence looks at the direction and strength of links. The others follow links both
@@ -237,7 +249,7 @@ from a random sample of nodes, and the list says so.
 
 ## Find the odd ones out
 
-**Find odd ones** looks for what doesn't fit, and says why.
+**Analyze > Odd Ones Out** looks for what doesn't fit, and says why.
 
 - **Links** between groups that otherwise hardly touch, such as the only link between two
   busy teams.
@@ -258,7 +270,7 @@ Select a node and press **Pin** to keep it, with a note on why it matters. Odd l
 their own **Pin** button. If the app knows why something is odd, the note starts with that
 reason, so you keep the evidence even if you later compare other groups.
 
-- **Pins** on the left lists them all. Click one to go there.
+- **Analyze > Pins and Notes** lists them all. Click one to go there.
 - In the 3D view they're gold and named, as far as there's room for names.
 - **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
@@ -270,13 +282,13 @@ can still lose what you haven't saved.
 
 ## See what depends on what
 
-**Find layers** sorts a network of dependencies from the ground up. Nodes that need nothing
+**Analyze > Dependencies** sorts a network of dependencies from the ground up. Nodes that need nothing
 are in layer 0, and every other node is one layer above the highest it needs. A `Cargo.lock`
 suits this best, but any links with a direction will do.
 
 - Set **a link leads to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
-- **Arrange in layers** makes height the layer, while links decide the rest.
+- **Arrange > In Layers** makes height the layer, while links decide the rest.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
   many need them.
 - **Circles** are nodes that all need each other. They share a layer. If most of the network
@@ -290,14 +302,14 @@ dependency from a vital one. Links from your own rule have no direction, so they
 
 ## Choose what decides positions
 
-Under **Axes**, each of x, y and z can be:
+Under **Arrange > Axes and Time**, each of x, y and z can be:
 
 - **from links**: linked nodes pull together
 - **flat**: every node is level
 - **any column**, with its values marked along a line
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
-a timeline. Two buttons set all three at once: **Put on a globe** and **Flat map**.
+a timeline. Two choices set all three at once: **Arrange > On a Globe**, and the **Flat map** button.
 
 - **Dates** can go by the hour, the day of the week or the month alone, to look for
   patterns that repeat.
@@ -310,7 +322,7 @@ a timeline. Two buttons set all three at once: **Put on a globe** and **Flat map
 
 ## Move through time
 
-Under **Axes**, choose a date or number column as **time**. A strip appears under the
+Under **Arrange > Axes and Time**, choose a date or number column as **time**. A strip appears under the
 picture; its bars show how much there is at each moment, with quiet times drawn a
 little taller than they really are. Press **Play**, or drag along it.
 
@@ -333,16 +345,17 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Esc` | Clear the selection |
 | Left and right arrow | Go to the version before or after |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
-| `Cmd+O` or `Ctrl+O` | Open |
-| `Cmd+S` or `Ctrl+S` | Save |
+| `Cmd+O` or `Ctrl+O` | Open. With Shift, open a folder. |
+| `Cmd+S` or `Ctrl+S` | Save. With Shift, save as another file. |
+| `Cmd+B` or `Ctrl+B` | Close or open the panel on the left |
 
 The view turns and zooms around the selected node, or around the centre of the network
 when nothing is selected. Panning moves it aside until you press `F` or select something
 else.
 
 Selecting a node also moves in or out to show its direct connections. For a node with
-more than 20, that's the nearest nine in ten. Untick **Frame the selection** to keep the
-same distance instead.
+more than 20, that's the nearest nine in ten. Turn off **View > Frame the Selection** to keep
+the same distance instead.
 
 A search looks in names and details, and fades everything it doesn't find.
 
@@ -352,7 +365,7 @@ A selected node and its links show through whatever is in front of them.
 
 - **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
   Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
-- **Colour** is the detail chosen under "colour by". Its 24 commonest values get a
+- **Colour** is the detail chosen as **Colour by**. Its 24 commonest values get a
   colour each; the rest are grey.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.

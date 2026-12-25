@@ -181,7 +181,8 @@ impl App {
         let mut chosen = now;
         // With versions, going through those is what time is.
         if d.versions.is_none() {
-            egui::ComboBox::from_label("time")
+            ui.label("Time");
+            egui::ComboBox::from_id_salt("time")
                 .width(190.0)
                 .selected_text(now.map_or("not used", |c| &d.network.columns[c].name))
                 .show_ui(ui, |ui| {

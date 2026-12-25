@@ -64,7 +64,8 @@ impl App {
         }
         let old = d.layering.clone();
         ui.add_enabled_ui(self.can_find(), |ui| {
-            egui::ComboBox::from_label("a link leads to")
+            ui.label("A link leads to");
+            egui::ComboBox::from_id_salt("a link leads to")
                 .selected_text(points_to(self.links_reversed))
                 .show_ui(ui, |ui| {
                     for reversed in [false, true] {
@@ -166,7 +167,7 @@ impl App {
         }
         // Numbers go first, all as wide as the longest, so they stay in view.
         let width = lines.iter().map(|l| l.1.len()).max().unwrap_or(0);
-        panel::list(ui, "layers", 200.0, |ui| {
+        panel::tall_list(ui, "layers", |ui| {
             for (title, value, click, is_chosen) in lines {
                 ui.horizontal(|ui| {
                     ui.weak(format!("{value:>width$}"));
@@ -181,11 +182,6 @@ impl App {
             }
         });
 
-        let layer = Along::Column {
-            column: layering.columns[0],
-            part: Part::Whole,
-            log: false,
-        };
         match clicked {
             Some((Click::GoTo(node), _)) => self.go_to(node),
             Some((Click::Cycle(i), was_shown)) => {
@@ -198,8 +194,23 @@ impl App {
             None => {}
         }
         if arrange {
-            self.arrange_on_axes(ctx, [Along::Links, layer, Along::Links]);
+            self.arrange_in_layers(ctx);
         }
+    }
+
+    /// Stack the nodes by layer. Returns whether there were any layers.
+    pub(super) fn arrange_in_layers(&mut self, ctx: &egui::Context) -> bool {
+        let layering = self.dataset.as_ref().and_then(|d| d.layering.as_ref());
+        let Some(layering) = layering.filter(|l| !l.outdated) else {
+            return false;
+        };
+        let layer = Along::Column {
+            column: layering.columns[0],
+            part: Part::Whole,
+            log: false,
+        };
+        self.arrange_on_axes(ctx, [Along::Links, layer, Along::Links]);
+        true
     }
 
     /// Fade every node but these, or bring all back.

@@ -83,13 +83,20 @@ impl Finding {
 
     /// Draw how far it is, if it's of this kind. Returns whether it is.
     pub fn progress(&mut self, ui: &mut egui::Ui, kind: Kind) -> bool {
-        let Some(running) = self.running.as_ref().filter(|r| r.kind == kind) else {
-            return false;
-        };
+        let is_this = self.running.as_ref().is_some_and(|r| r.kind == kind);
+        if is_this {
+            self.show_progress(ui);
+        }
+        is_this
+    }
+
+    /// Draw how far it is, whichever it is.
+    pub fn show_progress(&mut self, ui: &mut egui::Ui) {
+        let Some(running) = &self.running else { return };
         let done = running.done.load(Ordering::Relaxed) as f32 / running.steps as f32;
         let mut stop = false;
         ui.horizontal(|ui| {
-            let text = match kind {
+            let text = match running.kind {
                 Kind::Communities => "Finding communities",
                 Kind::KeyNodes => "Finding key nodes",
                 Kind::Layers => "Finding layers",
@@ -102,7 +109,6 @@ impl Finding {
         if stop {
             self.stop();
         }
-        true
     }
 }
 

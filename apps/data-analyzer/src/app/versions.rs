@@ -2,6 +2,7 @@
 
 use eframe::egui;
 
+use super::tools::Tool;
 use super::{App, styles};
 use crate::dataset::Source;
 use crate::table::Only;
@@ -13,15 +14,23 @@ impl App {
     /// The button to load earlier versions, if the file is in a Git repository.
     pub(super) fn history_button(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
-        let Some(path) = d.in_git.clone().filter(|_| d.versions.is_none()) else {
+        if d.in_git.is_none() || d.versions.is_some() {
             return;
-        };
-        let rows = d.table.as_ref().map(|(_, rows)| *rows);
+        }
         let button = egui::Button::new("Load its history");
         let hint = "Reads every version of this file from its Git repository";
         let button = ui.add_enabled(!self.busy(), button).on_hover_text(hint);
         if button.clicked() {
-            self.load(&ui.ctx().clone(), Source::Git(path, rows));
+            self.load_history(&ui.ctx().clone());
+        }
+    }
+
+    /// Load earlier versions of the file that's open.
+    pub(super) fn load_history(&mut self, ctx: &egui::Context) {
+        let Some(d) = &self.dataset else { return };
+        let rows = d.table.as_ref().map(|(_, rows)| *rows);
+        if let Some(path) = d.in_git.clone() {
+            self.load(ctx, Source::Git(path, rows));
         }
     }
 
@@ -176,6 +185,10 @@ impl App {
             let mut bar = column;
             *bar.top_mut() = rect.bottom() - height * (rect.height() - 4.0);
             painter.rect_filled(bar, 0.0, colour);
+        }
+        if base.is_some() && v.compared.is_none() {
+            // That's where the differences are listed.
+            self.show_tool(Tool::Compare);
         }
         self.compare_with(base);
         if let Some(to) = to {

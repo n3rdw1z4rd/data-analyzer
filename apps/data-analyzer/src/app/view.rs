@@ -77,7 +77,7 @@ impl App {
                 self.point(&painter, &response, rect, input);
             }
         }
-        if self.bench.is_none() {
+        if self.bench.is_none() && self.show_legend {
             self.legend(ui, rect);
         }
     }
@@ -175,7 +175,7 @@ impl App {
             if ctx.input(|i| i.key_pressed(egui::Key::F)) {
                 self.fit();
             }
-            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if !self.menu_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.clear_selection();
             }
         }
@@ -338,10 +338,13 @@ impl App {
         }
     }
 
-    /// What the colours mean, and how to move around.
+    /// What the colours mean.
     fn legend(&self, ui: &egui::Ui, rect: egui::Rect) {
         let Some(d) = &self.dataset else { return };
         let colouring = &self.colouring;
+        if colouring.column.is_none() && !colouring.by_change {
+            return;
+        }
         // Floats in the corner, with a backing so it's readable over the network.
         egui::Area::new(egui::Id::unique("legend"))
             .fixed_pos(rect.left_bottom() + egui::vec2(12.0, -12.0))
@@ -374,8 +377,6 @@ impl App {
                             }
                         });
                     }
-                    ui.label("Drag to orbit, right-drag or Shift-drag to pan");
-                    ui.label("Scroll to zoom, F to fit, Esc to clear the selection");
                 });
             });
     }

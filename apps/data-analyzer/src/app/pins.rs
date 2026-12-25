@@ -36,7 +36,7 @@ impl App {
             return;
         }
         let mut go_to = None;
-        panel::list(ui, "pins", 220.0, |ui| {
+        panel::tall_list(ui, "pins", |ui| {
             for pin in d.pins.list() {
                 let is_selected = pin.spot == self.selected.map_or(pin.spot, Spot::Node)
                     && self.selected.is_some();
@@ -64,15 +64,22 @@ impl App {
         }
     }
 
+    /// Pin a node, unless it is already.
+    pub(super) fn pin(&mut self, node: u32) {
+        let Some(d) = &mut self.dataset else { return };
+        // Why it stands out is a good start for a note.
+        let odd = d.oddities.as_ref().filter(|o| !o.outdated);
+        let why = odd.and_then(|o| o.about(&d.network, node));
+        d.pins.add(Spot::Node(node), why.unwrap_or_default());
+    }
+
     /// Pin or unpin the selected node, and write notes for it and its links.
     pub(super) fn node_pins(&mut self, ui: &mut egui::Ui, node: u32) {
-        let Some(d) = &mut self.dataset else { return };
+        let Some(d) = &self.dataset else { return };
         if d.pins.on(Spot::Node(node)).is_none() && ui.button("Pin").clicked() {
-            // Why it stands out is a good start for a note.
-            let odd = d.oddities.as_ref().filter(|o| !o.outdated);
-            let why = odd.and_then(|o| o.about(&d.network, node));
-            d.pins.add(Spot::Node(node), why.unwrap_or_default());
+            self.pin(node);
         }
+        let Some(d) = &mut self.dataset else { return };
         let spots: Vec<Spot> = d.pins.list().iter().map(|p| p.spot).collect();
         for spot in spots.into_iter().filter(|s| s.touches(node)) {
             let title = match spot {

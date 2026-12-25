@@ -13,8 +13,13 @@ pub const TITLE: &str = "rescued title";
 /// The file with what was put aside, whether it's there or not. `None` if the
 /// system doesn't say where such things go.
 pub fn file() -> Option<PathBuf> {
+    kept("unsaved.network")
+}
+
+/// Where a file of the app's own goes, by its name.
+pub fn kept(name: &str) -> Option<PathBuf> {
     let folder = folder(|name| std::env::var_os(name))?;
-    Some(folder.join("data-analyzer").join("unsaved.network"))
+    Some(folder.join("data-analyzer").join(name))
 }
 
 /// Where each system wants apps to keep files of their own.
