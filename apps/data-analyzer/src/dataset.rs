@@ -1178,8 +1178,10 @@ mod tests {
     }
 
     /// Two versions of a table of links: `c` is only in the first, `d` in the second.
-    fn with_versions() -> Dataset {
-        let folder = std::env::temp_dir().join(format!("da-versions-{}", std::process::id()));
+    /// Tests run at the same time, so each says what to call its folder.
+    fn with_versions(test: &str) -> Dataset {
+        let folder = format!("da-versions-{test}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
         std::fs::create_dir_all(&folder).unwrap();
         let paths = [folder.join("v1.csv"), folder.join("v2.csv")];
         std::fs::write(&paths[0], "source,target\na,b\nb,c\n").unwrap();
@@ -1191,7 +1193,7 @@ mod tests {
 
     #[test]
     fn versions_share_places() {
-        let mut d = with_versions();
+        let mut d = with_versions("versions_share_places");
         assert_eq!(d.network.names, ["a", "b", "c", "d"]);
         assert_eq!(d.versions.as_ref().unwrap().now, 1);
         assert_eq!((d.node_count(), d.unlinked), (3, 0));
@@ -1215,7 +1217,7 @@ mod tests {
 
     #[test]
     fn versions_survive_saving() {
-        let mut d = with_versions();
+        let mut d = with_versions("versions_survive_saving");
         d.go_to_version(0);
         let folder = std::env::temp_dir().join(format!("da-v-saved-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -1234,7 +1236,7 @@ mod tests {
 
     #[test]
     fn comparing_shows_what_is_gone() {
-        let mut d = with_versions();
+        let mut d = with_versions("comparing_shows_what_is_gone");
         let places: Vec<[f32; 4]> = (0..4).map(|i| [i as f32 * 5.0, 1.0, 0.0, 0.0]).collect();
         d.move_to(places.clone());
         d.compare_with(Some(0));
