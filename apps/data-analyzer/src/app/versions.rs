@@ -5,7 +5,6 @@ use eframe::egui;
 use super::tools::Tool;
 use super::{App, styles};
 use crate::dataset::Source;
-use crate::table::Only;
 
 /// Height of the overview, in points.
 const TRACK_HEIGHT: f32 = 34.0;
@@ -55,9 +54,6 @@ impl App {
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
         };
-        if matches!(table.only, Some(Only::Cycle(..))) {
-            table.only = None;
-        }
         table.absent.clone_from(&d.absent);
         table.links_changed(&d.network, false);
         let styles = styles(d, &self.colouring, table, None);
@@ -73,7 +69,6 @@ impl App {
         self.picked_at = None;
         self.stale = true;
         self.scan();
-        self.follow_reach();
     }
 
     /// Play on, and go one back or ahead with the arrow keys. Returns whether it's

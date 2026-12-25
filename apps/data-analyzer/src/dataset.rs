@@ -949,6 +949,18 @@ impl Dataset {
         self.hidden = nodes.map(is_hidden).collect();
     }
 
+    /// Whether each node isn't in the version being looked at. Those that are gone
+    /// since the version it's compared with still count, because they're drawn.
+    pub fn not_drawn(&self) -> Vec<bool> {
+        let mut nodes = self.absent.clone();
+        let compared = self.versions.as_ref().and_then(|v| v.compared.as_ref());
+        if let Some(c) = compared {
+            let all = nodes.iter_mut().zip(&c.ghosts);
+            all.for_each(|(absent, is_ghost)| *absent &= !is_ghost);
+        }
+        nodes
+    }
+
     /// How many nodes have nothing to place them by.
     pub fn missing_count(&self) -> usize {
         let nodes = self.missing.iter().zip(&self.absent);

@@ -3,12 +3,12 @@
 use da_analysis::communities::Search;
 use eframe::egui;
 
+use super::boxes::Pick;
 use super::finding::{Kind, What};
 use super::rule::with_commas;
 use super::{App, panel};
 use crate::colour::swatch;
 use crate::groups::Groups;
-use crate::table::Only;
 
 /// Most communities listed in the panel.
 const MAX_LISTED: usize = 200;
@@ -59,9 +59,7 @@ impl App {
 
     /// What was found: how good it is, and a list to pick from.
     fn communities_found(&mut self, ui: &mut egui::Ui) {
-        let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
-            return;
-        };
+        let Some(d) = &self.dataset else { return };
         let Some(groups) = &d.groups else { return };
         let warning = ui.visuals().warn_fg_color;
         if groups.outdated {
@@ -84,14 +82,12 @@ impl App {
             let text = "That's hardly better than chance, so don't read much into them.";
             ui.colored_label(warning, text);
         }
-        let mut chosen = match &table.only {
-            Some(Only::Value(_, value)) => Some(value.clone()),
-            _ => None,
-        };
-        let before = chosen.clone();
+        let column = &d.network.columns[groups.column].name;
+        let pick = |name: &str| Pick::Community(column.clone(), name.into());
+        let mut clicked = None;
         panel::tall_list(ui, "communities", |ui| {
             for group in groups.list.iter().take(MAX_LISTED) {
-                let is_chosen = chosen.as_ref() == Some(&group.name);
+                let is_chosen = self.boxes.is_picked(&pick(&group.name));
                 ui.horizontal(|ui| {
                     if self.colouring.column == Some(groups.column) {
                         let place = self.colouring.groups.iter().position(|g| *g == group.name);
@@ -104,7 +100,7 @@ impl App {
                              the search is repeated",
                     );
                     if ui.selectable_label(is_chosen, &group.name).clicked() {
-                        chosen = (!is_chosen).then(|| group.name.clone());
+                        clicked = Some(pick(&group.name));
                     }
                 });
                 if let Some(shared) = &group.shared {
@@ -116,9 +112,8 @@ impl App {
                 ui.weak(format!("and {more} smaller ones, in the table"));
             }
         });
-        if chosen != before {
-            let column = groups.column;
-            self.show_only(chosen.map(|value| Only::Value(column, value)));
+        if let Some(pick) = clicked {
+            self.boxes.pick(&pick);
         }
     }
 }

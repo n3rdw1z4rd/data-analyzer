@@ -86,15 +86,6 @@ impl Layering {
         largest * 2 > self.nodes
     }
 
-    /// The network's dependencies: all links before `links`.
-    pub fn dependencies<'a>(&self, network: &'a Network, links: usize) -> Dependencies<'a> {
-        Dependencies {
-            graph: &network.graph,
-            links,
-            reversed: self.reversed,
-        }
-    }
-
     /// A node's layer, and how many nodes it needs and need it. `None` for nodes
     /// without dependencies.
     pub fn about(&self, network: &Network, node: u32) -> Option<(u32, u32, u32)> {
@@ -201,11 +192,6 @@ mod tests {
         assert_eq!(layering.about(&n, 3), Some((0, 0, 3)));
         assert_eq!(layering.about(&n, 4), None);
         assert!(!layering.is_mostly_circular());
-        let all = layering.dependencies(&n, 4);
-        assert_eq!(
-            all.reach(3, Toward::NeededBy),
-            [true, true, true, false, false]
-        );
     }
 
     #[test]

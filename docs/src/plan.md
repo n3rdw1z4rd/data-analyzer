@@ -265,7 +265,8 @@ Real data often has no links. Finding them comes before analysing them.
    the rest, or to colour them.
    - **Done:** the boxes. One filter that searches names and then follows links takes 15 ms
      for 100,000 nodes and 500,000 links, on the build machine, before drawing.
-   - Next: choosing a folder or a community becomes one of those boxes.
+   - **Done:** choosing a folder, a community, a circle or what a node needs is one of those
+     boxes, so there's one filter instead of two.
 6. A report to help modernize a codebase.
 7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 

@@ -10,6 +10,7 @@ use da_core::{Network, Summary};
 use eframe::egui;
 
 use super::App;
+use super::boxes::Pick;
 use super::matching::Matching;
 use crate::comparison::Regrouped;
 use crate::dataset::{Along, Arrangement};
@@ -196,8 +197,10 @@ impl App {
         let columns = match found.what {
             What::Groups(groups) => {
                 let columns = vec![groups.column, groups.certainty];
-                table.only = None;
-                self.reach = None;
+                // The one shown isn't among these.
+                let column = &d.network.columns[groups.column].name;
+                self.boxes
+                    .unpick(&Pick::Community(column.clone(), String::new()));
                 self.colouring = d.colouring(Some(groups.column));
                 // What stood out from the old ones may not from these.
                 if let Some(odd) = d.oddities.as_mut().filter(|o| o.by == groups.column) {
@@ -214,9 +217,8 @@ impl App {
             }
             What::Layers(layering) => {
                 let columns = layering.columns.to_vec();
-                // Circles may be others now, and needs the other way around.
-                table.only = None;
-                self.reach = None;
+                // Circles may be others now.
+                self.boxes.unpick(&Pick::Circle(Vec::new()));
                 // In one big circle everyone is needed by nearly everyone, so all nodes
                 // would be huge.
                 if !layering.is_mostly_circular() {
