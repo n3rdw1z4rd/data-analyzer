@@ -24,8 +24,16 @@ impl App {
     /// The 3D view: camera, picture, pointer and legend.
     pub(super) fn view(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let (rect, response) =
-            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        // Leave a strip along the sides to the panels, so that their edges can be
+        // caught from here too.
+        let edge = ui.style().interaction.resize_grab_radius_side;
+        let inner = rect.shrink(edge);
+        let response = ui.interact(
+            inner,
+            ui.scope_id().with("3D view"),
+            egui::Sense::click_and_drag(),
+        );
         let ratio = ctx.pixels_per_point();
         let size = [rect.width(), rect.height()].map(|v| (v * ratio).round() as u32);
         if size.contains(&0) {

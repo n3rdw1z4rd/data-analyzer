@@ -646,8 +646,13 @@ impl eframe::App for App {
         if self.show_table && self.bench.is_none() {
             egui::Panel::bottom("table")
                 .resizable(true)
+                // Room for the search, the headings and a row or two.
+                .min_size(100.0)
                 .default_size(230.0)
                 .show(ui, |ui| {
+                    // Panels shrink to what's in them, and there's nothing in this one
+                    // while a file opens. Keep the size it was given.
+                    ui.set_min_height(ui.available_height());
                     ui.add_space(6.0);
                     self.table(ui);
                 });

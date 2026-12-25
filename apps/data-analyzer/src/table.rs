@@ -186,6 +186,9 @@ impl Table {
             .striped(true)
             .sense(egui::Sense::click())
             .auto_shrink(false)
+            // By default it's never less than 200 high, and then the panel around
+            // it springs back after being made smaller.
+            .min_scrolled_height(0.0)
             .column(Column::initial(260.0).clip(true).resizable(true))
             .columns(
                 Column::initial(130.0).clip(true).resizable(true),
