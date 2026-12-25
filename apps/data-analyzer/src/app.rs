@@ -36,7 +36,6 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use da_analysis::layers::Toward;
 use da_core::generate::Planted;
 use da_core::repository::Wires;
 use da_render::{FrameInput, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
@@ -110,8 +109,6 @@ pub struct App {
     links_reversed: bool,
     /// Which list of dependencies is showing.
     layer_list: layers::List,
-    /// Show only what the selected node needs, or what needs it.
-    reach: Option<Toward>,
     /// Show only the commits that changed this file as well as the selected one.
     commits_with: Option<u32>,
     /// Pairs of files that change together without an import, and the version and
@@ -234,7 +231,6 @@ impl App {
             odd_list: odd::List::Links,
             links_reversed: false,
             layer_list: layers::List::NeededBy,
-            reach: None,
             commits_with: None,
             hidden_pairs: None,
             moving: None,
@@ -606,7 +602,6 @@ impl App {
         self.boxes = boxes::Boxes::restore(&view);
         self.forget_rule();
         self.finding.stop();
-        self.reach = None;
         self.commits_with = None;
         self.hidden_pairs = None;
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
@@ -645,7 +640,6 @@ impl App {
         self.selected = node;
         self.commits_with = None;
         self.scan();
-        self.follow_reach();
     }
 
     /// One step of a running measurement.

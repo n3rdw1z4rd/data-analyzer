@@ -1,14 +1,15 @@
 //! The node graph: boxes that filter nodes, and the wires between them. What they mean
 //! is up to [`da_analysis::filter`]; this draws them and applies the result.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use da_analysis::filter::{
-    Combine, Effect, Field, Filter, Follow, Grow, Placed, Show, Start, Step, Test, Where, Wire,
-    World,
+    Combine, Effect, Field, Filter, Follow, Grow, Placed, Show, Start, Step, Test, These, Where,
+    Wire, World,
 };
+use da_analysis::layers::Toward;
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui::{self, emath::TSTransform};
 use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
@@ -57,6 +58,64 @@ pub(super) struct Boxes {
     canvas: egui::Rect,
     /// Bring all boxes into view when they're drawn next.
     fit: bool,
+}
+
+/// Something picked from a list elsewhere in the window, to see only that.
+#[derive(Clone, Debug)]
+pub(super) enum Pick {
+    /// A folder's path.
+    Folder(String),
+    /// The column with communities, and one of them.
+    Community(String, String),
+    /// The names of nodes that all need each other.
+    Circle(Vec<String>),
+    /// What the selected node needs, or what needs it.
+    Near(Toward),
+}
+
+/// What a list of nodes from a circle is called.
+const CIRCLE: &str = "a circle";
+
+impl Pick {
+    /// The box that does the same.
+    fn step(&self) -> Step {
+        let column = |name: &str, test, value: &str| {
+            Step::Where(Where {
+                field: Field::Column(name.into()),
+                test,
+                value: value.into(),
+                not: false,
+            })
+        };
+        match self {
+            Self::Folder(path) => column("folder", Test::Within, path),
+            Self::Community(name, community) => column(name, Test::Is, community),
+            Self::Circle(names) => Step::These(These {
+                what: CIRCLE.into(),
+                names: names.clone(),
+            }),
+            Self::Near(toward) => Step::Near(Grow {
+                along: match toward {
+                    Toward::Needs => Follow::Needs,
+                    Toward::NeededBy => Follow::NeededBy,
+                },
+                steps: 0,
+                keep: true,
+            }),
+        }
+    }
+
+    /// Whether a box is for this kind of thing, whichever one it is.
+    fn is_kind(&self, step: &Step) -> bool {
+        match (self.step(), step) {
+            (Step::Where(a), Step::Where(b)) => {
+                (&a.field, a.test, a.not) == (&b.field, b.test, b.not)
+            }
+            (Step::These(a), Step::These(b)) => a.what == b.what,
+            (Step::Near(_), Step::Near(_)) => true,
+            _ => false,
+        }
+    }
 }
 
 /// Everything that outcomes depend on. If it's the same, so are they.
@@ -131,6 +190,108 @@ impl Boxes {
         }
     }
 
+    /// The filters right before the result, last one first, and where that is. Only
+    /// results that leave nodes out count.
+    fn last_filters(&self) -> (Vec<NodeId>, Option<NodeId>) {
+        let is_end = |step: &Step| matches!(step, Step::Show(Show::FadeRest | Show::HideRest));
+        let mut ends = self.snarl.nodes_ids_data();
+        let end = ends.find(|(_, b)| is_end(&b.value)).map(|(id, _)| id);
+        let before = |node| {
+            let wires = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
+            let node = wires.first()?.node;
+            let is_filter = matches!(
+                self.snarl[node],
+                Step::Where(_) | Step::These(_) | Step::Near(_)
+            );
+            is_filter.then_some(node)
+        };
+        let filters = std::iter::successors(end.and_then(before), |&node| before(node));
+        (filters.collect(), end)
+    }
+
+    /// Whether something picked from a list is one of the last filters.
+    pub fn is_picked(&self, pick: &Pick) -> bool {
+        if !self.on {
+            return false;
+        }
+        let step = pick.step();
+        self.last_filters().0.iter().any(|&b| self.snarl[b] == step)
+    }
+
+    /// The box for a kind of thing, if there is one and it's in use.
+    fn box_for(&self, kind: &Pick) -> Option<&Step> {
+        let (filters, _) = self.last_filters();
+        let mut steps = filters.into_iter().map(|b| &self.snarl[b]);
+        steps.find(|step| self.on && kind.is_kind(step))
+    }
+
+    /// The folder that was picked.
+    pub fn picked_folder(&self) -> Option<&str> {
+        match self.box_for(&Pick::Folder(String::new()))? {
+            Step::Where(test) => Some(&test.value),
+            _ => None,
+        }
+    }
+
+    /// The nodes of the circle that was picked.
+    pub fn picked_circle(&self) -> Option<&[String]> {
+        match self.box_for(&Pick::Circle(Vec::new()))? {
+            Step::These(these) => Some(&these.names),
+            _ => None,
+        }
+    }
+
+    /// Filter by something picked from a list: change the box for that kind of thing,
+    /// or add one. Picking the same again takes it out.
+    pub fn pick(&mut self, pick: &Pick) {
+        if self.is_picked(pick) {
+            self.unpick(pick);
+            return;
+        }
+        self.on = true;
+        let step = pick.step();
+        let (filters, end) = self.last_filters();
+        if let Some(&old) = filters.iter().find(|&&b| pick.is_kind(&self.snarl[b])) {
+            self.snarl[old] = step;
+            return;
+        }
+        let end = end.unwrap_or_else(|| {
+            let boxes = self.snarl.nodes_pos().map(|(at, _)| at.y);
+            let below = boxes.reduce(f32::max).map_or(0.0, |y| y + BOX.y + 25.0);
+            let at = egui::pos2(APART, below);
+            self.snarl.insert_node(at, Step::Show(Show::FadeRest))
+        });
+        self.insert_before(end, step);
+    }
+
+    /// Take out the box for this kind of thing.
+    pub fn unpick(&mut self, pick: &Pick) {
+        let (filters, _) = self.last_filters();
+        let found = filters.into_iter().find(|&b| pick.is_kind(&self.snarl[b]));
+        if let Some(node) = found {
+            self.take_out(node);
+        }
+    }
+
+    /// Put a box right before another one, on its wire if it has one.
+    fn insert_before(&mut self, end: NodeId, step: Step) {
+        let input = |node| InPinId { node, input: 0 };
+        let Some(at) = self.snarl.get_node_info(end).map(|b| b.pos) else {
+            return;
+        };
+        let wire = self.snarl.in_pin(input(end)).remotes.first().copied();
+        let node = self.snarl.insert_node(at, step);
+        if let Some(end) = self.snarl.get_node_info_mut(end) {
+            end.pos.x += APART;
+        }
+        if let Some(wire) = wire {
+            self.snarl.disconnect(wire, input(end));
+            self.snarl.connect(wire, input(node));
+        }
+        self.snarl.connect(OutPinId { node, output: 0 }, input(end));
+        self.fit = true;
+    }
+
     /// Notice changes, so they can be undone.
     fn remember(&mut self, filter: &Filter) {
         if !same_logic(filter, &self.last) {
@@ -157,18 +318,41 @@ impl Boxes {
         }
     }
 
+    /// All boxes that a box leads to, directly or through others.
+    fn after(&self, node: NodeId) -> HashSet<NodeId> {
+        let mut found = HashSet::new();
+        let mut open = vec![node];
+        while let Some(node) = open.pop() {
+            let next = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
+            let next = next.iter().map(|to| to.node);
+            open.extend(next.filter(|&to| found.insert(to)));
+        }
+        found
+    }
+
     /// Take out a box. If it's in the middle of a row, those beside it get joined.
     fn take_out(&mut self, node: NodeId) {
-        let Some(step) = self.snarl.get_node(node) else {
+        let Some(taken) = self.snarl.get_node_info(node) else {
             return;
         };
+        let (step, left) = (&taken.value, taken.pos.x);
         if step.inputs() == 1 && step.outputs() == 1 {
             let before = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
             let after = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
             if let Some(&from) = before.first() {
-                after.into_iter().for_each(|to| {
+                for &to in &after {
                     self.snarl.connect(from, to);
-                });
+                }
+                // What comes after moves up, to close the gap.
+                let next = after.iter().map(|to| self.snarl.get_node_info(to.node));
+                let next = next.flatten().map(|b| b.pos.x).reduce(f32::min);
+                let gap = next.map_or(0.0, |x| (x - left).clamp(0.0, APART));
+                for id in self.after(node) {
+                    if let Some(b) = self.snarl.get_node_info_mut(id) {
+                        b.pos.x -= gap;
+                    }
+                }
+                self.fit = true;
             }
         }
         self.snarl.remove_node(node);
@@ -180,24 +364,12 @@ impl Boxes {
         let ends = self.snarl.nodes_ids_data();
         let mut ends = ends.filter(|(_, b)| matches!(b.value, Step::Show(_)));
         let end = match (ends.next(), ends.next()) {
-            (Some((id, end)), None) => Some((id, end.pos)),
+            (Some((id, _)), None) => Some(id),
             _ => None,
         };
-        let input = |node| InPinId { node, input: 0 };
-        let before = end.and_then(|(id, at)| {
-            let wire = self.snarl.in_pin(input(id)).remotes.first().copied()?;
-            Some((id, at, wire))
-        });
-        match before {
-            Some((end, at, wire)) if step.inputs() == 1 && step.outputs() == 1 => {
-                let node = self.snarl.insert_node(at, step);
-                if let Some(end) = self.snarl.get_node_info_mut(end) {
-                    end.pos.x += APART;
-                }
-                self.snarl.disconnect(wire, input(end));
-                self.snarl.connect(wire, input(node));
-                self.snarl.connect(OutPinId { node, output: 0 }, input(end));
-                self.fit = true;
+        match end {
+            Some(end) if step.inputs() == 1 && step.outputs() == 1 => {
+                self.insert_before(end, step);
             }
             _ => {
                 let middle = self.to_screen.inverse() * self.canvas.center();
@@ -264,11 +436,13 @@ impl App {
             Spot::Node(n) => Some(n),
             Spot::Link(_) => None,
         });
+        let is_near = |b: &Placed| matches!(b.step, Step::Near(_));
+        let uses_selection = begins(Start::Selection) || filter.boxes.iter().any(is_near);
         let basis = Basis {
             pinned: pinned.collect(),
-            selected: self.selected.filter(|_| begins(Start::Selection)),
+            selected: self.selected.filter(|_| uses_selection),
             network: d.network.clone(),
-            absent: d.absent.clone(),
+            absent: d.not_drawn(),
             directed: d.file_links(),
             reversed: d
                 .layering
@@ -377,14 +551,36 @@ impl App {
     /// Say that the node graph leaves some nodes out, with a way to stop that.
     pub(super) fn graph_status(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
+        // A box that can't work would otherwise go unnoticed while the table shows.
+        let has_problem = self.boxes.on && self.boxes.outcomes.values().any(Result::is_err);
+        if has_problem && self.tab == Tab::Table {
+            ui.weak("·");
+            let warning = egui::RichText::new("A box can't work").color(ui.visuals().warn_fg_color);
+            if ui
+                .small_button(warning)
+                .on_hover_text("Show the node graph")
+                .clicked()
+            {
+                (self.show_table, self.tab) = (true, Tab::Graph);
+            }
+        }
         if d.effect == Effect::default() {
             return;
         }
+        let not_drawn = d.not_drawn();
         let passed = (0..d.network.graph.node_count())
-            .filter(|&n| !d.absent[n as usize] && d.effect.passes(n))
+            .filter(|&n| !not_drawn[n as usize] && d.effect.passes(n))
             .count();
         let passed = with_commas(passed as u64);
-        ui.weak(format!("· {passed} pass the node graph"));
+        let text = format!("· {passed} pass the");
+        ui.weak(text);
+        if ui
+            .small_button("node graph")
+            .on_hover_text("Show it")
+            .clicked()
+        {
+            (self.show_table, self.tab) = (true, Tab::Graph);
+        }
         if ui.small_button("Turn it off").clicked() {
             self.boxes.on = false;
         }
@@ -417,6 +613,10 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
             Step::Where(Where::default()),
             "Keep only nodes with a certain detail",
         ),
+        (
+            Step::Near(grow),
+            "Keep only what's linked to the selected node",
+        ),
         (Step::Grow(grow), "Add nodes that are linked"),
         (Step::Combine(Combine::Both), "Make one set of two"),
         (Step::Invert, "Everything that didn't come in"),
@@ -441,6 +641,8 @@ fn title(step: &Step) -> &'static str {
     match step {
         Step::Start(_) => "Start",
         Step::Where(_) => "Filter",
+        Step::These(_) => "Only These",
+        Step::Near(_) => "Near Selection",
         Step::Grow(_) => "Follow Links",
         Step::Combine(_) => "Combine",
         Step::Invert => "Everything Else",
@@ -544,7 +746,14 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "start", start, &choices);
                 }
                 Step::Where(test) => self.show_test(ui, test),
-                Step::Grow(grow) => show_grow(ui, grow),
+                Step::These(these) => {
+                    let nodes = with_commas(these.names.len() as u64);
+                    let some: Vec<&str> = these.names.iter().take(20).map(String::as_str).collect();
+                    ui.label(format!("{}: {nodes} nodes", these.what))
+                        .on_hover_text(some.join("\n"));
+                }
+                Step::Near(grow) => show_grow(ui, grow, "keep the selected node"),
+                Step::Grow(grow) => show_grow(ui, grow, "keep where it began"),
                 Step::Combine(how) => {
                     let choices = [
                         (Combine::Both, "in both"),
@@ -687,6 +896,7 @@ impl Viewer<'_> {
                 (Test::Is, "is"),
                 (Test::Contains, "contains"),
                 (Test::StartsWith, "starts with"),
+                (Test::Within, "is in folder"),
                 (Test::Known, "is known"),
             ],
         };
@@ -751,7 +961,7 @@ fn commonest(values: &[String]) -> Vec<(&str, usize)> {
     counts
 }
 
-fn show_grow(ui: &mut egui::Ui, grow: &mut Grow) {
+fn show_grow(ui: &mut egui::Ui, grow: &mut Grow, keep: &str) {
     let choices = [
         (Follow::Links, "any link"),
         (Follow::Needs, "to what's needed"),
@@ -767,7 +977,7 @@ fn show_grow(ui: &mut egui::Ui, grow: &mut Grow) {
         }))
         .on_hover_text("Drag, or click and type. 0 goes all the way.");
     });
-    ui.checkbox(&mut grow.keep, "keep where it began");
+    ui.checkbox(&mut grow.keep, keep);
 }
 
 fn show_result(ui: &mut egui::Ui, show: &mut Show) {
@@ -935,5 +1145,61 @@ mod tests {
     fn lists_the_commonest_first() {
         let values = ["b", "a", "", "c", "c"].map(String::from);
         assert_eq!(commonest(&values), [("c", 2), ("a", 1), ("b", 1)]);
+    }
+
+    #[test]
+    fn picks_from_lists_become_boxes() {
+        let mut boxes = Boxes::default();
+        let folder = |path: &str| Pick::Folder(path.into());
+        let community = |name: &str| Pick::Community("found community".into(), name.into());
+        boxes.pick(&folder("src"));
+        assert!(boxes.is_picked(&folder("src")) && !boxes.is_picked(&folder("test")));
+        // Another folder replaces it, and other kinds of things join it.
+        boxes.pick(&folder("test"));
+        assert!(boxes.is_picked(&folder("test")) && !boxes.is_picked(&folder("src")));
+        boxes.pick(&community("a"));
+        boxes.pick(&Pick::Near(Toward::Needs));
+        boxes.pick(&Pick::Near(Toward::NeededBy));
+        boxes.pick(&Pick::Circle(vec!["a".into(), "b".into()]));
+        assert_eq!(wires(&boxes).len(), 5);
+        assert!(boxes.is_picked(&folder("test")) && boxes.is_picked(&community("a")));
+        assert!(boxes.is_picked(&Pick::Near(Toward::NeededBy)));
+        assert!(!boxes.is_picked(&Pick::Near(Toward::Needs)));
+        // The same again takes it out, wherever it is.
+        boxes.pick(&folder("test"));
+        boxes.unpick(&community(""));
+        boxes.pick(&Pick::Near(Toward::NeededBy));
+        boxes.unpick(&Pick::Circle(Vec::new()));
+        assert_eq!(to_filter(&boxes.snarl).0.boxes.len(), 2);
+        assert_eq!(wires(&boxes), [(0, 1, 0)]);
+        // And leaves no trace: the end is back where it was.
+        let end = to_filter(&boxes.snarl).0.boxes[1].at[0];
+        assert!(end <= APART, "{end}");
+        // Picking while it's off turns it on.
+        boxes.on = false;
+        boxes.pick(&folder("src"));
+        assert!(boxes.on && boxes.is_picked(&folder("src")));
+    }
+
+    #[test]
+    fn picks_leave_earlier_boxes_alone() {
+        let folder = |path: &str| Pick::Folder(path.into());
+        let mut boxes = Boxes::default();
+        boxes.pick(&folder("src"));
+        boxes.add(Step::Grow(Grow {
+            along: Follow::NeededBy,
+            steps: 0,
+            keep: true,
+        }));
+        // What needs "src" isn't the same as showing "src".
+        assert!(!boxes.is_picked(&folder("src")));
+        boxes.pick(&folder("test"));
+        let steps = to_filter(&boxes.snarl).0.boxes;
+        assert!(steps.iter().any(|b| b.step == folder("src").step()));
+        assert!(boxes.is_picked(&folder("test")));
+        // Without any end, there will be one.
+        let mut empty = Boxes::new(Filter::default(), true);
+        empty.pick(&folder("src"));
+        assert_eq!(wires(&empty), [(1, 0, 0)]);
     }
 }

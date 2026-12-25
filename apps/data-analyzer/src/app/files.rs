@@ -6,10 +6,10 @@ use eframe::egui;
 use glam::{Vec2, Vec3};
 
 use super::App;
+use super::boxes::Pick;
 use super::panel;
 use super::rule::with_commas;
 use crate::repository::FileInfo;
-use crate::table::Only;
 
 /// Commits listed for a file.
 const MAX_COMMITS: usize = 200;
@@ -69,23 +69,23 @@ impl App {
                 });
         }
 
-        let only = self.table.as_ref().and_then(|t| t.only.as_ref());
-        let shown = match only {
-            Some(Only::Folder(path, _)) => Some(path.clone()),
-            _ => None,
-        };
+        let shown = self.boxes.picked_folder().map(String::from);
         let mut clicked = None;
         ui.label("Folders");
         panel::tall_list(ui, "folders", |ui| {
             folder_tree(ui, files, 0, shown.as_deref(), &mut clicked);
         });
 
+        let path = clicked.map(|folder| files.folders[folder].path.clone());
         if let Some([a, b]) = pair {
             self.go_to(a);
             self.commits_with = Some(b);
         }
-        if let Some(folder) = clicked {
-            self.show_folder(folder, shown.as_deref());
+        match path {
+            // The first folder is everything.
+            Some(_) if clicked == Some(0) => self.boxes.unpick(&Pick::Folder(String::new())),
+            Some(path) => self.boxes.pick(&Pick::Folder(path)),
+            None => {}
         }
     }
 
@@ -123,31 +123,10 @@ impl App {
         }
     }
 
-    /// Show only one folder, or everything if it was that already.
-    fn show_folder(&mut self, folder: usize, shown: Option<&str>) {
-        let Some(d) = &self.dataset else { return };
-        let Some(files) = &d.files else { return };
-        let chosen = &files.folders[folder];
-        if folder == 0 || shown == Some(&*chosen.path) {
-            self.show_only(None);
-            return;
-        }
-        let mut inside = vec![false; d.network.names.len()];
-        let mut waiting = vec![folder];
-        while let Some(i) = waiting.pop() {
-            let folder = &files.folders[i];
-            folder.files.iter().for_each(|&n| inside[n as usize] = true);
-            waiting.extend(&folder.folders);
-        }
-        self.show_only(Some(Only::Folder(chosen.path.clone(), inside)));
-    }
-
     /// Link files by something else.
     fn set_wires(&mut self, wires: Wires) {
         // Whatever is being looked for is about the links there were.
         self.finding.stop();
-        // So is what a node needs.
-        self.show_only(None);
         let Some(d) = &mut self.dataset else { return };
         d.set_wires(wires);
         self.settings.link_opacity = d.link_opacity();

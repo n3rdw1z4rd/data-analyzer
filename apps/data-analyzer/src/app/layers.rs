@@ -6,12 +6,12 @@ use da_analysis::layers::{Dependencies, Toward};
 use da_core::Graph;
 use eframe::egui;
 
+use super::boxes::Pick;
 use super::finding::{Kind, What};
 use super::rule::with_commas;
 use super::{App, panel};
 use crate::dataset::Along;
 use crate::dependencies::{Layering, title};
-use crate::table::Only;
 
 /// Most circles listed.
 const MAX_CYCLES: usize = 50;
@@ -143,8 +143,14 @@ impl App {
             let line = |&n: &u32| (name(n).into(), values.show(n), Click::GoTo(n), is_chosen(n));
             nodes.iter().map(line).collect()
         };
-        let only = self.table.as_ref().and_then(|t| t.only.as_ref());
-        let is_shown = |i: usize| matches!(only, Some(Only::Cycle(shown, _)) if *shown == i);
+        let names = |cycle: &[u32]| cycle.iter().map(|&n| name(n).to_string()).collect();
+        let circle = |cycle: &[u32]| Pick::Circle(names(cycle));
+        // Checked for every line in every frame, so without copying any names.
+        let picked = self.boxes.picked_circle();
+        let is_shown = |cycle: &[u32]| {
+            let same = |names: &[String]| cycle.iter().map(|&n| name(n)).eq(names);
+            picked.is_some_and(same)
+        };
         let lines: Vec<Line> = match list {
             List::NeededBy => of_column(&layering.most_needed, layering.columns[2]),
             List::Needs => of_column(&layering.neediest, layering.columns[1]),
@@ -153,7 +159,7 @@ impl App {
                 let line = |(i, cycle): (usize, &Vec<u32>)| {
                     let names: Vec<&str> = cycle.iter().take(4).map(|&n| name(n)).collect();
                     let size = with_commas(cycle.len() as u64);
-                    (names.join(", "), size, Click::Cycle(i), is_shown(i))
+                    (names.join(", "), size, Click::Cycle(i), is_shown(cycle))
                 };
                 shown.map(line).collect()
             }
@@ -172,7 +178,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.weak(format!("{value:>width$}"));
                     if ui.selectable_label(is_chosen, title).clicked() {
-                        clicked = Some((click, is_chosen));
+                        clicked = Some(click);
                     }
                 });
             }
@@ -183,14 +189,8 @@ impl App {
         });
 
         match clicked {
-            Some((Click::GoTo(node), _)) => self.go_to(node),
-            Some((Click::Cycle(i), was_shown)) => {
-                let mut nodes = vec![false; network.names.len()];
-                layering.cycles[i]
-                    .iter()
-                    .for_each(|&n| nodes[n as usize] = true);
-                self.show_only((!was_shown).then_some(Only::Cycle(i, nodes)));
-            }
+            Some(Click::GoTo(node)) => self.go_to(node),
+            Some(Click::Cycle(i)) => self.boxes.pick(&circle(&layering.cycles[i])),
             None => {}
         }
         if arrange {
@@ -211,20 +211,6 @@ impl App {
         };
         self.arrange_on_axes(ctx, [Along::Links, layer, Along::Links]);
         true
-    }
-
-    /// Fade every node but these, or bring all back.
-    pub(super) fn show_only(&mut self, only: Option<Only>) {
-        self.reach = None;
-        self.set_only(only);
-    }
-
-    fn set_only(&mut self, only: Option<Only>) {
-        if let (Some(d), Some(table)) = (&self.dataset, &mut self.table) {
-            table.only = only;
-            table.update(&d.network);
-        }
-        self.recolour();
     }
 
     /// What the selected node needs and what needs it, with buttons to show those.
@@ -252,10 +238,11 @@ impl App {
             ));
             (needs, needed_by)
         };
-        let before = self.reach;
+        let mut clicked = None;
         ui.horizontal(|ui| {
             for (toward, count) in [(Toward::Needs, needs), (Toward::NeededBy, needed_by)] {
-                let is_on = self.reach == Some(toward);
+                let pick = Pick::Near(toward);
+                let is_on = self.boxes.is_picked(&pick);
                 let button = egui::Button::selectable(is_on, title(toward));
                 let hint = "Shows only those. Stays on while you go from node to node.";
                 if ui
@@ -263,31 +250,13 @@ impl App {
                     .on_hover_text(hint)
                     .clicked()
                 {
-                    self.reach = (!is_on).then_some(toward);
+                    clicked = Some(pick);
                 }
             }
         });
-        if self.reach != before {
-            if self.reach.is_none() {
-                self.set_only(None);
-            } else {
-                self.follow_reach();
-            }
+        if let Some(pick) = clicked {
+            self.boxes.pick(&pick);
         }
-    }
-
-    /// Show what the selected node needs, or what needs it, if that's asked for.
-    pub(super) fn follow_reach(&mut self) {
-        let Some(toward) = self.reach else { return };
-        let Some(d) = &self.dataset else { return };
-        let (Some(node), Some(layering)) = (self.selected, &d.layering) else {
-            self.show_only(None);
-            return;
-        };
-        let all = layering.dependencies(&d.network, d.file_links());
-        let mut nodes = all.reach(node, toward);
-        nodes[node as usize] = true;
-        self.set_only(Some(Only::Reach(nodes)));
     }
 }
 

@@ -1,6 +1,8 @@
 //! Filters made of boxes joined by wires. Each box takes a set of nodes and passes on
 //! another; boxes at the end say what happens to the nodes that got there.
 
+use std::collections::HashSet;
+
 use da_core::time::{DateOrder, parse, start_of_month, year_and_month};
 use da_core::{Network, Values};
 use serde::{Deserialize, Serialize};
@@ -47,6 +49,11 @@ pub enum Step {
     Start(Start),
     /// Keep only nodes with a certain detail.
     Where(Where),
+    /// Keep only these nodes.
+    These(These),
+    /// Keep only the selected node and what's linked to it. Without a selection,
+    /// everything passes.
+    Near(Grow),
     /// Add nodes that are linked.
     Grow(Grow),
     /// Make one set of two.
@@ -92,7 +99,8 @@ pub enum Field {
     Column(String),
 }
 
-/// How to compare. Capitals don't matter.
+/// How to compare. Capitals don't matter, except that `Is` and `Within` go by them if
+/// anything has exactly what was typed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Test {
     /// It's the same. For dates, it's in that year, month or day.
@@ -101,12 +109,23 @@ pub enum Test {
     Contains,
     /// It begins with this.
     StartsWith,
+    /// It's this folder, or one inside it.
+    Within,
     /// It's this much or more, or then or later.
     AtLeast,
     /// It's this much or less, or then or earlier.
     AtMost,
     /// It has any value at all.
     Known,
+}
+
+/// A list of nodes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct These {
+    /// What they are together.
+    pub what: String,
+    /// Their names, which stay the same from version to version.
+    pub names: Vec<String>,
 }
 
 /// How to add linked nodes.
@@ -384,6 +403,24 @@ impl Step {
                 pinned => Ok(only(pinned)),
             },
             Self::Where(test) => test.keep(world.network, first.unwrap_or_else(everything)),
+            Self::These(these) => {
+                let names: HashSet<&str> = these.names.iter().map(String::as_str).collect();
+                let mut nodes = first.unwrap_or_else(everything);
+                let all = nodes.iter_mut().zip(&world.network.names);
+                all.for_each(|(is_in, name)| *is_in &= names.contains(name.as_str()));
+                Ok(nodes)
+            }
+            Self::Near(grow) => {
+                let mut nodes = first.unwrap_or_else(everything);
+                if let Some(node) = world.selected {
+                    let near = grow.spread(world, &only(&[node]))?;
+                    nodes
+                        .iter_mut()
+                        .zip(near)
+                        .for_each(|(n, is_near)| *n &= is_near);
+                }
+                Ok(nodes)
+            }
             Self::Grow(grow) => grow.spread(world, &first.unwrap_or_else(everything)),
             Self::Combine(how) => {
                 // With only one wire, there's nothing to combine it with yet.
@@ -422,7 +459,8 @@ impl Where {
         };
         let values = match &self.field {
             Field::Name => {
-                keep(&|i| self.fits_text(&network.names[i], &wanted));
+                let fits = self.text_test(&network.names, &wanted);
+                keep(&|i| fits(&network.names[i]));
                 return Ok(nodes);
             }
             Field::Links => {
@@ -436,7 +474,10 @@ impl Where {
             },
         };
         match values {
-            Values::Text(values) => keep(&|i| self.fits_text(&values[i], &wanted)),
+            Values::Text(values) => {
+                let fits = self.text_test(values, &wanted);
+                keep(&|i| fits(&values[i]));
+            }
             Values::Number(values) => {
                 let number = read_number(&wanted, self.test)?;
                 keep(&|i| values[i].is_some_and(|v| self.fits_number(v, number)));
@@ -453,15 +494,31 @@ impl Where {
         Ok(nodes)
     }
 
+    /// The test for texts, given all of them.
+    fn text_test(&self, texts: &[String], wanted: &str) -> impl Fn(&str) -> bool {
+        // On some systems "Docs" and "docs" are two folders. Whoever picks one from a
+        // list should get that one.
+        let exact = self.value.trim();
+        let is_exact = matches!(self.test, Test::Is | Test::Within)
+            && texts.iter().any(|t| self.fits_text(t, exact));
+        move |text| match is_exact {
+            true => self.fits_text(text, exact),
+            false => self.fits_text(&text.to_lowercase(), wanted),
+        }
+    }
+
     fn fits_text(&self, text: &str, wanted: &str) -> bool {
-        let text = text.to_lowercase();
         match self.test {
             Test::Is => text == wanted,
             Test::Contains => text.contains(wanted),
             Test::StartsWith => text.starts_with(wanted),
+            Test::Within => match text.strip_prefix(wanted) {
+                Some(rest) => rest.is_empty() || rest.starts_with('/') || wanted.ends_with('/'),
+                None => false,
+            },
             // From A to Z.
-            Test::AtLeast => !text.is_empty() && *text >= *wanted,
-            Test::AtMost => !text.is_empty() && *text <= *wanted,
+            Test::AtLeast => !text.is_empty() && text >= wanted,
+            Test::AtMost => !text.is_empty() && text <= wanted,
             Test::Known => !text.is_empty(),
         }
     }
@@ -702,6 +759,49 @@ mod tests {
         ] {
             assert!(run(bad.clone()).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn finds_what_is_inside_a_folder() {
+        let folders = ["src", "src/ui", "src-old", "Src/ui", "(top)"].map(String::from);
+        let mut network = network();
+        network.columns[0].values = Values::Text(folders.to_vec());
+        let world = world(&network);
+        let run = |test, value| run(&[Step::Where(column("kind", test, value))], &world);
+        assert_eq!(run(Test::Within, "src"), Ok(vec![0, 1]));
+        assert_eq!(run(Test::Within, "src/"), Ok(vec![1]));
+        assert_eq!(run(Test::Within, "Src/ui"), Ok(vec![3]));
+        // Nothing is spelled like this, so capitals don't matter.
+        assert_eq!(run(Test::Within, "SRC"), Ok(vec![0, 1, 3]));
+        assert_eq!(run(Test::Is, "src/ui"), Ok(vec![1]));
+    }
+
+    #[test]
+    fn keeps_a_list_or_what_is_near() {
+        let network = network();
+        let world = world(&network);
+        let these = Step::These(These {
+            what: "circle".into(),
+            names: ["src/app", "odd", "gone"].map(String::from).to_vec(),
+        });
+        assert_eq!(run(std::slice::from_ref(&these), &world), Ok(vec![0, 4]));
+        let near = |along| {
+            Step::Near(Grow {
+                along,
+                steps: 0,
+                keep: true,
+            })
+        };
+        assert_eq!(run(&[near(Follow::NeededBy)], &world), Ok(vec![0, 1, 3]));
+        assert_eq!(run(&[these, near(Follow::NeededBy)], &world), Ok(vec![0]));
+        let nobody = World {
+            selected: None,
+            ..world
+        };
+        assert_eq!(
+            run(&[near(Follow::Needs)], &nobody),
+            Ok(vec![0, 1, 2, 3, 4])
+        );
     }
 
     #[test]

@@ -24,8 +24,6 @@ pub struct Table {
     pub search: String,
     /// Put the cursor in the search box next frame.
     pub focus_search: bool,
-    /// Show only these nodes.
-    pub only: Option<Only>,
     /// Whether each node isn't in the version being looked at, and so isn't listed.
     /// Empty if all are.
     pub absent: Vec<bool>,
@@ -41,18 +39,6 @@ pub struct Table {
     found: Vec<bool>,
     /// Scroll to this row next frame.
     scroll_to: Option<usize>,
-}
-
-/// Which nodes to show. The others fade, and aren't in the table.
-pub enum Only {
-    /// Those with this value in this column.
-    Value(usize, String),
-    /// A circle of dependencies: which one, and who's in it.
-    Cycle(usize, Vec<bool>),
-    /// What a node needs or what needs it.
-    Reach(Vec<bool>),
-    /// A folder of files: its path, and everything in it.
-    Folder(String, Vec<bool>),
 }
 
 /// What happened in the table this frame.
@@ -71,7 +57,6 @@ impl Table {
         let mut table = Self {
             search: String::new(),
             focus_search: false,
-            only: None,
             absent: Vec::new(),
             passes: Vec::new(),
             sort: if is_two_way { Key::Links } else { Key::LinksIn },
@@ -131,18 +116,6 @@ impl Table {
                         Values::Number(_) => false,
                     })
             }));
-        }
-        if let Some(only) = &self.only {
-            let has = |n: u32| match only {
-                Only::Value(column, value) => {
-                    let values = &network.columns[*column].values;
-                    matches!(values, Values::Text(v) if v[n as usize] == *value)
-                }
-                Only::Cycle(_, nodes) | Only::Reach(nodes) | Only::Folder(_, nodes) => {
-                    nodes[n as usize]
-                }
-            };
-            self.found = nodes.clone().map(|n| self.finds(n) && has(n)).collect();
         }
         if !self.passes.is_empty() {
             self.found = nodes
@@ -379,18 +352,18 @@ mod tests {
     fn can_show_only_some() {
         let network = network();
         let mut table = Table::new(&network, false);
-        table.only = Some(Only::Value(1, "git".into()));
+        table.passes = vec![false, true, true, false];
         table.update(&network);
         assert_eq!(table.rows(), [1, 2]);
         assert!(table.is_searching() && !table.finds(0));
         table.search = "serde".into();
         table.update(&network);
         assert_eq!(table.rows(), [2]);
-        table.only = Some(Only::Reach(vec![true, false, true, false]));
+        table.passes = vec![true, false, true, false];
         table.search.clear();
         table.update(&network);
         assert_eq!(table.rows(), [0, 2]);
-        (table.search, table.only) = (String::new(), None);
+        table.passes.clear();
         table.update(&network);
         assert_eq!(table.rows().len(), 4);
     }

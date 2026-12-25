@@ -99,7 +99,7 @@ file becomes a node, and files are linked by what they import.
 Nothing in a repository is run or changed.
 
 - **Folders** are circles, one inside the other. Under **Analyze > Files and Folders**, click
-  a folder to show only what's in it. **Arrange > By Folder** brings this arrangement back after
+  a folder to show only what's in it, and again to show everything. **Arrange > By Folder** brings this arrangement back after
   laying out by links.
 - **Links are**, in the bar at the top, chooses between two kinds. **Imports** runs from a file to those it imports, includes, copies or calls.
 - **Changes together** joins files that the same commits keep changing, stronger
@@ -301,6 +301,7 @@ suits this best, but any links with a direction will do.
 
 Select a node and choose **What needs it** to show only what would be affected if it broke,
 or **What it needs** for the reverse. The choice stays on while you go from node to node.
+Click it again to show everything.
 
 This assumes that everything needed is really needed: the app can't tell an optional
 dependency from a vital one. Links from your own rule have no direction, so they're left out.
@@ -314,6 +315,7 @@ and passes on others, and shows how many. The network changes as you build.
 |---|---|
 | **Start** | Begins with everything, the selected node, or the nodes with a pin |
 | **Filter** | Keeps nodes by name, number of links, or any detail. Dates can be a year, a month or a day. |
+| **Near Selection** | Keeps the selected node and what's linked to it, and follows as you select others |
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
@@ -321,9 +323,13 @@ and passes on others, and shows how many. The network changes as you build.
 
 For example, to see what a change to one folder of a repository could reach, apart from tests:
 
-1. **Add > Filter**: `folder`, `starts with`, `src/engine`.
+1. **Add > Filter**: `folder`, `is in folder`, `src/engine`.
 2. **Add > Follow Links**: `to what needs it`. Drag the number down to `all the way`.
 3. **Add > Filter**: tick `not`, then `name`, `contains`, `test`.
+
+**Clicks elsewhere are boxes too.** Choosing a folder, a community, a circle, **What it needs** or
+**What needs it** adds a box right before the result. Another folder changes that box; a
+community joins it, to show only what's in both. The same click again takes the box out.
 
 **Working with boxes:**
 
