@@ -145,7 +145,7 @@ impl App {
         if lines.is_empty() {
             ui.label("None.");
         } else {
-            panel::list(ui, "differences", 200.0, |ui| {
+            panel::tall_list(ui, "differences", |ui| {
                 for (title, node) in &lines {
                     let is_selected = self.selected == Some(*node);
                     if ui.selectable_label(is_selected, title).clicked() {

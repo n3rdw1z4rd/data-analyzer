@@ -257,7 +257,13 @@ Real data often has no links. Finding them comes before analysing them.
    - Mercurial, Subversion and CVS are tested only on small repositories made for that.
 2. Other network formats: GraphML, GEXF, JSON graphs.
 3. Other tables: Excel, JSON lists, SQLite.
-4. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
+4. **Done:** menus. The left panel had grown too long, so it shows one tool at a time, and
+   every command is in one list that menus and shortcuts share. A menu bar drawn by macOS
+   can use the same list once there's a packaged app.
+5. A node graph for filtering: boxes that each pass on some of the nodes, to fade, hide or
+   colour the rest. Choosing a folder or a community becomes one of those boxes.
+6. A report to help modernize a codebase.
+7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 
 ## Milestones
 

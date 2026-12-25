@@ -13,151 +13,33 @@ use crate::dataset::{Arrangement, Source};
 /// Linked nodes listed for a selection; the rest are counted.
 const MAX_LISTED: usize = 200;
 
-/// A part of the panel that can be folded away.
-fn section(ui: &mut egui::Ui, title: &str, contents: impl FnOnce(&mut egui::Ui)) {
-    egui::CollapsingHeader::new(egui::RichText::new(title).heading())
-        .default_open(true)
-        .show_unindented(ui, contents);
-    ui.separator();
-}
-
 impl App {
-    /// All the controls, from top to bottom.
-    pub(super) fn panel(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        self.network_section(ui);
-        ui.separator();
-        if self.dataset.as_ref().is_some_and(|d| d.files.is_some()) {
-            section(ui, "Files", |ui| self.files_section(ui));
-        }
-        section(ui, "View", |ui| self.view_section(ui));
-        if self.dataset.as_ref().is_some_and(|d| d.versions.is_some()) {
-            section(ui, "Compare", |ui| self.compare_section(ui));
-        }
-        section(ui, "Pins", |ui| self.pins_section(ui));
-        section(ui, "Communities", |ui| self.communities_section(ui));
-        section(ui, "Key nodes", |ui| self.keys_section(ui));
-        section(ui, "Odd ones out", |ui| self.odd_section(ui));
-        section(ui, "Dependencies", |ui| self.layers_section(ui));
-        section(ui, "Axes", |ui| {
-            ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
-        });
-        egui::CollapsingHeader::new("Columns").show(ui, |ui| self.columns_section(ui));
-        egui::CollapsingHeader::new("Speed")
-            .default_open(self.bench.is_some())
-            .show(ui, |ui| self.speed_section(ui));
-        egui::CollapsingHeader::new("Generate a sample").show(ui, |ui| self.sample_section(ui));
-    }
-
-    /// What's open, and opening, saving and laying out.
-    fn network_section(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
+    /// What's open, and what's in it.
+    pub(super) fn network_section(&mut self, ui: &mut egui::Ui) {
         let title = self.dataset.as_ref().map_or("", |d| d.title.as_str());
-        ui.add(egui::Label::new(egui::RichText::new(title).heading()).wrap());
-        if let Some(d) = &self.dataset {
-            let (nodes, links) = (d.node_count(), d.draw_links.len());
-            ui.weak(format!("{nodes} nodes, {links} links"));
-        }
-        ui.add_enabled_ui(!self.busy(), |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Open…").clicked() {
-                    self.choose_file(&ctx);
-                }
-                let hint = "A repository, with its files as nodes";
-                if ui.button("Folder…").on_hover_text(hint).clicked() {
-                    self.choose_folder(&ctx);
-                }
-            });
-            ui.horizontal(|ui| {
-                if ui.button("Save").clicked() {
-                    self.save(&ctx, false);
-                }
-                if ui.button("Save as…").clicked() {
-                    self.save(&ctx, true);
-                }
-            });
-        });
-        match &self.layout {
-            Some(job) => {
-                ui.horizontal(|ui| {
-                    let bar = egui::ProgressBar::new(job.progress()).text("Laying out");
-                    ui.add(bar.desired_width(180.0));
-                    if ui.button("Stop").clicked() {
-                        job.stop();
-                    }
-                });
-            }
-            None => self.arrange_buttons(ui),
-        }
-        self.made_links(ui);
+        ui.add(egui::Label::new(egui::RichText::new(title).strong()).wrap());
         self.table_choice(ui);
         self.history_button(ui);
-        let doing = match (&self.loading, &self.saving) {
-            (Some(_), _) => Some("Opening"),
-            (_, Some(_)) => Some("Saving"),
-            _ => None,
-        };
-        if let Some(doing) = doing {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(doing);
-            });
-        }
-        if let Some(e) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, e);
-        }
-        if let Some(m) = &self.message {
-            ui.weak(m);
-        }
-        let problems = self.dataset.as_ref().map(|d| &d.problems);
-        if let Some(p) = problems.filter(|p| p.count > 0) {
-            let title = egui::RichText::new(format!("{} to check", p.count))
-                .color(ui.visuals().warn_fg_color);
-            egui::CollapsingHeader::new(title)
-                .id_salt("problems")
-                .show(ui, |ui| {
-                    for message in &p.messages {
-                        ui.label(message);
-                    }
-                    if p.count > p.messages.len() {
-                        ui.weak(format!("and {} more", p.count - p.messages.len()));
-                    }
-                });
-        }
-    }
-
-    /// Ways to decide where nodes go.
-    fn arrange_buttons(&mut self, ui: &mut egui::Ui) {
+        self.made_links(ui);
         let Some(d) = &self.dataset else { return };
-        let (has_links, has_places) = (!d.draw_links.is_empty(), d.coordinates.is_some());
-        let has_folders = d.files.is_some();
-        let (arrangement, hidden) = (d.arrangement, d.missing_count());
-        ui.add_enabled_ui(!self.busy(), |ui| {
-            ui.horizontal(|ui| {
-                let hint = "Places linked nodes near each other, using only the links";
-                if has_links && ui.button("Lay out by links").on_hover_text(hint).clicked() {
-                    self.arrange_by_links(&ui.ctx().clone());
-                }
-                let hint = "Keeps files together with others from the same folder";
-                if has_folders && ui.button("By folder").on_hover_text(hint).clicked() {
-                    self.arrange_in_folders();
-                }
-                let hint = "Places nodes by their latitude and longitude";
-                if has_places && ui.button("Put on a globe").on_hover_text(hint).clicked() {
-                    self.arrange_on_globe();
-                }
-            });
-        });
-        if hidden > 0 {
-            let warning = match hidden {
-                1 => "1 node has no value to place it by, so it's hidden".to_string(),
-                _ => format!("{hidden} nodes have no value to place them by, so they're hidden"),
-            };
-            ui.colored_label(ui.visuals().warn_fg_color, warning);
-        }
-        if arrangement == Arrangement::Scattered {
+        if d.arrangement == Arrangement::Scattered {
             ui.weak("There are no links or coordinates, so nodes are scattered at random.");
         }
+        let p = &d.problems;
+        if p.count > 0 {
+            ui.add_space(6.0);
+            let title = format!("{} to check", p.count);
+            ui.colored_label(ui.visuals().warn_fg_color, title);
+            for message in &p.messages {
+                ui.label(message);
+            }
+            if p.count > p.messages.len() {
+                ui.weak(format!("and {} more", p.count - p.messages.len()));
+            }
+        }
+        ui.add_space(6.0);
+        ui.label("Details of each node");
+        self.columns_section(ui);
     }
 
     /// For tables, what each row is. Changing it reads the file again.
@@ -171,7 +53,8 @@ impl App {
         };
         let mut chosen = rows;
         ui.add_enabled_ui(!self.busy(), |ui| {
-            egui::ComboBox::from_label("each row is")
+            ui.label("Each row is");
+            egui::ComboBox::from_id_salt("each row is")
                 .selected_text(word(rows))
                 .show_ui(ui, |ui| {
                     for choice in [Rows::Links, Rows::Nodes] {
@@ -202,20 +85,15 @@ impl App {
             if missing > 0 {
                 about += &format!(", {missing} missing");
             }
-            ui.label(&column.name);
+            ui.label(egui::RichText::new(&column.name).strong());
             ui.weak(format!("  {about}"));
         }
     }
 
     /// How the network is drawn.
-    fn view_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn view_section(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(self.bench.is_none(), |ui| {
-            self.colour_choice(ui);
-            self.size_choice(ui);
-            self.unlinked_choice(ui);
             let s = &mut self.settings;
-            ui.add(egui::Slider::new(&mut self.links_percent, 0.0..=100.0).text("% of links"))
-                .on_hover_text("The strongest links are kept");
             ui.add(
                 egui::Slider::new(&mut s.link_opacity, 0.005..=1.0)
                     .logarithmic(true)
@@ -223,27 +101,21 @@ impl App {
             );
             ui.add(egui::Slider::new(&mut s.link_width, 0.5..=4.0).text("link width"));
             ui.add(egui::Slider::new(&mut s.node_scale, 0.2..=5.0).text("node size"));
-            ui.checkbox(&mut self.show_table, "Table");
-            ui.checkbox(&mut self.show_names, "Names").on_hover_text(
-                "Names of the largest nodes, what a search finds, or the selection's neighbours",
-            );
-            ui.checkbox(&mut self.auto_frame, "Frame the selection")
-                .on_hover_text("Moves to show a selected node with its direct connections");
             ui.checkbox(&mut s.smooth, "Smooth edges");
             ui.checkbox(&mut self.fewer_when_moving, "Fewer links while moving")
                 .on_hover_text("Keeps movement smooth. All links come back when it stops.");
-            ui.checkbox(&mut self.turning, "Orbit by itself");
             ui.checkbox(&mut self.vsync, "Match the display's refresh rate");
         });
     }
 
     /// Which number decides the nodes' sizes.
-    fn size_choice(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn size_choice(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &mut self.dataset else { return };
         let columns = &d.network.columns;
         let mut chosen = d.size_by;
         let shown = chosen.map_or("links", |c| &columns[c].name);
-        egui::ComboBox::from_label("size by")
+        ui.label("Size by");
+        egui::ComboBox::from_id_salt("size by")
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut chosen, None, "links");
@@ -261,7 +133,7 @@ impl App {
     }
 
     /// Whether to show nodes without links, if there are nodes of both kinds.
-    fn unlinked_choice(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn unlinked_choice(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         if d.unlinked == 0 || d.draw_links.is_empty() {
             return;
@@ -276,7 +148,7 @@ impl App {
     }
 
     /// Which detail decides the nodes' colours.
-    fn colour_choice(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn colour_choice(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let columns = &d.network.columns;
         // Either what's different between versions, or a column.
@@ -287,7 +159,8 @@ impl App {
             (_, Some(c)) => &columns[c].name,
             (_, None) => "nothing",
         };
-        egui::ComboBox::from_label("colour by")
+        ui.label("Colour by");
+        egui::ComboBox::from_id_salt("colour by")
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 if d.compared().is_some() {
@@ -407,7 +280,7 @@ impl App {
     }
 
     /// How fast it's drawing, and measuring that properly.
-    fn speed_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn speed_section(&mut self, ui: &mut egui::Ui) {
         let n = self.frames_ms.len().max(1) as f32;
         let avg = self.frames_ms.iter().sum::<f32>() / n;
         if self.turning || self.bench.is_some() {
@@ -438,7 +311,7 @@ impl App {
     }
 
     /// Making a network up, to try things on.
-    fn sample_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn sample_section(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(!self.busy(), |ui| {
             let p = &mut self.planted;
             egui::Grid::new("sample").num_columns(2).show(ui, |ui| {
@@ -464,6 +337,14 @@ impl App {
         });
     }
 }
+
+/// The main list of a tool, as tall as there's room for.
+pub(super) fn tall_list(ui: &mut egui::Ui, id: &str, lines: impl FnOnce(&mut egui::Ui)) {
+    // What can be seen of the panel below here, less room for a button.
+    let room = ui.clip_rect().bottom() - ui.cursor().top() - 60.0;
+    list(ui, id, room.max(200.0), lines);
+}
+
 /// A list in a panel that scrolls both ways, so that long names can be read.
 pub(super) fn list(ui: &mut egui::Ui, id: &str, height: f32, lines: impl FnOnce(&mut egui::Ui)) {
     egui::ScrollArea::both()

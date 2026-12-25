@@ -92,7 +92,7 @@ impl App {
     }
 
     /// Start working out the links for what's ticked, or without the rule's.
-    fn start_rule(&mut self, ctx: &egui::Context, is_removal: bool) {
+    pub(super) fn start_rule(&mut self, ctx: &egui::Context, is_removal: bool) {
         let Some(d) = &self.dataset else { return };
         let network = d.network.clone();
         let keep = d.rule.as_ref().map_or(d.draw_links.len(), |r| r.from);

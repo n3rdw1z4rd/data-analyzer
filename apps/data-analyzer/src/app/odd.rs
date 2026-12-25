@@ -49,7 +49,8 @@ impl App {
         let old = d.oddities.clone();
         let mut chosen = by;
         ui.add_enabled_ui(self.can_find(), |ui| {
-            egui::ComboBox::from_label("groups")
+            ui.label("Groups");
+            egui::ComboBox::from_id_salt("groups")
                 .selected_text(&columns[by].name)
                 .show_ui(ui, |ui| {
                     for (i, column) in columns.iter().enumerate() {
@@ -142,7 +143,7 @@ impl App {
                     luck. And there may be good reasons for the rest. Most surprising first.";
         ui.weak("Leads to check, not verdicts.").on_hover_text(hint);
         let mut go_to = None;
-        panel::list(ui, "odd", 220.0, |ui| {
+        panel::tall_list(ui, "odd", |ui| {
             for (title, why, node) in &lines {
                 let is_selected = self.selected == Some(*node);
                 let line = ui.selectable_label(is_selected, title);

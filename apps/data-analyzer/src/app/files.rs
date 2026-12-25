@@ -30,20 +30,6 @@ impl App {
         let commits = files.repository.commits.len();
         ui.weak(format!("{system}, {} commits", with_commas(commits as u64)));
         let has_commits = commits > 0;
-        let now = files.wires;
-        let mut chosen = now;
-        ui.label("Links are");
-        ui.add_enabled_ui(!self.busy(), |ui| {
-            ui.radio_value(&mut chosen, Wires::Imports, "imports")
-                .on_hover_text("From each file to the files it imports, includes or uses");
-            ui.add_enabled_ui(has_commits, |ui| {
-                ui.radio_value(&mut chosen, Wires::Together, "changes together")
-                    .on_hover_text(
-                        "Between files that the same commits keep changing. That can be \
-                         chance: it doesn't show that one affects the other.",
-                    );
-            });
-        });
 
         // Worked out once for each version.
         if self
@@ -90,19 +76,50 @@ impl App {
         };
         let mut clicked = None;
         ui.label("Folders");
-        panel::list(ui, "folders", 260.0, |ui| {
+        panel::tall_list(ui, "folders", |ui| {
             folder_tree(ui, files, 0, shown.as_deref(), &mut clicked);
         });
 
-        if chosen != now {
-            self.set_wires(chosen);
-        }
         if let Some([a, b]) = pair {
             self.go_to(a);
             self.commits_with = Some(b);
         }
         if let Some(folder) = clicked {
             self.show_folder(folder, shown.as_deref());
+        }
+    }
+
+    /// For repositories, what a link between files means.
+    pub(super) fn wires_choice(&mut self, ui: &mut egui::Ui) {
+        let Some(files) = self.dataset.as_ref().and_then(|d| d.files.as_ref()) else {
+            return;
+        };
+        let has_commits = !files.repository.commits.is_empty();
+        let now = files.wires;
+        let mut chosen = now;
+        let word = |wires| match wires {
+            Wires::Imports => "imports",
+            Wires::Together => "changes together",
+        };
+        ui.label("Links are");
+        ui.add_enabled_ui(!self.busy(), |ui| {
+            egui::ComboBox::from_id_salt("links are")
+                .selected_text(word(now))
+                .width(150.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen, Wires::Imports, word(Wires::Imports))
+                        .on_hover_text("From each file to the files it imports, includes or uses");
+                    ui.add_enabled_ui(has_commits, |ui| {
+                        ui.selectable_value(&mut chosen, Wires::Together, word(Wires::Together))
+                            .on_hover_text(
+                                "Between files that the same commits keep changing. That can be \
+                                 chance: it doesn't show that one affects the other.",
+                            );
+                    });
+                });
+        });
+        if chosen != now {
+            self.set_wires(chosen);
         }
     }
 

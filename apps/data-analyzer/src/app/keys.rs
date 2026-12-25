@@ -146,7 +146,7 @@ impl App {
         }
         // Numbers go first, all as wide as the longest, so they stay in view.
         let width = lines.iter().map(|l| l.1.len()).max().unwrap_or(0);
-        panel::list(ui, "key nodes", 200.0, |ui| {
+        panel::tall_list(ui, "key nodes", |ui| {
             for (title, value, node) in &lines {
                 ui.horizontal(|ui| {
                     ui.weak(format!("{value:>width$}"));

@@ -13,6 +13,7 @@ mod jobs;
 mod key_nodes;
 mod oddities;
 mod pins;
+mod recent;
 mod repository;
 mod rescue;
 mod table;

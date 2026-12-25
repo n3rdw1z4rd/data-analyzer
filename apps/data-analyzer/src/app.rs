@@ -1,14 +1,18 @@
 //! The window: what it remembers, and what happens each frame.
 //!
 //! - `arrange`: where nodes go, and when they show.
+//! - `bars`: how things look, and what's going on.
 //! - `files`: a repository's files, their folders and commits.
 //! - `matching`: connecting nodes with similar details.
+//! - `menu`: the menus, and every command in them.
 //! - `navigate`: where the camera looks.
-//! - `panel`: the controls on the left.
+//! - `panel`: what's in some of the tools, and the selected node.
 //! - `rule`: turning what's ticked into links between all nodes.
+//! - `tools`: the panel on the left, with one tool at a time.
 //! - `view`: the 3D view.
 
 mod arrange;
+mod bars;
 mod communities;
 mod compare;
 mod files;
@@ -16,11 +20,13 @@ mod finding;
 mod keys;
 mod layers;
 mod matching;
+mod menu;
 mod navigate;
 mod odd;
 mod panel;
 mod pins;
 mod rule;
+mod tools;
 mod versions;
 mod view;
 
@@ -41,6 +47,7 @@ use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
+use crate::recent::Recent;
 use crate::repository::Hidden;
 use crate::rescue;
 use crate::table::Table;
@@ -58,6 +65,9 @@ pub struct App {
     /// Settings for generating a sample.
     planted: Planted,
     loading: Option<Job<Dataset>>,
+    /// The file or folder being opened, to remember once it's open.
+    opening: Option<PathBuf>,
+    recent: Recent,
     saving: Option<Job<PathBuf>>,
     /// The state of the pins that are being saved.
     saving_pins: u32,
@@ -121,6 +131,14 @@ pub struct App {
     links_percent: f32,
     show_names: bool,
     show_table: bool,
+    show_legend: bool,
+    /// Show details of the selected node on the right.
+    show_selection: bool,
+    /// Show a tool on the left.
+    show_tools: bool,
+    tool: tools::Tool,
+    /// A menu or list was open when this frame began, so Esc is meant for that.
+    menu_open: bool,
     /// Draw fewer links while the view moves, to keep it smooth.
     fewer_when_moving: bool,
     detail: Detail,
@@ -186,6 +204,8 @@ impl App {
             renderer,
             planted: planted.clone(),
             loading: None,
+            opening: None,
+            recent: Recent::load(),
             saving: None,
             saving_pins: 0,
             leaving: None,
@@ -222,6 +242,11 @@ impl App {
             links_percent: 100.0,
             show_names: true,
             show_table: !bench,
+            show_legend: true,
+            show_selection: true,
+            show_tools: true,
+            tool: tools::Tool::Network,
+            menu_open: false,
             fewer_when_moving: true,
             detail: Detail::new(),
             moved: None,
@@ -260,6 +285,12 @@ impl App {
     fn start_loading(&mut self, ctx: &egui::Context, source: Source) {
         self.error = None;
         self.message = None;
+        self.opening = match &source {
+            Source::File(path) | Source::Table(path, _) | Source::Repository(path) => {
+                Some(path.clone())
+            }
+            _ => None,
+        };
         self.loading = Some(Job::start(ctx, move || {
             Dataset::load(&source).map_err(|e| match &source {
                 Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
@@ -467,8 +498,12 @@ impl App {
     fn receive(&mut self, ctx: &egui::Context) {
         if let Some(result) = self.loading.as_ref().and_then(Job::poll) {
             self.loading = None;
-            if let Err(e) = result.and_then(|d| self.show(ctx, d)) {
-                self.error = Some(e);
+            let opening = self.opening.take();
+            match (result.and_then(|d| self.show(ctx, d)), opening) {
+                (Err(e), _) => self.error = Some(e),
+                // A measurement isn't somebody's work to come back to.
+                (Ok(()), Some(path)) if !self.quit_after_bench => self.recent.add(&path),
+                _ => {}
             }
             if self.quit_after_bench && self.dataset.is_none() {
                 let error = self.error.as_deref().unwrap_or("no network");
@@ -481,6 +516,7 @@ impl App {
             match result {
                 Ok(path) => {
                     self.message = Some(format!("Saved {}", path.display()));
+                    self.recent.add(&path);
                     if let Some(d) = &mut self.dataset {
                         d.title = path
                             .file_stem()
@@ -568,6 +604,7 @@ impl App {
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         self.dataset = Some(dataset);
+        self.settle_tool();
         self.jump_to_fit();
         self.restore_view(&view);
         Ok(())
@@ -659,21 +696,7 @@ impl App {
             self.open(ctx, dropped);
             return;
         }
-        // Command on a Mac, Control elsewhere.
-        let pressed = |key| {
-            let shortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key);
-            ctx.input_mut(|i| i.consume_shortcut(&shortcut))
-        };
-        if pressed(egui::Key::O) {
-            self.choose_file(ctx);
-        } else if pressed(egui::Key::S) {
-            self.save(ctx, false);
-        } else if pressed(egui::Key::F) {
-            self.show_table = true;
-            if let Some(table) = &mut self.table {
-                table.focus_search = true;
-            }
-        }
+        self.run_shortcuts(ctx);
     }
 
     /// The table of nodes under the 3D view.
@@ -754,6 +777,7 @@ impl eframe::App for App {
         self.receive_rule(&ctx);
         self.receive_finding(&ctx);
         self.shortcuts(&ctx);
+        self.menu_open = egui::Popup::is_any_open(&ctx);
         self.renderer.update(&self.gpu.device);
         let gpu_ms = self.renderer.take_gpu_ms();
         self.gpu_ms = gpu_ms.or(self.gpu_ms);
@@ -783,22 +807,21 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
-        egui::Panel::left("controls")
-            .default_size(300.0)
-            .show(ui, |ui| {
-                scroll_both_ways(ui, |ui| self.panel(ui));
+        // A measurement shows only itself, so that nothing else takes time.
+        let measuring = self.bench.is_some();
+        if measuring {
+            self.tool = tools::Tool::Speed;
+        } else {
+            egui::Panel::top("menus").show(ui, |ui| self.menu_bar(ui));
+            egui::Panel::top("looks").show(ui, |ui| {
+                ui.add_space(3.0);
+                self.look_bar(ui);
+                ui.add_space(3.0);
             });
-        // Always there, even with nothing selected, so that selecting something
-        // doesn't resize the view.
-        if self.bench.is_none() {
-            egui::Panel::right("selection")
-                .default_size(300.0)
-                .show(ui, |ui| {
-                    ui.add_space(6.0);
-                    ui.heading("Selection");
-                    scroll_both_ways(ui, |ui| self.selection_section(ui));
-                });
+            egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         }
+        // Panels take their room in this order: those at the bottom go first, to be as
+        // wide as the window, and the ones at the sides end where they begin.
         if self.show_table && self.bench.is_none() {
             egui::Panel::bottom("table")
                 .resizable(true)
@@ -827,6 +850,30 @@ impl eframe::App for App {
                 self.version_strip(ui);
                 ui.add_space(4.0);
             });
+        }
+        if self.show_tools || measuring {
+            egui::Panel::left("tools")
+                .default_size(300.0)
+                .show(ui, |ui| {
+                    if !measuring {
+                        self.tool_header(ui);
+                    }
+                    // Each tool stays scrolled to where it was.
+                    ui.push_id(self.tool.title(), |ui| {
+                        scroll_both_ways(ui, |ui| self.tool_contents(ui));
+                    });
+                });
+        }
+        // There even with nothing selected, so that selecting something doesn't
+        // resize the view.
+        if self.show_selection && !measuring {
+            egui::Panel::right("selection")
+                .default_size(300.0)
+                .show(ui, |ui| {
+                    ui.add_space(6.0);
+                    ui.heading("Selection");
+                    scroll_both_ways(ui, |ui| self.selection_section(ui));
+                });
         }
         egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
 
