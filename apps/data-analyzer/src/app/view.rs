@@ -7,7 +7,6 @@ use eframe::{egui, wgpu};
 use glam::Vec2;
 
 use super::App;
-use crate::colour::swatch;
 use crate::detail::matching_opacity;
 
 /// The view counts as moving until it has kept still for this long, in seconds.
@@ -25,8 +24,16 @@ impl App {
     /// The 3D view: camera, picture, pointer and legend.
     pub(super) fn view(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let (rect, response) =
-            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        // Leave a strip along the sides to the panels, so that their edges can be
+        // caught from here too.
+        let edge = ui.style().interaction.resize_grab_radius_side;
+        let inner = rect.shrink(edge);
+        let response = ui.interact(
+            inner,
+            ui.scope_id().with("3D view"),
+            egui::Sense::click_and_drag(),
+        );
         let ratio = ctx.pixels_per_point();
         let size = [rect.width(), rect.height()].map(|v| (v * ratio).round() as u32);
         if size.contains(&0) {
@@ -320,17 +327,21 @@ impl App {
             .interactable(false)
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    // Stay inside the 3D view.
+                    ui.set_max_width(rect.width() - 40.0);
                     if let Some(column) = colouring.column {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(&d.network.columns[column].name);
                             for (i, group) in colouring.groups.iter().enumerate() {
-                                swatch(ui, colouring.of_group(i));
-                                let short: String = group.chars().take(MAX_LEGEND).collect();
-                                ui.label(short);
+                                let mut short: String = group.chars().take(MAX_LEGEND).collect();
+                                if short.len() < group.len() {
+                                    short.push('…');
+                                }
+                                ui.label(entry(ui, colouring.of_group(i), &short));
                             }
                             if colouring.others {
-                                swatch(ui, colouring.of_group(colouring.groups.len()));
-                                ui.label("others");
+                                let grey = colouring.of_group(colouring.groups.len());
+                                ui.label(entry(ui, grey, "others"));
                             }
                         });
                     }
@@ -339,4 +350,17 @@ impl App {
                 });
             });
     }
+}
+
+/// A coloured dot and a name, as one piece of text so that a line can't break
+/// between them.
+fn entry(ui: &egui::Ui, [r, g, b]: [u8; 3], name: &str) -> egui::text::LayoutJob {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let format = |color| egui::TextFormat::simple(font.clone(), color);
+    let mut text = egui::text::LayoutJob::default();
+    text.append("●", 0.0, format(egui::Color32::from_rgb(r, g, b)));
+    // This kind of space doesn't allow a break either.
+    let name = format!("\u{a0}{}", name.replace(' ', "\u{a0}"));
+    text.append(&name, 0.0, format(ui.visuals().text_color()));
+    text
 }

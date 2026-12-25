@@ -8,6 +8,10 @@
 //! - `view`: the 3D view.
 
 mod arrange;
+mod communities;
+mod finding;
+mod keys;
+mod layers;
 mod matching;
 mod navigate;
 mod panel;
@@ -18,6 +22,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use da_analysis::layers::Toward;
 use da_core::generate::Planted;
 use da_render::{FrameInput, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
@@ -28,6 +33,7 @@ use crate::colour::{Colouring, FADED, best_column};
 use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
+use crate::key_nodes::Measure;
 use crate::table::Table;
 use crate::timeline::Timeline;
 
@@ -59,6 +65,18 @@ pub struct App {
     matching: matching::Matching,
     /// Links for everyone, being worked out.
     rule: rule::Rule,
+    /// An analysis going on in the background.
+    finding: finding::Finding,
+    /// How fine the communities to look for are.
+    communities_detail: f64,
+    /// Which list of key nodes is showing.
+    key_list: keys::List,
+    /// Which way links point: to what's needed, or to what needs it.
+    links_reversed: bool,
+    /// Which list of dependencies is showing.
+    layer_list: layers::List,
+    /// Show only what the selected node needs, or what needs it.
+    reach: Option<Toward>,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -144,6 +162,12 @@ impl App {
             timeline: None,
             matching: matching::Matching::default(),
             rule: rule::Rule::default(),
+            finding: finding::Finding::default(),
+            communities_detail: 1.0,
+            key_list: keys::List::Nodes(Measure::Paths),
+            links_reversed: false,
+            layer_list: layers::List::NeededBy,
+            reach: None,
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -260,6 +284,18 @@ impl App {
             if let Some(rule) = &d.rule {
                 put("rule links from", rule.from.to_string());
                 put("rule", rule.text.clone());
+            }
+            if let Some(groups) = &d.groups {
+                groups.save(&d.network, &mut put);
+            }
+            if let Some(keys) = &d.keys {
+                keys.save(&d.network, &mut put);
+            }
+            if let Some(layering) = &d.layering {
+                layering.save(&d.network, &mut put);
+            }
+            if let Some(column) = d.size_by {
+                put("size by", d.network.columns[column].name.clone());
             }
             self.matching.save(&mut put);
             put("hide unlinked", d.hides_unlinked().to_string());
@@ -414,6 +450,10 @@ impl App {
         )));
         self.matching = matching::Matching::new(&dataset);
         self.forget_rule();
+        self.finding.stop();
+        self.reach = None;
+        self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
+        self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
@@ -441,6 +481,7 @@ impl App {
         }
         self.selected = node;
         self.scan();
+        self.follow_reach();
     }
 
     /// One step of a running measurement.
@@ -589,6 +630,7 @@ impl eframe::App for App {
 
         self.receive(&ctx);
         self.receive_rule(&ctx);
+        self.receive_finding(&ctx);
         self.shortcuts(&ctx);
         self.renderer.update(&self.gpu.device);
         let gpu_ms = self.renderer.take_gpu_ms();
@@ -637,8 +679,13 @@ impl eframe::App for App {
         if self.show_table && self.bench.is_none() {
             egui::Panel::bottom("table")
                 .resizable(true)
+                // Room for the search, the headings and a row or two.
+                .min_size(100.0)
                 .default_size(230.0)
                 .show(ui, |ui| {
+                    // Panels shrink to what's in them, and there's nothing in this one
+                    // while a file opens. Keep the size it was given.
+                    ui.set_min_height(ui.available_height());
                     ui.add_space(6.0);
                     self.table(ui);
                 });

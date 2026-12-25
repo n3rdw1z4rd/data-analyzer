@@ -67,8 +67,24 @@ impl Matching {
             ticked: None,
             found: None,
         };
+        // Being placed with the same certainty, being as important or needing as many, says nothing
+        // about two nodes.
+        let certainty = dataset.groups.iter().map(|g| g.certainty);
+        let important = dataset.keys.iter().flat_map(|k| k.columns);
+        let needs = dataset
+            .layering
+            .iter()
+            .flat_map(|l| l.columns[1..].to_vec());
+        let counted = certainty.chain(important).chain(needs);
+        let senseless: Vec<Source> = counted.map(Source::Column).collect();
+        let makes_sense = |field: &&Field| !senseless.contains(&field.source);
         Self {
-            choices: dataset.fields.iter().map(choice).collect(),
+            choices: dataset
+                .fields
+                .iter()
+                .filter(makes_sense)
+                .map(choice)
+                .collect(),
             ..Self::default()
         }
     }

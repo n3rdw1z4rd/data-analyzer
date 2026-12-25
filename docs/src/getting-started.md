@@ -105,6 +105,66 @@ that way. It counts them first, and nothing changes until you press **Make links
 
 The rule and its links are saved with the project.
 
+## Find communities
+
+**Find communities** looks for groups of nodes with more links between them than chance
+would give. It works on any links, whether from the file or your own rule, and stronger
+links count for more. Direction doesn't matter.
+
+- Each community is named after its busiest node, with its size and how **certain** it is:
+  how much of it comes back when the search is repeated from other random starts.
+- Where most of a community shares a detail that's rare elsewhere, the list says so, such
+  as "97% region: America".
+- Click one to show only its nodes. Click it again to show everyone.
+- **Detail** sets how fine the groups are. Higher finds more, smaller ones.
+- The **score** is compared with the same search on shuffled links. Random links have some
+  groups too, so a score near that means there's little to see, and the app says so.
+
+The result is two ordinary columns, **found community** and **community certainty**. You can
+colour by them, put them on an axis, search them and save them. They're marked as outdated
+when a rule changes the links.
+
+Communities are a way of looking, not a fact: another level of detail gives other groups.
+
+## Find key nodes
+
+**Find key nodes** ranks nodes in three ways, and lists the links that something hangs on:
+
+- **Paths:** how many of all shortest paths go through a node. High ones connect groups
+  that would otherwise be far apart, even if they have few links themselves.
+- **Influence:** a node's share, which is higher if influential nodes link to it. In a
+  network of dependencies, that's what everything ends up relying on.
+- **Cuts off:** how many nodes would lose touch with the rest if this one were gone.
+- **Links:** the same for a single connection between two nodes.
+
+Click a line to go to that node. The selection panel then says how much depends on it.
+Nodes are sized by paths afterwards; **size by**, under View, changes that to links or any
+column of numbers.
+
+Only influence looks at the direction and strength of links. The others follow links both
+ways, so for dependencies "cuts off" doesn't mean "would break". In big networks, paths start
+from a random sample of nodes, and the list says so.
+
+## See what depends on what
+
+**Find layers** sorts a network of dependencies from the ground up. Nodes that need nothing
+are in layer 0, and every other node is one layer above the highest it needs. A `Cargo.lock`
+suits this best, but any links with a direction will do.
+
+- Set **a link leads to** first, so the app knows which way links point. In a `Cargo.lock`
+  it's what's needed.
+- **Arrange in layers** makes height the layer, while links decide the rest.
+- **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
+  many need them.
+- **Circles** are nodes that all need each other. They share a layer. If most of the network
+  is one circle, there's hardly any order to find. The app says so, and leaves the sizes alone.
+
+Select a node and choose **What needs it** to show only what would be affected if it broke,
+or **What it needs** for the reverse. The choice stays on while you go from node to node.
+
+This assumes that everything needed is really needed: the app can't tell an optional
+dependency from a vital one. Links from your own rule have no direction, so they're left out.
+
 ## Choose what decides positions
 
 Under **Axes**, each of x, y and z can be:
@@ -171,7 +231,7 @@ A selected node and its links show through whatever is in front of them.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
 - **Size** grows with a node's number of links.
-- **Names** are those of the busiest nodes, what a search found, or the selected node's
+- **Names** are those of the largest nodes, what a search found, or the selected node's
   neighbours.
 - **% of links** keeps the strongest. Lower it when the middle turns to haze.
 

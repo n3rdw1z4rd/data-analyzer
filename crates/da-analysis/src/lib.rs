@@ -2,14 +2,21 @@
 //!
 //! - [`alike`]: finds nodes with similar details.
 //! - [`axes`]: turns columns into positions along x, y and z.
+//! - [`communities`]: finds groups of nodes that belong together.
+//! - [`keys`]: finds the nodes that matter most to a network.
+//! - [`layers`]: sorts dependencies into layers, and finds what goes in circles.
 //! - [`layout`]: gives nodes places, so linked ones end up near each other.
 //! - [`place`]: puts nodes on a globe, or anywhere, without using links.
+//! - [`rule`]: links every pair of nodes with similar details.
 //!
 //! Work here can take a while, so it takes a callback to report progress and to
 //! be told to stop.
 
 pub mod alike;
 pub mod axes;
+pub mod communities;
+pub mod keys;
+pub mod layers;
 pub mod layout;
 mod octree;
 pub mod place;

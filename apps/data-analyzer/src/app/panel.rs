@@ -13,18 +13,27 @@ use crate::dataset::{Arrangement, Source};
 /// Linked nodes listed for a selection; the rest are counted.
 const MAX_LISTED: usize = 200;
 
+/// A part of the panel that can be folded away.
+fn section(ui: &mut egui::Ui, title: &str, contents: impl FnOnce(&mut egui::Ui)) {
+    egui::CollapsingHeader::new(egui::RichText::new(title).heading())
+        .default_open(true)
+        .show_unindented(ui, contents);
+    ui.separator();
+}
+
 impl App {
     /// All the controls, from top to bottom.
     pub(super) fn panel(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         self.network_section(ui);
         ui.separator();
-        ui.heading("View");
-        self.view_section(ui);
-        ui.separator();
-        ui.heading("Axes");
-        ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
-        ui.separator();
+        section(ui, "View", |ui| self.view_section(ui));
+        section(ui, "Communities", |ui| self.communities_section(ui));
+        section(ui, "Key nodes", |ui| self.keys_section(ui));
+        section(ui, "Dependencies", |ui| self.layers_section(ui));
+        section(ui, "Axes", |ui| {
+            ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
+        });
         egui::CollapsingHeader::new("Columns").show(ui, |ui| self.columns_section(ui));
         egui::CollapsingHeader::new("Speed")
             .default_open(self.bench.is_some())
@@ -182,6 +191,7 @@ impl App {
     fn view_section(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(self.bench.is_none(), |ui| {
             self.colour_choice(ui);
+            self.size_choice(ui);
             self.unlinked_choice(ui);
             let s = &mut self.settings;
             ui.add(egui::Slider::new(&mut self.links_percent, 0.0..=100.0).text("% of links"))
@@ -195,7 +205,7 @@ impl App {
             ui.add(egui::Slider::new(&mut s.node_scale, 0.2..=5.0).text("node size"));
             ui.checkbox(&mut self.show_table, "Table");
             ui.checkbox(&mut self.show_names, "Names").on_hover_text(
-                "Names of the busiest nodes, what a search finds, or the selection's neighbours",
+                "Names of the largest nodes, what a search finds, or the selection's neighbours",
             );
             ui.checkbox(&mut self.auto_frame, "Frame the selection")
                 .on_hover_text("Moves to show a selected node with its direct connections");
@@ -205,6 +215,29 @@ impl App {
             ui.checkbox(&mut self.turning, "Orbit by itself");
             ui.checkbox(&mut self.vsync, "Match the display's refresh rate");
         });
+    }
+
+    /// Which number decides the nodes' sizes.
+    fn size_choice(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &mut self.dataset else { return };
+        let columns = &d.network.columns;
+        let mut chosen = d.size_by;
+        let shown = chosen.map_or("links", |c| &columns[c].name);
+        egui::ComboBox::from_label("size by")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen, None, "links");
+                for (i, column) in columns.iter().enumerate() {
+                    if matches!(column.values, Values::Number(_)) {
+                        ui.selectable_value(&mut chosen, Some(i), &column.name);
+                    }
+                }
+            });
+        if chosen != d.size_by {
+            d.size_by = chosen;
+            d.resize();
+            self.recolour();
+        }
     }
 
     /// Whether to show nodes without links, if there are nodes of both kinds.
@@ -264,6 +297,11 @@ impl App {
         if self.timeline.as_ref().is_some_and(|t| !t.shows(node)) {
             ui.weak("It isn't shown at this moment.");
         }
+        let keys = d.keys.as_ref().filter(|k| !k.outdated);
+        if let Some(about) = keys.and_then(|k| k.about(&d.network, node)) {
+            ui.label(about);
+        }
+        self.node_layer(ui, node);
         self.details(ui, node);
         // Clicking a match may have selected another.
         let Some(d) = self

@@ -3,9 +3,13 @@
 mod app;
 mod bench;
 mod colour;
+mod columns;
 mod dataset;
+mod dependencies;
 mod detail;
+mod groups;
 mod jobs;
+mod key_nodes;
 mod table;
 mod timeline;
 

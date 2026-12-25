@@ -195,8 +195,9 @@ impl App {
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
         };
-        // Its places came from the old links.
+        // Its places came from the old links, and so would any communities.
         self.layout = None;
+        self.finding.stop();
         let hid_some = d.hides_unlinked();
         d.relink(proposal.linked.network, proposal.looks, proposal.rule);
         table.links_changed(&d.network, d.rule.is_some());
