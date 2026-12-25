@@ -126,6 +126,25 @@ when a rule changes the links.
 
 Communities are a way of looking, not a fact: another level of detail gives other groups.
 
+## Find key nodes
+
+**Find key nodes** ranks nodes in three ways, and lists the links that something hangs on:
+
+- **Paths:** how many of all shortest paths go through a node. High ones connect groups
+  that would otherwise be far apart, even if they have few links themselves.
+- **Influence:** a node's share, which is higher if influential nodes link to it. In a
+  network of dependencies, that's what everything ends up relying on.
+- **Cuts off:** how many nodes would lose touch with the rest if this one were gone.
+- **Links:** the same for a single connection between two nodes.
+
+Click a line to go to that node. The selection panel then says how much depends on it.
+Nodes are sized by paths afterwards; **size by**, under View, changes that to links or any
+column of numbers.
+
+Only influence looks at the direction and strength of links. The others follow links both
+ways, so for dependencies "cuts off" doesn't mean "would break". In big networks, paths start
+from a random sample of nodes, and the list says so.
+
 ## Choose what decides positions
 
 Under **Axes**, each of x, y and z can be:
@@ -192,7 +211,7 @@ A selected node and its links show through whatever is in front of them.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
 - **Size** grows with a node's number of links.
-- **Names** are those of the busiest nodes, what a search found, or the selected node's
+- **Names** are those of the largest nodes, what a search found, or the selected node's
   neighbours.
 - **% of links** keeps the strongest. Lower it when the middle turns to haze.
 

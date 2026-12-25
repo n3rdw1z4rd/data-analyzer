@@ -67,9 +67,12 @@ impl Matching {
             ticked: None,
             found: None,
         };
-        // Being placed with the same certainty says nothing about two nodes.
-        let certainty = dataset.groups.as_ref().map(|g| Source::Column(g.certainty));
-        let makes_sense = |field: &&Field| Some(field.source) != certainty;
+        // Being placed with the same certainty, or being as important, says nothing
+        // about two nodes.
+        let certainty = dataset.groups.iter().map(|g| g.certainty);
+        let important = dataset.keys.iter().flat_map(|k| k.columns);
+        let senseless: Vec<Source> = certainty.chain(important).map(Source::Column).collect();
+        let makes_sense = |field: &&Field| !senseless.contains(&field.source);
         Self {
             choices: dataset
                 .fields

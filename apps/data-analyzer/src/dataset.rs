@@ -13,6 +13,7 @@ use da_io::{Problems, Project, Rows};
 use glam::Vec3;
 
 use crate::groups::Groups;
+use crate::key_nodes::{KeyNodes, top};
 
 /// The ending of saved projects.
 pub const PROJECT: &str = "network";
@@ -157,6 +158,8 @@ pub struct Dataset {
     pub rule: Option<RuleLinks>,
     /// The communities that were found, if any.
     pub groups: Option<Groups>,
+    /// The key nodes that were found, if any.
+    pub keys: Option<KeyNodes>,
     /// What decided the nodes' places.
     pub arrangement: Arrangement,
     /// What decides x, y and z, used when arranged along axes.
@@ -178,11 +181,15 @@ pub struct Dataset {
     /// Whether the nodes still need proper places.
     pub needs_layout: bool,
     pub positions: Vec<[f32; 4]>,
-    /// Each node's size: bigger with more links.
+    /// The column that decides the nodes' sizes, instead of their links.
+    pub size_by: Option<usize>,
+    /// The sizes and the largest nodes going by links.
+    by_links: (Vec<f32>, Vec<u32>),
+    /// Each node's size.
     pub radii: Vec<f32>,
     /// Links strongest first, so drawing only the first ones keeps those.
     pub draw_links: Vec<[u32; 2]>,
-    /// The nodes with the most links, busiest first.
+    /// The largest nodes, largest first.
     pub landmarks: Vec<u32>,
     /// The nodes' average place, and a radius around it that holds nearly all.
     pub centre: Vec3,
@@ -234,6 +241,12 @@ impl Dataset {
                     (from < dataset.draw_links.len()).then_some(RuleLinks { from, text })
                 });
                 dataset.groups = Groups::restore(&dataset.network, &dataset.summaries, &view);
+                dataset.keys = KeyNodes::restore(&dataset.network, &view);
+                dataset.size_by = view.get("size by").and_then(|name| {
+                    let mut columns = dataset.network.columns.iter();
+                    columns.position(|c| c.name == *name)
+                });
+                dataset.resize();
                 dataset.saved_at = Some(path.clone());
                 dataset.view = view;
                 Ok(dataset)
@@ -281,6 +294,7 @@ impl Dataset {
             arrangement: Arrangement::Links,
             rule: None,
             groups: None,
+            keys: None,
             along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
             } else {
@@ -294,6 +308,8 @@ impl Dataset {
             hidden: vec![false; network.names.len()],
             needs_layout: false,
             positions: Vec::new(),
+            size_by: None,
+            by_links: (looks.radii.clone(), looks.landmarks.clone()),
             radii: looks.radii,
             draw_links: looks.draw_links,
             landmarks: looks.landmarks,
@@ -309,17 +325,40 @@ impl Dataset {
     /// Give the same nodes other links. They stay where they are.
     pub fn relink(&mut self, network: Network, looks: Looks, rule: Option<RuleLinks>) {
         self.network = Arc::new(network);
-        self.radii = looks.radii;
+        self.by_links = (looks.radii, looks.landmarks);
         self.draw_links = looks.draw_links;
-        self.landmarks = looks.landmarks;
         self.unlinked = looks.unlinked;
         self.rule = rule;
         if let Some(groups) = &mut self.groups {
             groups.outdated = true;
         }
+        if let Some(keys) = &mut self.keys {
+            keys.outdated = true;
+        }
+        self.resize();
         self.update_hidden();
         // The centre depends on who's shown.
         self.move_to(self.positions.clone());
+    }
+
+    /// Give the nodes the sizes that `size_by` says.
+    pub fn resize(&mut self) {
+        (self.radii, self.landmarks) = self.by_links.clone();
+        let Some(column) = self.size_by else { return };
+        let Values::Number(values) = &self.network.columns[column].values else {
+            return;
+        };
+        let most = values.iter().flatten().copied().fold(0.0, f64::max);
+        if most <= 0.0 {
+            return;
+        }
+        // The largest is as large as it would be otherwise. Unknown values and
+        // those below 0 are smallest.
+        let least = 0.12;
+        let range = self.radii.iter().copied().fold(1.0, f32::max) - least;
+        let size = |v: &Option<f64>| (v.unwrap_or(0.0).max(0.0) / most).sqrt() as f32;
+        self.radii = values.iter().map(|v| least + range * size(v)).collect();
+        self.landmarks = top(&self.network, column, LANDMARKS);
     }
 
     /// Scatter the nodes at random, for lack of anything better.
@@ -768,6 +807,31 @@ mod tests {
         let places = vec![[7.0, 8.0, 9.0, 0.0]; 4];
         d.place_on_axes(along, places);
         assert_eq!(d.place(2), Vec3::new(d.half_size(), 8.0, 0.0));
+    }
+
+    #[test]
+    fn sizes_can_come_from_a_column() {
+        let mut d = towns();
+        let by_links = d.radii.clone();
+        d.size_by = d.network.columns.iter().position(|c| c.name == "size");
+        d.resize();
+        let Values::Number(sizes) = &d.network.columns[d.size_by.unwrap()].values else {
+            panic!("sizes are numbers");
+        };
+        let largest = d.landmarks[0] as usize;
+        assert!(
+            sizes
+                .iter()
+                .flatten()
+                .all(|s| *s <= sizes[largest].unwrap())
+        );
+        assert_eq!(d.radii[largest], 1.0);
+        // Without a value it's small, but there.
+        let unknown = sizes.iter().position(Option::is_none).unwrap();
+        assert_eq!(d.radii[unknown], 0.12);
+        d.size_by = None;
+        d.resize();
+        assert_eq!(d.radii, by_links);
     }
 
     #[test]

@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 
 use da_analysis::communities::{Communities, NONE, Search, typical};
-use da_core::{Column, Network, Summary, Values};
+use da_core::{Network, Summary, Values};
+
+use crate::columns::put;
 
 /// What the columns are called.
 const COMMUNITY: &str = "found community";
@@ -63,23 +65,8 @@ impl Groups {
                     .collect(),
             ),
         ];
-        let titles = [COMMUNITY, CERTAINTY];
         let places = old.map(|old| [old.column, old.certainty]);
-        let mut at = [0; 2];
-        for (i, values) in columns.into_iter().enumerate() {
-            at[i] = match places {
-                // In the same place, so whatever refers to it still does.
-                Some(places) => {
-                    network.columns[places[i]].values = values;
-                    places[i]
-                }
-                None => {
-                    let name = unused(network, titles[i]);
-                    network.columns.push(Column { name, values });
-                    network.columns.len() - 1
-                }
-            };
-        }
+        let at = put(network, places, [COMMUNITY, CERTAINTY], columns);
         let mut groups = Self {
             column: at[0],
             certainty: at[1],
@@ -201,17 +188,9 @@ fn names(network: &Network, found: &Communities) -> Vec<String> {
     busiest.iter().zip(1..).map(name).collect()
 }
 
-/// `name`, with a number if the network already has a column of that name.
-fn unused(network: &Network, name: &str) -> String {
-    let is_free = |name: &String| network.columns.iter().all(|c| c.name != *name);
-    let numbered = (2..).map(|i| format!("{name} {i}"));
-    let mut names = std::iter::once(name.to_string()).chain(numbered);
-    names.find(is_free).expect("numbers never run out")
-}
-
 #[cfg(test)]
 mod tests {
-    use da_core::Graph;
+    use da_core::{Column, Graph};
 
     use super::*;
 
