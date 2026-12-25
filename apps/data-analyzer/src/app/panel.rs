@@ -45,7 +45,7 @@ impl App {
     fn network_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let title = self.dataset.as_ref().map_or("", |d| d.title.as_str());
-        ui.add(egui::Label::new(egui::RichText::new(title).heading()).truncate());
+        ui.add(egui::Label::new(egui::RichText::new(title).heading()).wrap());
         if let Some(d) = &self.dataset {
             let (nodes, links) = (d.network.names.len(), d.draw_links.len());
             ui.weak(format!("{nodes} nodes, {links} links"));
@@ -287,7 +287,7 @@ impl App {
         ui.horizontal(|ui| {
             swatch(ui, self.colouring.of(node));
             let name = egui::RichText::new(&names[node as usize]).strong();
-            ui.add(egui::Label::new(name).truncate());
+            ui.add(egui::Label::new(name).wrap());
         });
         if d.hides_unlinked() && d.network.degree(node) == 0 {
             ui.weak("It has no links, so it isn't shown.");
@@ -418,4 +418,15 @@ impl App {
             }
         });
     }
+}
+/// A list in a panel that scrolls both ways, so that long names can be read.
+pub(super) fn list(ui: &mut egui::Ui, id: &str, height: f32, lines: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::both()
+        .id_salt(id)
+        .max_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            lines(ui);
+        });
 }

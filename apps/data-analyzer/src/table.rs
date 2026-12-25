@@ -197,57 +197,61 @@ impl Table {
         headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
 
         let mut clicked_heading = None;
-        let mut table = TableBuilder::new(ui)
-            .striped(true)
-            .sense(egui::Sense::click())
-            .auto_shrink(false)
-            // By default it's never less than 200 high, and then the panel around
-            // it springs back after being made smaller.
-            .min_scrolled_height(0.0)
-            .column(Column::initial(260.0).clip(true).resizable(true))
-            .columns(
-                Column::initial(130.0).clip(true).resizable(true),
-                headings.len() - 1,
-            );
-        if let Some(row) = self.scroll_to.take() {
-            table = table.scroll_to_row(row, None);
-        }
-        table
-            .header(20.0, |mut header| {
-                for &(text, key) in &headings {
-                    header.col(|ui| {
-                        let arrow = match (self.sort == key, self.descending) {
-                            (false, _) => "",
-                            (true, true) => " ▼",
-                            (true, false) => " ▲",
-                        };
-                        let text = egui::RichText::new(format!("{text}{arrow}")).strong();
-                        let label = egui::Label::new(text)
-                            .selectable(false)
-                            .sense(egui::Sense::click());
-                        if ui.add(label).clicked() {
-                            clicked_heading = Some(key);
-                        }
-                    });
-                }
-            })
-            .body(|body| {
-                // Only the rows in view are made, so 100,000 are no problem.
-                body.rows(18.0, self.rows.len(), |mut row| {
-                    let node = self.rows[row.index()];
-                    row.set_selected(selected == Some(node));
-                    for &(_, key) in &headings {
-                        row.col(|ui| {
-                            let text = cell(network, key, node);
-                            // Not selectable, so clicks reach the row.
-                            ui.add(egui::Label::new(text).selectable(false).truncate());
+        // The table scrolls down by itself, and this scrolls it sideways.
+        let sideways = egui::ScrollArea::horizontal().auto_shrink(false);
+        sideways.show(ui, |ui| {
+            let mut table = TableBuilder::new(ui)
+                .striped(true)
+                .sense(egui::Sense::click())
+                .auto_shrink(false)
+                // By default it's never less than 200 high, and then the panel around
+                // it springs back after being made smaller.
+                .min_scrolled_height(0.0)
+                .column(Column::initial(260.0).clip(true).resizable(true))
+                .columns(
+                    Column::initial(130.0).clip(true).resizable(true),
+                    headings.len() - 1,
+                );
+            if let Some(row) = self.scroll_to.take() {
+                table = table.scroll_to_row(row, None);
+            }
+            table
+                .header(20.0, |mut header| {
+                    for &(text, key) in &headings {
+                        header.col(|ui| {
+                            let arrow = match (self.sort == key, self.descending) {
+                                (false, _) => "",
+                                (true, true) => " ▼",
+                                (true, false) => " ▲",
+                            };
+                            let text = egui::RichText::new(format!("{text}{arrow}")).strong();
+                            let label = egui::Label::new(text)
+                                .selectable(false)
+                                .sense(egui::Sense::click());
+                            if ui.add(label).clicked() {
+                                clicked_heading = Some(key);
+                            }
                         });
                     }
-                    if row.response().clicked() {
-                        events.go_to = Some(node);
-                    }
+                })
+                .body(|body| {
+                    // Only the rows in view are made, so 100,000 are no problem.
+                    body.rows(18.0, self.rows.len(), |mut row| {
+                        let node = self.rows[row.index()];
+                        row.set_selected(selected == Some(node));
+                        for &(_, key) in &headings {
+                            row.col(|ui| {
+                                let text = cell(network, key, node);
+                                // Not selectable, so clicks reach the row.
+                                ui.add(egui::Label::new(text).selectable(false).truncate());
+                            });
+                        }
+                        if row.response().clicked() {
+                            events.go_to = Some(node);
+                        }
+                    });
                 });
-            });
+        });
         if let Some(key) = clicked_heading {
             self.sort_by(key);
             self.update(network);

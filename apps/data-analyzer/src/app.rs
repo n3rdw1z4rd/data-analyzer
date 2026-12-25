@@ -141,6 +141,12 @@ impl App {
         let info = gpu.adapter.get_info();
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         cc.egui_ctx.set_fonts(monospaced());
+        // Always show scroll bars faintly, so it's clear that there's more to see.
+        cc.egui_ctx.all_styles_mut(|style| {
+            let scroll = &mut style.spacing.scroll;
+            scroll.dormant_handle_opacity = 0.35;
+            scroll.dormant_background_opacity = 0.0;
+        });
         let mut app = Self {
             machine: format!(
                 "{} ({:?}), {}",
@@ -663,7 +669,7 @@ impl eframe::App for App {
         egui::Panel::left("controls")
             .default_size(300.0)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.panel(ui));
+                scroll_both_ways(ui, |ui| self.panel(ui));
             });
         // Always there, even with nothing selected, so that selecting something
         // doesn't resize the view.
@@ -673,7 +679,7 @@ impl eframe::App for App {
                 .show(ui, |ui| {
                     ui.add_space(6.0);
                     ui.heading("Selection");
-                    egui::ScrollArea::vertical().show(ui, |ui| self.selection_section(ui));
+                    scroll_both_ways(ui, |ui| self.selection_section(ui));
                 });
         }
         if self.show_table && self.bench.is_none() {
@@ -717,6 +723,18 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
     }
+}
+
+/// Lets a side panel scroll down, and sideways when it's narrower than what's in it.
+fn scroll_both_ways(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::both()
+        // Or the panel would shrink to its contents.
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            // Narrower than this, controls would be squashed.
+            ui.set_min_width(280.0);
+            content(ui);
+        });
 }
 
 #[cfg(test)]

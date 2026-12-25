@@ -6,9 +6,9 @@ use da_analysis::layers::{Dependencies, Toward};
 use da_core::Graph;
 use eframe::egui;
 
-use super::App;
 use super::finding::{Kind, What};
 use super::rule::with_commas;
+use super::{App, panel};
 use crate::dataset::Along;
 use crate::dependencies::{Layering, title};
 use crate::table::Only;
@@ -157,33 +157,22 @@ impl App {
         if lines.is_empty() {
             ui.label("None: nothing goes in circles.");
         }
-        egui::ScrollArea::vertical()
-            .id_salt("layers")
-            .max_height(200.0)
-            .show(ui, |ui| {
-                for (title, value, click, is_chosen) in lines {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // Room for the scroll bar.
-                            ui.add_space(12.0);
-                            ui.weak(value);
-                            ui.with_layout(
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    let button = egui::Button::selectable(is_chosen, title);
-                                    if ui.add(button.truncate()).clicked() {
-                                        clicked = Some((click, is_chosen));
-                                    }
-                                },
-                            );
-                        });
-                    });
-                }
-                if list == List::Cycles && layering.cycles.len() > MAX_CYCLES {
-                    let more = with_commas((layering.cycles.len() - MAX_CYCLES) as u64);
-                    ui.weak(format!("and {more} more"));
-                }
-            });
+        // Numbers go first, all as wide as the longest, so they stay in view.
+        let width = lines.iter().map(|l| l.1.len()).max().unwrap_or(0);
+        panel::list(ui, "layers", 200.0, |ui| {
+            for (title, value, click, is_chosen) in lines {
+                ui.horizontal(|ui| {
+                    ui.weak(format!("{value:>width$}"));
+                    if ui.selectable_label(is_chosen, title).clicked() {
+                        clicked = Some((click, is_chosen));
+                    }
+                });
+            }
+            if list == List::Cycles && layering.cycles.len() > MAX_CYCLES {
+                let more = with_commas((layering.cycles.len() - MAX_CYCLES) as u64);
+                ui.weak(format!("and {more} more"));
+            }
+        });
 
         let layer = Along::Column {
             column: layering.columns[0],

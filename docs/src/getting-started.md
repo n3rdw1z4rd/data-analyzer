@@ -226,7 +226,9 @@ A selected node and its links show through whatever is in front of them.
 
 ## Read the picture
 
-- **Colour** is the detail chosen under "colour by". Its eight commonest values get a
+- **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
+  Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
+- **Colour** is the detail chosen under "colour by". Its 24 commonest values get a
   colour each; the rest are grey.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
