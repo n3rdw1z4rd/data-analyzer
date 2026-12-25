@@ -92,6 +92,28 @@ impl Values {
         }
     }
 
+    /// Whether a node has the same value in both.
+    pub fn is_same(&self, other: &Self, node: u32) -> bool {
+        let n = node as usize;
+        match (self, other) {
+            (Self::Number(a), Self::Number(b)) => a[n] == b[n],
+            (Self::Time(a), Self::Time(b)) => a[n] == b[n],
+            (Self::Text(a), Self::Text(b)) => a[n] == b[n],
+            _ => false,
+        }
+    }
+
+    /// Take some nodes' values from another column of the same type.
+    pub fn copy_from(&mut self, other: &Self, nodes: &[u32]) {
+        let nodes = nodes.iter().map(|&n| n as usize);
+        match (self, other) {
+            (Self::Number(to), Self::Number(from)) => nodes.for_each(|n| to[n] = from[n]),
+            (Self::Time(to), Self::Time(from)) => nodes.for_each(|n| to[n] = from[n]),
+            (Self::Text(to), Self::Text(from)) => nodes.for_each(|n| to[n].clone_from(&from[n])),
+            _ => {}
+        }
+    }
+
     /// Look at every value. Takes a moment for a big column, so keep the answer.
     pub fn summary(&self) -> Summary {
         // Rust: `flatten` skips the `None`s. Numbers are compared by their bits,

@@ -1,5 +1,6 @@
 //! A network made ready to show, from a file or generated.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,17 +8,22 @@ use std::sync::Arc;
 use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::place::{self, Places};
+use da_core::History;
 use da_core::generate::Planted;
 use da_core::{Network, Summary, Values};
-use da_io::{Problems, Project, Rows};
+use da_io::versions::{HistoryImport, is_in_git};
+use da_io::{Problems, Project, Rows, title_of};
 use glam::Vec3;
 
+use crate::colour::Colouring;
+use crate::comparison::Compared;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
 use crate::key_nodes::{KeyNodes, top};
 use crate::oddities::Oddities;
 use crate::pins::Pins;
 use crate::rescue;
+use crate::versions::Versions;
 
 /// The ending of saved projects.
 pub const PROJECT: &str = "network";
@@ -33,6 +39,10 @@ pub enum Source {
     File(PathBuf),
     /// Import a table, saying what its rows are.
     Table(PathBuf, Rows),
+    /// Import several files as versions of one network.
+    Versions(Vec<PathBuf>),
+    /// Import every version of a file that its Git repository has.
+    Git(PathBuf, Option<Rows>),
     /// Open a project that was put aside when the app closed.
     Rescued(PathBuf),
 }
@@ -100,6 +110,11 @@ pub struct RuleLinks {
     pub text: String,
 }
 
+/// How large a node is by its links.
+fn radius(network: &Network, node: u32) -> f32 {
+    0.12 + 0.07 * (network.degree(node) as f32).sqrt()
+}
+
 /// What a network's links decide about how it's drawn.
 pub struct Looks {
     radii: Vec<f32>,
@@ -112,10 +127,7 @@ impl Looks {
     /// Takes a moment for a big network.
     pub fn new(network: &Network) -> Self {
         let nodes = 0..network.graph.node_count();
-        let radii = nodes
-            .clone()
-            .map(|n| 0.12 + 0.07 * (network.degree(n) as f32).sqrt())
-            .collect();
+        let radii = nodes.clone().map(|n| radius(network, n)).collect();
 
         let strength = |id: u32| network.strength[id as usize];
         let mut order: Vec<u32> = (0..network.strength.len() as u32).collect();
@@ -154,6 +166,12 @@ pub struct Dataset {
     pub view: BTreeMap<String, String>,
     /// The table it's from and how its rows were read, if it's from one.
     pub table: Option<(PathBuf, Rows)>,
+    /// The file it's from, if that's in a Git repository.
+    pub in_git: Option<PathBuf>,
+    /// Its versions, if there are several.
+    pub versions: Option<Versions>,
+    /// Whether each node isn't in the version being looked at.
+    pub absent: Vec<bool>,
     /// What each column holds.
     pub summaries: Vec<Summary>,
     /// The details nodes can have in common.
@@ -194,7 +212,10 @@ pub struct Dataset {
     pub hidden: Vec<bool>,
     /// Whether the nodes still need proper places.
     pub needs_layout: bool,
+    /// Where nodes are drawn. Hidden ones are in the middle.
     pub positions: Vec<[f32; 4]>,
+    /// The nodes' own places, for when hidden ones show again.
+    pub places: Vec<[f32; 4]>,
     /// The column that decides the nodes' sizes, instead of their links.
     pub size_by: Option<usize>,
     /// The sizes and the largest nodes going by links.
@@ -224,8 +245,13 @@ impl Dataset {
                     network,
                     positions,
                     view,
+                    history,
                 } = da_io::project::open(path)?;
                 let mut dataset = Self::new(title_of(path), network, positions);
+                if let Some(history) = history {
+                    let now = view.get("version").and_then(|v| v.parse().ok());
+                    dataset.set_versions(history, now);
+                }
                 dataset.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
                 match view.get("arrangement").map(String::as_str) {
                     // The file doesn't say who's hidden, but the columns do.
@@ -238,7 +264,7 @@ impl Dataset {
                             let text = view.get(name).map_or("flat", String::as_str);
                             dataset.read_along(text)
                         });
-                        let places = dataset.positions.clone();
+                        let places = dataset.places.clone();
                         dataset.place_on_axes(along, places);
                     }
                     other => {
@@ -246,7 +272,7 @@ impl Dataset {
                             dataset.arrangement = Arrangement::Scattered;
                         }
                         // Measured again, without the hidden ones.
-                        dataset.move_to(dataset.positions.clone());
+                        dataset.move_to(dataset.places.clone());
                     }
                 }
                 dataset.rule = view.get("rule links from").and_then(|from| {
@@ -264,12 +290,25 @@ impl Dataset {
                     columns.position(|c| c.name == *name)
                 });
                 dataset.resize();
+                if let Some(base) = view.get("compare with").and_then(|v| v.parse().ok()) {
+                    dataset.compare_with(Some(base));
+                }
                 dataset.saved_at = Some(path.clone());
                 dataset.view = view;
                 Ok(dataset)
             }
             Source::File(path) => Self::import(path, None),
             Source::Table(path, rows) => Self::import(path, Some(*rows)),
+            Source::Versions(paths) => {
+                let title = match paths.first() {
+                    Some(path) => format!("{} and others", title_of(path)),
+                    None => return Err("there are no files".into()),
+                };
+                Self::with_history(title, da_io::versions::from_files(paths)?)
+            }
+            Source::Git(path, rows) => {
+                Self::with_history(title_of(path), da_io::versions::from_git(path, *rows)?)
+            }
             Source::Rescued(path) => {
                 let mut dataset = Self::load(&Source::File(path.clone()))?;
                 // As if it had never been closed.
@@ -294,6 +333,7 @@ impl Dataset {
         let positions = vec![[0.0; 4]; count];
         let mut dataset = Self {
             problems: import.problems,
+            in_git: is_in_git(path).then(|| path.to_path_buf()),
             table: import.rows.map(|rows| (path.to_path_buf(), rows)),
             ..Self::new(title_of(path), import.network, positions)
         };
@@ -303,6 +343,182 @@ impl Dataset {
             dataset.scatter();
         }
         Ok(dataset)
+    }
+
+    /// Show the latest version of a network, and find places for its nodes.
+    fn with_history(title: String, import: HistoryImport) -> Result<Self, String> {
+        let HistoryImport { history, problems } = import;
+        let network = history.at(history.versions.len() - 1);
+        let positions = vec![[0.0; 4]; network.names.len()];
+        let mut dataset = Self::new(title, network, positions);
+        dataset.problems = problems;
+        dataset.set_versions(history, None);
+        let has_links = !dataset.network_for_places().graph.links().is_empty();
+        let is_placed = dataset.place_on_globe();
+        dataset.needs_layout = !is_placed && has_links;
+        if !is_placed && !has_links {
+            dataset.scatter();
+        }
+        Ok(dataset)
+    }
+
+    /// Say which versions the network has, and which one it is now: the latest if
+    /// that's unknown.
+    fn set_versions(&mut self, history: History, now: Option<usize>) {
+        let mut versions = Versions::new(history);
+        versions.now = now.unwrap_or(versions.now).min(versions.now);
+        self.absent = versions.history.present(versions.now);
+        self.absent.iter_mut().for_each(|there| *there = !*there);
+        // What a column is good for shouldn't change with every version, so go by
+        // all of them. Columns from analyses aren't in the history.
+        let whole = &versions.whole;
+        for (summary, column) in self.summaries.iter_mut().zip(&whole.columns) {
+            *summary = column.values.summary();
+        }
+        self.fields = alike::fields(&self.network, &self.summaries);
+        self.coordinates = whole.coordinates();
+        self.versions = Some(versions);
+        self.count_unlinked();
+        self.update_hidden();
+        self.move_to(self.places.clone());
+    }
+
+    /// Look at another version. Nodes keep their places, unless an axis says
+    /// otherwise.
+    pub fn go_to_version(&mut self, version: usize) {
+        let Some(versions) = &mut self.versions else {
+            return;
+        };
+        versions.now = version;
+        let base = versions.compared.as_ref().map(|c| c.base);
+        self.show_version(base);
+        if let Some(layering) = &mut self.layering {
+            layering.outdated = true;
+        }
+    }
+
+    /// Compare with another version, or stop comparing. What was found stays valid,
+    /// since it's still the same version that's being looked at.
+    pub fn compare_with(&mut self, base: Option<usize>) {
+        let Some(versions) = &self.versions else {
+            return;
+        };
+        let base = base.map(|b| b.min(versions.count() - 1));
+        let size_by = self.size_by;
+        let groups = self.groups.as_ref().map(|g| g.outdated);
+        let keys = self.keys.as_ref().map(|k| k.outdated);
+        let odd = self.oddities.as_ref().map(|o| o.outdated);
+        self.show_version(base);
+        if let (Some(g), Some(was)) = (&mut self.groups, groups) {
+            g.outdated = was;
+        }
+        if let (Some(k), Some(was)) = (&mut self.keys, keys) {
+            k.outdated = was;
+        }
+        if let (Some(o), Some(was)) = (&mut self.oddities, odd) {
+            o.outdated = was;
+        }
+        self.size_by = size_by;
+        self.resize();
+    }
+
+    /// The comparison with another version, if there is one.
+    pub fn compared(&self) -> Option<&Compared> {
+        self.versions.as_ref()?.compared.as_ref()
+    }
+
+    /// Colours for what's different between two versions.
+    pub fn colouring_by_change(&self) -> Colouring {
+        self.compared()
+            .map_or_else(Colouring::default, Colouring::by_change)
+    }
+
+    /// The links to draw, strongest first. When comparing, those that only the other
+    /// version has come last.
+    pub fn links_to_draw(&self) -> Cow<'_, [[u32; 2]]> {
+        // Rust: `Cow` is either borrowed or owned, so nothing is copied without need.
+        match self.compared() {
+            Some(c) if !c.ghost_links.is_empty() => {
+                [&self.draw_links[..], &c.ghost_links].concat().into()
+            }
+            _ => (&self.draw_links).into(),
+        }
+    }
+
+    /// Get everything ready to show the current version, compared with `base` if
+    /// there is one.
+    fn show_version(&mut self, base: Option<usize>) {
+        let Some(versions) = &mut self.versions else {
+            return;
+        };
+        let version = versions.now;
+        let history = &versions.history;
+        let compared = base.map(|base| Compared::new(history, version, base));
+        let mut network = history.at(version);
+        if let Some(c) = &compared {
+            // Ghosts have no links, but show what they were.
+            let ghosts = c.ghosts.iter().zip(0u32..).filter(|(is, _)| **is);
+            let ghosts: Vec<u32> = ghosts.map(|(_, n)| n).collect();
+            let columns = network.columns.iter_mut().zip(&c.other(version).columns);
+            for (column, other) in columns {
+                column.values.copy_from(&other.values, &ghosts);
+            }
+        }
+        // What analyses added isn't in the history.
+        let added = self.network.columns.iter().skip(history.columns.len());
+        network.columns.extend(added.cloned());
+        // Nor is it about this version, so sizes shouldn't go by it.
+        let from_file = history.columns.len();
+        self.size_by = self.size_by.filter(|&column| column < from_file);
+        self.absent = history.present(version);
+        self.absent.iter_mut().for_each(|there| *there = !*there);
+        let mut looks = Looks::new(&network);
+        if let Some(c) = &compared {
+            for (n, _) in c.ghosts.iter().enumerate().filter(|(_, is)| **is) {
+                looks.radii[n] = radius(c.other(version), n as u32);
+            }
+        }
+        versions.compared = compared;
+        self.relink(network, looks, None);
+        self.count_unlinked();
+        match self.arrangement {
+            Arrangement::Globe => {
+                self.place_on_globe();
+            }
+            Arrangement::Axes => self.place_on_axes(self.along, self.places.clone()),
+            Arrangement::Links | Arrangement::Scattered => {}
+        }
+    }
+
+    /// The network that decides where nodes go: all versions at once, so that nodes
+    /// stay put from one to the next.
+    pub fn network_for_places(&self) -> Arc<Network> {
+        let versions = self.versions.as_ref();
+        versions.map_or(&self.network, |v| &v.whole).clone()
+    }
+
+    /// Colours by a column. With versions they stand for the same in each, as far as
+    /// the column isn't from an analysis.
+    pub fn colouring(&self, column: Option<usize>) -> Colouring {
+        let mut network = &self.network;
+        if let (Some(v), Some(c)) = (&self.versions, column)
+            && c < v.whole.columns.len()
+        {
+            network = &v.whole;
+        }
+        let mut colouring = Colouring::new(network, column);
+        colouring.follow(&self.network);
+        colouring
+    }
+
+    /// How many nodes there are, not counting those that other versions have.
+    pub fn node_count(&self) -> usize {
+        self.absent.iter().filter(|absent| !**absent).count()
+    }
+
+    /// Nodes that aren't there have no links either, but that's another matter.
+    fn count_unlinked(&mut self) {
+        self.unlinked -= self.absent.len() - self.node_count();
     }
 
     /// Make a network ready to show, with its nodes at `positions`.
@@ -316,6 +532,9 @@ impl Dataset {
             problems: Problems::default(),
             view: BTreeMap::new(),
             table: None,
+            in_git: None,
+            versions: None,
+            absent: vec![false; network.names.len()],
             fields: alike::fields(&network, &summaries),
             summaries,
             coordinates: network.coordinates(),
@@ -340,6 +559,7 @@ impl Dataset {
             hidden: vec![false; network.names.len()],
             needs_layout: false,
             positions: Vec::new(),
+            places: Vec::new(),
             size_by: None,
             by_links: (looks.radii.clone(), looks.landmarks.clone()),
             radii: looks.radii,
@@ -373,7 +593,7 @@ impl Dataset {
         self.resize();
         self.update_hidden();
         // The centre depends on who's shown.
-        self.move_to(self.positions.clone());
+        self.move_to(self.places.clone());
     }
 
     /// How many links are from the file. Those that a rule made come after them, and
@@ -621,18 +841,26 @@ impl Dataset {
         let hides = self.hides_unlinked();
         let network = &self.network;
         let nodes = self.missing.iter().zip(0..);
-        let is_hidden = |(&missing, n)| missing || (hides && network.degree(n) == 0);
+        let is_absent = |n: u32| self.absent[n as usize];
+        let ghosts = self.versions.as_ref().and_then(|v| v.compared.as_ref());
+        let is_ghost = |n: u32| ghosts.is_some_and(|c| c.ghosts[n as usize]);
+        let is_out = |n: u32| is_absent(n) || (hides && network.degree(n) == 0);
+        let is_hidden = |(&missing, n)| missing || (is_out(n) && !is_ghost(n));
         self.hidden = nodes.map(is_hidden).collect();
     }
 
     /// How many nodes have nothing to place them by.
     pub fn missing_count(&self) -> usize {
-        self.missing.iter().filter(|h| **h).count()
+        let nodes = self.missing.iter().zip(&self.absent);
+        nodes
+            .filter(|(missing, absent)| **missing && !**absent)
+            .count()
     }
 
     /// Give the nodes new places. Hidden ones go to the middle, out of the way of
     /// anything that asks where they are.
     pub fn move_to(&mut self, positions: Vec<[f32; 4]>) {
+        self.places.clone_from(&positions);
         self.positions = positions;
         let at = |p: &[f32; 4]| Vec3::new(p[0], p[1], p[2]);
         let all = self.positions.iter().zip(&self.hidden);
@@ -704,17 +932,6 @@ impl Dataset {
         let links = self.draw_links.len().max(1) as f32;
         (0.06 * (500_000.0 / links).sqrt()).clamp(0.03, 0.4)
     }
-}
-
-/// What to call a file's network. Every `Cargo.lock` has the same name, so that
-/// one goes by its folder.
-fn title_of(path: &Path) -> String {
-    let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
-    let name = match path.file_name() {
-        Some(name) if name == "Cargo.lock" => path.parent().and_then(Path::file_name),
-        _ => path.file_stem(),
-    };
-    name.map_or("Network".into(), |n| n.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -920,7 +1137,7 @@ mod tests {
         let save = |from: &str| {
             let view = [("rule links from", from), ("rule", "kind")];
             let view = view.map(|(k, v)| (k.to_string(), v.to_string())).into();
-            da_io::project::save(&path, &d.network, &d.positions, &view).unwrap();
+            da_io::project::save(&path, &d.network, &d.places, &view, None).unwrap();
             Dataset::load(&Source::File(path.clone())).unwrap().rule
         };
         assert_eq!(save("1"), Some(rule));
@@ -937,7 +1154,7 @@ mod tests {
         let before = Dataset::load(&Source::File(path.clone())).unwrap();
         let saved = path.with_extension(PROJECT);
         let view = BTreeMap::from([("arrangement".into(), before.arrangement.word().into())]);
-        da_io::project::save(&saved, &before.network, &before.positions, &view).unwrap();
+        da_io::project::save(&saved, &before.network, &before.places, &view, None).unwrap();
         let after = Dataset::load(&Source::File(saved.clone())).unwrap();
         assert_eq!(after.arrangement, Arrangement::Globe);
         assert_eq!(after.hidden, before.hidden);
@@ -958,5 +1175,96 @@ mod tests {
         let d = Dataset::load(&Source::File(path)).unwrap();
         assert!(d.needs_layout && d.saved_at.is_none());
         assert!(d.network.names.len() > 100);
+    }
+
+    /// Two versions of a table of links: `c` is only in the first, `d` in the second.
+    /// Tests run at the same time, so each says what to call its folder.
+    fn with_versions(test: &str) -> Dataset {
+        let folder = format!("da-versions-{test}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let paths = [folder.join("v1.csv"), folder.join("v2.csv")];
+        std::fs::write(&paths[0], "source,target\na,b\nb,c\n").unwrap();
+        std::fs::write(&paths[1], "source,target\na,b\na,d\n").unwrap();
+        let d = Dataset::load(&Source::Versions(paths.to_vec())).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        d
+    }
+
+    #[test]
+    fn versions_share_places() {
+        let mut d = with_versions("versions_share_places");
+        assert_eq!(d.network.names, ["a", "b", "c", "d"]);
+        assert_eq!(d.versions.as_ref().unwrap().now, 1);
+        assert_eq!((d.node_count(), d.unlinked), (3, 0));
+        assert_eq!(d.hidden, [false, false, true, false]);
+        assert!(d.needs_layout);
+        assert_eq!(d.network_for_places().graph.links().len(), 3);
+        let places: Vec<[f32; 4]> = (0..4).map(|i| [i as f32 * 5.0, 1.0, 0.0, 0.0]).collect();
+        d.move_to(places.clone());
+        assert_ne!(d.positions[2], places[2], "out of the way");
+
+        d.size_by = Some(0);
+        d.go_to_version(0);
+        assert_eq!(d.size_by, None, "no column is from the files");
+        assert_eq!(d.positions[..3], places[..3]);
+        assert_eq!(d.hidden, [false, false, false, true]);
+        assert_eq!(d.draw_links, [[0, 1], [1, 2]]);
+        d.go_to_version(1);
+        assert_eq!(d.positions[3], places[3]);
+        assert_eq!(d.places, places);
+    }
+
+    #[test]
+    fn versions_survive_saving() {
+        let mut d = with_versions("versions_survive_saving");
+        d.go_to_version(0);
+        let folder = std::env::temp_dir().join(format!("da-v-saved-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("x.network");
+        let view = BTreeMap::from([("version".to_string(), "0".to_string())]);
+        let history = d.versions.as_ref().map(|v| &*v.history);
+        da_io::project::save(&path, &d.network, &d.places, &view, history).unwrap();
+        let mut opened = Dataset::load(&Source::File(path)).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(opened.network, d.network);
+        assert_eq!(opened.hidden, d.hidden);
+        opened.go_to_version(1);
+        d.go_to_version(1);
+        assert_eq!(opened.network, d.network);
+    }
+
+    #[test]
+    fn comparing_shows_what_is_gone() {
+        let mut d = with_versions("comparing_shows_what_is_gone");
+        let places: Vec<[f32; 4]> = (0..4).map(|i| [i as f32 * 5.0, 1.0, 0.0, 0.0]).collect();
+        d.move_to(places.clone());
+        d.compare_with(Some(0));
+        let names = |d: &Dataset, nodes: &[u32]| -> Vec<String> {
+            nodes
+                .iter()
+                .map(|&n| d.network.names[n as usize].clone())
+                .collect()
+        };
+        let c = d.compared().unwrap();
+        assert_eq!(names(&d, &c.gone), ["c"]);
+        assert_eq!(names(&d, &c.appeared), ["d"]);
+        assert_eq!(c.is_new([0, 3]), Some(true));
+        assert_eq!(c.is_new([1, 2]), Some(false));
+        assert_eq!(c.is_new([0, 1]), None);
+        // It's seen where it was, but the network is still that of one version.
+        assert_eq!(d.positions, places);
+        assert_eq!(d.links_to_draw().len(), 3);
+        assert_eq!((d.node_count(), d.draw_links.len()), (3, 2));
+
+        // The other way around, it's still from the earlier to the later.
+        d.go_to_version(0);
+        assert!(d.compared().unwrap().is_same(), "with itself");
+        d.compare_with(Some(1));
+        assert_eq!(names(&d, &d.compared().unwrap().gone), ["c"]);
+        assert_eq!(d.compared().unwrap().ghosts, [false, false, false, true]);
+        d.compare_with(None);
+        assert_eq!(d.links_to_draw().len(), 2);
+        assert_eq!(d.hidden, [false, false, false, true]);
     }
 }

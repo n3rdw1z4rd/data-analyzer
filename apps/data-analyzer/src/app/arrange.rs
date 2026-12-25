@@ -30,7 +30,7 @@ impl App {
         let Some(d) = &mut self.dataset else { return };
         self.layout = Some(LayoutJob::start(
             ctx,
-            d.network.clone(),
+            d.network_for_places(),
             [true; 3],
             d.hides_unlinked(),
         ));
@@ -92,13 +92,13 @@ impl App {
             (self.camera.yaw, self.camera.pitch) = if is_flat { (0.0, 0.0) } else { (0.5, -0.3) };
         }
         let from = d.positions.clone();
-        d.place_on_axes(along, from.clone());
+        d.place_on_axes(along, d.places.clone());
         let free = along.map(|a| a == Along::Links);
         self.layout = None;
         if free.contains(&true) {
             self.layout = Some(LayoutJob::start(
                 ctx,
-                d.network.clone(),
+                d.network_for_places(),
                 free,
                 d.hides_unlinked(),
             ));
@@ -169,17 +169,20 @@ impl App {
 
         let now = self.timeline.as_ref().map(|t| t.column);
         let mut chosen = now;
-        egui::ComboBox::from_label("time")
-            .width(190.0)
-            .selected_text(now.map_or("not used", |c| &d.network.columns[c].name))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut chosen, None, "not used");
-                for (i, column) in d.network.columns.iter().enumerate() {
-                    if !matches!(column.values, Values::Text(_)) {
-                        ui.selectable_value(&mut chosen, Some(i), &column.name);
+        // With versions, going through those is what time is.
+        if d.versions.is_none() {
+            egui::ComboBox::from_label("time")
+                .width(190.0)
+                .selected_text(now.map_or("not used", |c| &d.network.columns[c].name))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen, None, "not used");
+                    for (i, column) in d.network.columns.iter().enumerate() {
+                        if !matches!(column.values, Values::Text(_)) {
+                            ui.selectable_value(&mut chosen, Some(i), &column.name);
+                        }
                     }
-                }
-            });
+                });
+        }
 
         if let Some(d) = &mut self.dataset {
             d.spread = spread;

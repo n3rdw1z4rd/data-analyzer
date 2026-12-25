@@ -110,6 +110,10 @@ impl App {
     fn layers_found(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(d) = &self.dataset else { return };
         let Some(layering) = &d.layering else { return };
+        if layering.outdated {
+            let text = "These are for another version. Find layers again for this one.";
+            ui.colored_label(ui.visuals().warn_fg_color, text);
+        }
         let network = &d.network;
         let (count, nodes) = (layering.count, with_commas(layering.nodes as u64));
         let plural = if count == 1 { "" } else { "s" };
@@ -155,7 +159,10 @@ impl App {
         };
         let mut clicked = None;
         if lines.is_empty() {
-            ui.label("None: nothing goes in circles.");
+            ui.label(match layering.outdated {
+                true => "Not known for this version.",
+                false => "None: nothing goes in circles.",
+            });
         }
         // Numbers go first, all as wide as the longest, so they stay in view.
         let width = lines.iter().map(|l| l.1.len()).max().unwrap_or(0);
@@ -213,15 +220,27 @@ impl App {
     pub(super) fn node_layer(&mut self, ui: &mut egui::Ui, node: u32) {
         let Some(d) = &self.dataset else { return };
         let Some(layering) = &d.layering else { return };
-        let Some((layer, needs, needed_by)) = layering.about(&d.network, node) else {
-            return;
+        let (needs, needed_by) = if layering.outdated {
+            // The numbers are for another version, but following links is still fine.
+            let graph = &d.network.graph;
+            let (out, back) = (graph.outgoing(node).len(), graph.incoming(node).len());
+            let (needs, needed_by) = match layering.reversed {
+                false => (out, back),
+                true => (back, out),
+            };
+            (needs as u32, needed_by as u32)
+        } else {
+            let Some((layer, needs, needed_by)) = layering.about(&d.network, node) else {
+                return;
+            };
+            let count = |n: u32| with_commas(n as u64);
+            ui.label(format!(
+                "Layer {layer}. Needs {}, and {} need it, directly or through others.",
+                count(needs),
+                count(needed_by)
+            ));
+            (needs, needed_by)
         };
-        let count = |n: u32| with_commas(n as u64);
-        ui.label(format!(
-            "Layer {layer}. Needs {}, and {} need it, directly or through others.",
-            count(needs),
-            count(needed_by)
-        ));
         let before = self.reach;
         ui.horizontal(|ui| {
             for (toward, count) in [(Toward::Needs, needs), (Toward::NeededBy, needed_by)] {

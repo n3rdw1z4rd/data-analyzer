@@ -6,8 +6,8 @@ their structure in 3D, find what isn't obvious, and keep the evidence.
 It's early. Today it opens a `Cargo.lock` or any table, shows it in 3D, and
 lets you explore, search and save it, up to about 100,000 nodes and 500,000 links.
 It also finds communities, key nodes, dependency layers and odd ones out, and
-keeps what you pin, with your notes. Next come change over time, 4D and simulated quantum
-analytics. The
+keeps what you pin, with your notes. It can replay how a network changed, from Git or from
+several files, and compare any two versions. Next come 4D and simulated quantum analytics. The
 [plan](plan.md) has the details.
 
 - [Getting started](getting-started.md): run it and find your way around

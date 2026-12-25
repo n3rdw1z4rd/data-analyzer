@@ -3,17 +3,22 @@
 //! - [`graph`]: the network, with fast lookup of links in both directions.
 //! - [`network`]: a graph with names, strengths and columns of details.
 //! - [`generate`]: networks with planted communities, for tests and benchmarks.
+//! - [`history`]: a network at several moments, and what changed between them.
 //! - [`time`]: reading and writing dates.
 //! - [`hash`], [`rng`]: repeatable randomness. The same seed gives the same
 //!   result on every platform.
 
+pub mod compare;
 pub mod generate;
 pub mod graph;
 pub mod hash;
+pub mod history;
 pub mod network;
 pub mod rng;
 pub mod time;
 
+pub use compare::Comparison;
 pub use graph::{Graph, GraphError};
+pub use history::History;
 pub use network::{Column, Kind, Network, Summary, Values};
 pub use rng::Pcg32;

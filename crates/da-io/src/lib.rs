@@ -3,6 +3,7 @@
 //! - [`cargo_lock`]: the packages a Rust project depends on.
 //! - [`links_csv`]: any network, as a table with one link per row.
 //! - [`rows_csv`]: any table where each row is a thing.
+//! - [`versions`]: a network at several moments, from files or from Git.
 //! - [`project`]: saves everything to one file, to open again later.
 //!
 //! Files come from anywhere, so nothing in them is trusted: sizes and ranges are
@@ -12,6 +13,7 @@ pub mod cargo_lock;
 pub mod links_csv;
 pub mod project;
 pub mod rows_csv;
+pub mod versions;
 
 use std::path::Path;
 
@@ -102,21 +104,52 @@ fn reader(bytes: &[u8], separator: u8) -> csv::Reader<&[u8]> {
 /// is a `Cargo.lock`. `rows` says what a table's rows are; without it, the
 /// headings decide.
 pub fn import(path: &Path, rows: Option<Rows>) -> Result<Import, String> {
-    let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
-    let extension = extension.to_str().unwrap_or_default();
-    if !["csv", "tsv", "lock"].contains(&extension) {
-        return Err("only Cargo.lock, .csv and .tsv files can be imported".into());
-    }
+    format_of(path)?;
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_FILE {
         return Err(format!("the file is over {} GB", MAX_FILE >> 30));
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    match extension {
-        "csv" => read_table(&bytes, b',', rows),
-        "tsv" => read_table(&bytes, b'\t', rows),
-        _ => cargo_lock::read(std::str::from_utf8(&bytes).map_err(|_| "the file isn't text")?),
+    import_bytes(path, &bytes, rows)
+}
+
+/// What a file can be.
+enum Format {
+    /// A table, with this between its cells.
+    Table(u8),
+    CargoLock,
+}
+
+/// What a file is, going by its name.
+fn format_of(path: &Path) -> Result<Format, String> {
+    let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
+    match extension.to_str() {
+        Some("csv") => Ok(Format::Table(b',')),
+        Some("tsv") => Ok(Format::Table(b'\t')),
+        Some("lock") => Ok(Format::CargoLock),
+        _ => Err("only Cargo.lock, .csv and .tsv files can be imported".into()),
     }
+}
+
+/// Like [`import`], for what was in a file of that name.
+fn import_bytes(path: &Path, bytes: &[u8], rows: Option<Rows>) -> Result<Import, String> {
+    match format_of(path)? {
+        Format::Table(separator) => read_table(bytes, separator, rows),
+        Format::CargoLock => {
+            cargo_lock::read(std::str::from_utf8(bytes).map_err(|_| "the file isn't text")?)
+        }
+    }
+}
+
+/// What to call the network in a file: the file's name, or the folder's if it's a
+/// `Cargo.lock`, since those all have the same name.
+pub fn title_of(path: &Path) -> String {
+    let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
+    let name = match path.file_name() {
+        Some(name) if name == "Cargo.lock" => path.parent().and_then(Path::file_name),
+        _ => path.file_stem(),
+    };
+    name.map_or("Network".into(), |n| n.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

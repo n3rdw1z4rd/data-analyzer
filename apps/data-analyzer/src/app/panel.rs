@@ -7,7 +7,7 @@ use eframe::egui;
 use super::App;
 use super::rule::with_commas;
 use crate::bench::Bench;
-use crate::colour::{Colouring, swatch};
+use crate::colour::swatch;
 use crate::dataset::{Arrangement, Source};
 
 /// Linked nodes listed for a selection; the rest are counted.
@@ -28,6 +28,9 @@ impl App {
         self.network_section(ui);
         ui.separator();
         section(ui, "View", |ui| self.view_section(ui));
+        if self.dataset.as_ref().is_some_and(|d| d.versions.is_some()) {
+            section(ui, "Compare", |ui| self.compare_section(ui));
+        }
         section(ui, "Pins", |ui| self.pins_section(ui));
         section(ui, "Communities", |ui| self.communities_section(ui));
         section(ui, "Key nodes", |ui| self.keys_section(ui));
@@ -49,7 +52,7 @@ impl App {
         let title = self.dataset.as_ref().map_or("", |d| d.title.as_str());
         ui.add(egui::Label::new(egui::RichText::new(title).heading()).wrap());
         if let Some(d) = &self.dataset {
-            let (nodes, links) = (d.network.names.len(), d.draw_links.len());
+            let (nodes, links) = (d.node_count(), d.draw_links.len());
             ui.weak(format!("{nodes} nodes, {links} links"));
         }
         ui.add_enabled_ui(!self.busy(), |ui| {
@@ -79,6 +82,7 @@ impl App {
         }
         self.made_links(ui);
         self.table_choice(ui);
+        self.history_button(ui);
         let doing = match (&self.loading, &self.saving) {
             (Some(_), _) => Some("Opening"),
             (_, Some(_)) => Some("Saving"),
@@ -261,20 +265,32 @@ impl App {
     fn colour_choice(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let columns = &d.network.columns;
-        let mut chosen = self.colouring.column;
-        let shown = chosen.map_or("nothing", |c| &columns[c].name);
+        // Either what's different between versions, or a column.
+        let now = (self.colouring.by_change, self.colouring.column);
+        let mut chosen = now;
+        let shown = match chosen {
+            (true, _) => "what's different",
+            (_, Some(c)) => &columns[c].name,
+            (_, None) => "nothing",
+        };
         egui::ComboBox::from_label("colour by")
             .selected_text(shown)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut chosen, None, "nothing");
+                if d.compared().is_some() {
+                    ui.selectable_value(&mut chosen, (true, None), "what's different");
+                }
+                ui.selectable_value(&mut chosen, (false, None), "nothing");
                 for (i, column) in columns.iter().enumerate() {
                     if matches!(column.values, Values::Text(_)) {
-                        ui.selectable_value(&mut chosen, Some(i), &column.name);
+                        ui.selectable_value(&mut chosen, (false, Some(i)), &column.name);
                     }
                 }
             });
-        if chosen != self.colouring.column {
-            self.colouring = Colouring::new(&d.network, chosen);
+        if chosen != now {
+            self.colouring = match chosen {
+                (true, _) => d.colouring_by_change(),
+                (false, column) => d.colouring(column),
+            };
             self.recolour();
         }
     }
@@ -293,11 +309,17 @@ impl App {
         });
         self.node_pins(ui, node);
         let Some(d) = &self.dataset else { return };
-        if d.hides_unlinked() && d.network.degree(node) == 0 {
+        if let Some(v) = &d.versions {
+            ui.weak(v.describe_stays(node));
+        }
+        if d.absent[node as usize] {
+            ui.colored_label(ui.visuals().warn_fg_color, "It isn't in this version.");
+        } else if d.hides_unlinked() && d.network.degree(node) == 0 {
             ui.weak("It has no links, so it isn't shown.");
         } else if d.missing[node as usize] {
             ui.weak("It has no value to place it by, so it isn't shown.");
         }
+        self.node_change(ui, node);
         if self.timeline.as_ref().is_some_and(|t| !t.shows(node)) {
             ui.weak("It isn't shown at this moment.");
         }

@@ -26,6 +26,9 @@ pub struct Table {
     pub focus_search: bool,
     /// Show only these nodes.
     pub only: Option<Only>,
+    /// Whether each node isn't in the version being looked at, and so isn't listed.
+    /// Empty if all are.
+    pub absent: Vec<bool>,
     sort: Key,
     descending: bool,
     /// Whether links have no direction that means anything.
@@ -65,6 +68,7 @@ impl Table {
             search: String::new(),
             focus_search: false,
             only: None,
+            absent: Vec::new(),
             sort: if is_two_way { Key::Links } else { Key::LinksIn },
             descending: true,
             is_two_way,
@@ -78,10 +82,11 @@ impl Table {
 
     /// The nodes have other links now. Keeps the search, and the order if it can.
     pub fn links_changed(&mut self, network: &Network, is_two_way: bool) {
-        self.is_two_way = is_two_way;
-        if matches!(self.sort, Key::Links | Key::LinksIn | Key::LinksOut) {
+        let by_links = matches!(self.sort, Key::Links | Key::LinksIn | Key::LinksOut);
+        if by_links && self.is_two_way != is_two_way {
             self.sort = if is_two_way { Key::Links } else { Key::LinksIn };
         }
+        self.is_two_way = is_two_way;
         self.update(network);
     }
 
@@ -132,7 +137,8 @@ impl Table {
             };
             self.found = nodes.clone().map(|n| self.finds(n) && has(n)).collect();
         }
-        self.rows = nodes.filter(|&n| self.finds(n)).collect();
+        let is_there = |n: u32| !self.absent.get(n as usize).is_some_and(|absent| *absent);
+        self.rows = nodes.filter(|&n| self.finds(n) && is_there(n)).collect();
         let (sort, descending) = (self.sort, self.descending);
         // Rust: a stable sort, so equal rows keep their order from the file.
         self.rows.sort_by(|&a, &b| {
@@ -177,7 +183,7 @@ impl Table {
             ui.weak(format!(
                 "{} of {} nodes",
                 self.rows.len(),
-                network.names.len()
+                network.names.len() - self.absent.iter().filter(|a| **a).count()
             ));
         });
         if events.search_changed {

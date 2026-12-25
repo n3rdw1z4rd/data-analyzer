@@ -10,11 +10,13 @@ use eframe::egui;
 
 use super::App;
 use super::rule::{describe, is_drawn};
-use crate::colour::{COLOURS, OTHER};
+use crate::colour::{COLOURS, GONE_LINK, NEW_LINK, OTHER};
 use crate::dataset::Dataset;
 
 /// Most lines drawn to matches. More would only make a solid blob.
 const MAX_LINES: usize = 2_000;
+/// Most links drawn that are different between two versions.
+const MAX_CHANGED: usize = 20_000;
 /// Most matches listed in the panel.
 const MAX_LISTED: usize = 100;
 /// Longest value shown in the panel; pointing at it shows the rest.
@@ -226,6 +228,19 @@ impl App {
             chosen.extend(others.map(|ends| ChosenLink {
                 ends,
                 color: [0; 4],
+            }));
+        }
+        // When comparing, links that came or went stand out: all of them, or the
+        // selected node's.
+        let compared = self.dataset.as_ref().and_then(|d| d.compared());
+        if let Some(c) = compared.filter(|_| self.colouring.by_change) {
+            let is_it = |ends: &[u32; 2]| self.selected.is_none_or(|n| ends.contains(&n));
+            let changed = c.changed_links().filter(|(ends, _)| is_it(ends));
+            chosen.retain(|l| c.is_new(l.ends).is_none());
+            chosen.extend(changed.take(MAX_CHANGED).map(|(ends, is_new)| {
+                let [r, g, b] = if is_new { NEW_LINK } else { GONE_LINK };
+                let color = [r, g, b, 255];
+                ChosenLink { ends, color }
             }));
         }
         self.renderer.set_chosen_links(&self.gpu.device, &chosen);

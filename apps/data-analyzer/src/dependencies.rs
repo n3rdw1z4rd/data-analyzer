@@ -19,6 +19,8 @@ pub struct Layering {
     pub columns: [usize; 3],
     /// Links lead from what's needed to what needs it, instead of the other way.
     pub reversed: bool,
+    /// They're about another version.
+    pub outdated: bool,
     /// How many layers there are.
     pub count: u32,
     /// How many nodes are in them.
@@ -73,6 +75,7 @@ impl Layering {
             most_needed: top(network, columns[2], MAX_TOP),
             columns,
             reversed,
+            outdated: false,
             cycles,
         }
     }
@@ -108,6 +111,7 @@ impl Layering {
             put(&format!("layers {i}"), network.columns[column].name.clone());
         }
         put("layers reversed", self.reversed.to_string());
+        put("layers outdated", self.outdated.to_string());
     }
 
     /// The reverse of [`Self::save`], given how many links are dependencies. `None`
@@ -126,13 +130,22 @@ impl Layering {
             }
         }
         let reversed = view.get("layers reversed").is_some_and(|v| v == "true");
+        let outdated = view.get("layers outdated").is_some_and(|v| v == "true");
         // Quick to find again, so they aren't in the file.
         let all = Dependencies {
             graph: &network.graph,
             links,
             reversed,
         };
-        Some(Self::describe(network, columns, reversed, all.cycles()))
+        // Circles would be those of this version, though the rest isn't.
+        let cycles = match outdated {
+            true => Vec::new(),
+            false => all.cycles(),
+        };
+        Some(Self {
+            outdated,
+            ..Self::describe(network, columns, reversed, cycles)
+        })
     }
 }
 

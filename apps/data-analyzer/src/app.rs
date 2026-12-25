@@ -9,6 +9,7 @@
 
 mod arrange;
 mod communities;
+mod compare;
 mod finding;
 mod keys;
 mod layers;
@@ -18,6 +19,7 @@ mod odd;
 mod panel;
 mod pins;
 mod rule;
+mod versions;
 mod view;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -80,6 +82,10 @@ pub struct App {
     communities_detail: f64,
     /// Which list of key nodes is showing.
     key_list: keys::List,
+    /// Which list of differences is shown.
+    compare_list: compare::List,
+    /// The column nodes were coloured by before comparing versions.
+    colour_before: Option<usize>,
     /// The column whose groups to compare with for odd ones, if one was chosen.
     odd_by: Option<usize>,
     /// Which list of odd ones is showing.
@@ -142,7 +148,7 @@ impl App {
     /// asked.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        file: Option<PathBuf>,
+        mut files: Vec<PathBuf>,
         planted: Planted,
         bench: bool,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -188,6 +194,8 @@ impl App {
             finding: finding::Finding::default(),
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
+            compare_list: compare::List::default(),
+            colour_before: None,
             odd_by: None,
             odd_list: odd::List::Links,
             links_reversed: false,
@@ -223,7 +231,11 @@ impl App {
             quit_after_bench: bench,
             report: None,
         };
-        let source = file.map_or(Source::Generate(planted), Source::File);
+        let source = match files.len() {
+            0 => Source::Generate(planted),
+            1 => Source::File(files.remove(0)),
+            _ => Source::Versions(files),
+        };
         app.start_loading(&cc.egui_ctx, source);
         Ok(app)
     }
@@ -242,18 +254,31 @@ impl App {
                 Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
                     format!("Can't open {}: {e}", path.display())
                 }
+                Source::Git(path, _) => {
+                    format!("Can't read the history of {}: {e}", path.display())
+                }
+                Source::Versions(_) => format!("Can't open those files: {e}"),
                 Source::Generate(_) => format!("Can't generate that: {e}"),
             })
         }));
     }
 
-    /// Ask for a file to open.
+    /// Open one file, or several as versions of one network.
+    fn open(&mut self, ctx: &egui::Context, mut paths: Vec<PathBuf>) {
+        match paths.len() {
+            0 => {}
+            1 => self.load(ctx, Source::File(paths.remove(0))),
+            _ => self.load(ctx, Source::Versions(paths)),
+        }
+    }
+
+    /// Ask for files to open.
     fn choose_file(&mut self, ctx: &egui::Context) {
         let chosen = rfd::FileDialog::new()
             .add_filter("Networks", &[PROJECT, "lock", "csv", "tsv"])
-            .pick_file();
-        if let Some(path) = chosen {
-            self.load(ctx, Source::File(path));
+            .pick_files();
+        if let Some(paths) = chosen {
+            self.open(ctx, paths);
         }
     }
 
@@ -272,13 +297,14 @@ impl App {
                 path
             }
         };
-        let (network, positions) = (d.network.clone(), d.positions.clone());
+        let (network, positions) = (d.network.clone(), d.places.clone());
+        let history = d.versions.as_ref().map(|v| v.history.clone());
         let view = self.view_to_save();
         self.saving_pins = d.pins.edits();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
-            da_io::project::save(&path, &network, &positions, &view)
+            da_io::project::save(&path, &network, &positions, &view, history.as_deref())
                 .map_err(|e| format!("Can't save {}: {e}", path.display()))?;
             Ok(path)
         }));
@@ -308,6 +334,13 @@ impl App {
                 put("selected", d.network.names[n as usize].clone());
             }
             d.pins.save(&d.network, &mut put);
+            if let Some(v) = &d.versions {
+                put("version", v.now.to_string());
+                if let Some(c) = &v.compared {
+                    put("compare with", c.base.to_string());
+                    put("colour by change", self.colouring.by_change.to_string());
+                }
+            }
             if let Some(rule) = &d.rule {
                 put("rule links from", rule.from.to_string());
                 put("rule", rule.text.clone());
@@ -342,7 +375,11 @@ impl App {
                 put("time width", t.width.to_string());
                 put("time builds up", t.building.to_string());
             }
-            if let Some(c) = self.colouring.column {
+            let column = match self.colouring.by_change {
+                true => self.colour_before,
+                false => self.colouring.column,
+            };
+            if let Some(c) = column {
                 put("colour by", d.network.columns[c].name.clone());
             }
         }
@@ -450,20 +487,27 @@ impl App {
             .get("colour by")
             .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
             .or_else(|| best_column(&dataset.network, &dataset.summaries));
-        let colouring = Colouring::new(&dataset.network, colour_by);
-        let table = Table::new(&dataset.network, dataset.rule.is_some());
+        self.colour_before = colour_by;
+        let is_plain = (dataset.view.get("colour by change")).is_some_and(|v| v == "false");
+        let colouring = match dataset.compared() {
+            Some(_) if !is_plain => dataset.colouring_by_change(),
+            _ => dataset.colouring(colour_by),
+        };
+        let mut table = Table::new(&dataset.network, dataset.rule.is_some());
+        table.absent.clone_from(&dataset.absent);
+        table.update(&dataset.network);
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
             &styles(&dataset, &colouring, &table, None),
-            &dataset.draw_links,
+            &dataset.links_to_draw(),
         )?;
         // Replacing a running layout also stops it.
         self.layout = None;
         if dataset.needs_layout {
             self.layout = Some(LayoutJob::start(
                 ctx,
-                dataset.network.clone(),
+                dataset.network_for_places(),
                 [true; 3],
                 false,
             ));
@@ -506,7 +550,11 @@ impl App {
             self.stale = true;
         }
         // Other matches may show now, and there's only room for some.
-        if !self.matching.alike.is_empty() {
+        let compares = self
+            .dataset
+            .as_ref()
+            .is_some_and(|d| d.compared().is_some());
+        if compares || !self.matching.alike.is_empty() {
             self.connect();
         }
     }
@@ -570,9 +618,12 @@ impl App {
         if self.busy() || self.leaving.is_some() || self.offering {
             return;
         }
-        let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
-        if let Some(path) = dropped {
-            self.load(ctx, Source::File(path));
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            let files = i.raw.dropped_files.iter();
+            files.map(|f| f.path().to_path_buf()).collect()
+        });
+        if !dropped.is_empty() {
+            self.open(ctx, dropped);
             return;
         }
         // Command on a Mac, Control elsewhere.
@@ -690,7 +741,8 @@ impl eframe::App for App {
         if played {
             self.recolour();
         }
-        if self.step_moving() || played {
+        let playing = self.step_versions(&ctx, dt.min(0.1));
+        if self.step_moving() || played || playing {
             ctx.request_repaint();
         }
         // The first frame after a pause is no reason to skip ahead.
@@ -732,6 +784,14 @@ impl eframe::App for App {
             egui::Panel::bottom("time").show(ui, |ui| {
                 ui.add_space(4.0);
                 self.time_strip(ui);
+                ui.add_space(4.0);
+            });
+        }
+        let has_versions = |d: &Dataset| d.versions.is_some();
+        if self.dataset.as_ref().is_some_and(has_versions) && self.bench.is_none() {
+            egui::Panel::bottom("versions").show(ui, |ui| {
+                ui.add_space(4.0);
+                self.version_strip(ui);
                 ui.add_space(4.0);
             });
         }
