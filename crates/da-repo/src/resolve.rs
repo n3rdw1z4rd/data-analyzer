@@ -509,7 +509,10 @@ mod tests {
     #[test]
     fn rust() {
         let found = links(&[
-            ("one/Cargo.toml", "[package]\nname = \"my-one\"\n"),
+            (
+                "one/Cargo.toml",
+                "[package]\nname = \"my-one\"\n[lib]\nname = \"my_one\"\n",
+            ),
             (
                 "one/src/lib.rs",
                 "mod a;\npub mod b;\nuse b::c::D;\nuse std::fmt;",
@@ -520,8 +523,16 @@ mod tests {
             ),
             ("one/src/b/mod.rs", "mod c;"),
             ("one/src/b/c.rs", "use super::super::a::X;"),
-            ("two/Cargo.toml", "[package]\nname = \"two\"\n"),
+            (
+                "two/Cargo.toml",
+                "[package]\nname = \"two\"\n[lib]\nname = \"two\"\n",
+            ),
             ("two/src/main.rs", "use my_one::{a::Y, Thing};"),
+            (
+                "two/src/bin/other.rs",
+                "fn main() { my_one::b::c::go(); two::go::now(); }",
+            ),
+            ("two/src/lib.rs", ""),
         ]);
         assert_eq!(
             found,
@@ -533,6 +544,8 @@ mod tests {
                 "one/src/lib.rs > one/src/a.rs",
                 "one/src/lib.rs > one/src/b/c.rs",
                 "one/src/lib.rs > one/src/b/mod.rs",
+                "two/src/bin/other.rs > one/src/b/c.rs",
+                "two/src/bin/other.rs > two/src/lib.rs",
                 "two/src/main.rs > one/src/a.rs",
                 "two/src/main.rs > one/src/lib.rs",
             ]

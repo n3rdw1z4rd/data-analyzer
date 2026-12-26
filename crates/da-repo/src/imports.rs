@@ -131,8 +131,6 @@ patterns! {
     SCRIPT_FROM = r#"(?m)^\s*(?:import|export)\b[^;'"`]*?\bfrom\s*['"]([^'"\n]+)['"]"#;
     SCRIPT_BARE = r#"(?m)^\s*import\s*['"]([^'"\n]+)['"]"#;
     SCRIPT_CALL = r#"\b(?:require|import)\(\s*['"]([^'"\n]+)['"]"#;
-    RUST_MOD = r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r#)?(\w+)\s*;";
-    RUST_USE = r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);";
     PYTHON_IMPORT = r"(?m)^\s*import\s+([\w., \t]+)";
     PYTHON_FROM = r"(?m)^\s*from\s+(\.*)([\w.]*)\s+import\s+(\([^)]*\)|[^\n]*)";
     C_INCLUDE = r#"(?m)^\s*#\s*(?:include|import)\s*(?:"([^"\n]+)"|<([^>\n]+)>)"#;
@@ -206,20 +204,7 @@ pub fn look(path: &str, bytes: &[u8]) -> Contents {
         Some(Zig) => paths(&[&ZIG]),
         Some(Shell) => paths(&[&SHELL]),
         Some(Assembler) => paths(&[&ASSEMBLER]),
-        Some(Rust) => {
-            imports.extend(all(&RUST_MOD, &text).into_iter().map(Import::Module));
-            for c in RUST_USE.captures_iter(&text) {
-                // Indented, it's within a module written in the same file, as tests
-                // often are. Then "super" is this file.
-                let is_inside = c[0].trim_start_matches('\n').starts_with([' ', '\t']);
-                expand(&c[1], &[], &mut |mut name| {
-                    if is_inside && name[0] == "super" {
-                        name[0] = "self".into();
-                    }
-                    imports.push(Import::Name(name));
-                });
-            }
-        }
+        Some(Rust) => imports.extend(crate::rust::imports(&text)),
         Some(Python) => {
             for list in all(&PYTHON_IMPORT, &text) {
                 for name in list.split(',') {
@@ -341,53 +326,13 @@ pub fn look(path: &str, bytes: &[u8]) -> Contents {
     });
     imports.sort_unstable();
     imports.dedup();
+    // A package and its library often have the same name, which is still one thing.
+    declares.sort_unstable();
+    declares.dedup();
     Contents {
         lines,
         imports,
         declares,
-    }
-}
-
-/// Take apart a Rust import such as `a::{b, c::{d, e as f}}`.
-fn expand(tree: &str, before: &[String], found: &mut dyn FnMut(Vec<String>)) {
-    // Deep nesting comes only from files made to cause trouble.
-    if before.len() > 32 {
-        return;
-    }
-    let mut depth = 0;
-    let mut start = 0;
-    let mut pieces = Vec::new();
-    for (i, c) in tree.char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            ',' if depth == 0 => {
-                pieces.push(&tree[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    pieces.push(&tree[start..]);
-    for piece in pieces {
-        let (names, inside) = match piece.split_once('{') {
-            Some((names, rest)) => (names, rest.rsplit_once('}').map(|r| r.0)),
-            None => (piece, None),
-        };
-        let mut whole = before.to_vec();
-        for name in names.split("::") {
-            // Without "as something".
-            let name = name.split_whitespace().next().unwrap_or("");
-            let name = name.trim_start_matches("r#");
-            if !name.is_empty() && name != "*" {
-                whole.push(name.into());
-            }
-        }
-        match inside {
-            Some(inside) => expand(inside, &whole, found),
-            None if !whole.is_empty() && !names.trim().is_empty() => found(whole),
-            None => {}
-        }
     }
 }
 
@@ -419,19 +364,6 @@ mod tests {
         assert_eq!(
             found("x.ts", script),
             ["../lib", "./a", "./lazy", "./side.css", "d"]
-        );
-        let rust = "mod a;\npub(crate) mod b;\nmod tests {}\n\
-                    use crate::{x::{self, Y as Z}, w::*};\npub use super::q;\n";
-        assert_eq!(
-            found("x.rs", rust),
-            [
-                "mod a",
-                "mod b",
-                "crate.w",
-                "crate.x.Y",
-                "crate.x.self",
-                "super.q"
-            ]
         );
         let python = "import os, a.b as c\nfrom . import d\nfrom ..e import (f,  # why\n  g)\n";
         assert_eq!(found("x.py", python), ["a.b", "os", "^d", "^^e.f", "^^e.g"]);

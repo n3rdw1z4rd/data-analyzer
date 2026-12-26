@@ -16,6 +16,7 @@ pub mod hg;
 pub mod imports;
 pub mod network;
 pub mod resolve;
+mod rust;
 pub mod svn;
 #[cfg(test)]
 mod tests;

@@ -255,6 +255,8 @@ Real data often has no links. Finding them comes before analysing them.
      that check doesn't look for; at least one is only an example in a comment.
    - ripgrep and Redis: every count of commits and shared commits matched a separate one,
      for files that were never renamed.
+   - ripgrep's crates: links for all 17 dependencies between them that Cargo reports, measured
+     on 2026-12-26. None were found between crates that don't depend on each other.
    - 18 seconds for Django, with 7,109 files and 34,535 commits; 1 for ripgrep.
    - Mercurial, Subversion and CVS are tested only on small repositories made for that.
 2. **Done:** other network formats: GraphML, GEXF, and six forms of JSON. Files that NetworkX and
@@ -282,6 +284,11 @@ Real data often has no links. Finding them comes before analysing them.
        filtered by.
      - Boxes for arranging, axes and time, and looks, instead of the bar and a menu.
      - Boxes for the tools, instead of the panel on the left.
+   - Plugins: boxes that people write themselves, after the built-in ones, so that both use the
+     same interface. A plugin takes in nodes and passes on nodes, or new details for them. Lua
+     first: it's small, comes with the app, and can be kept from files and the network, which
+     matters when a project comes from somebody else. Perhaps Python later, for NumPy and
+     pandas, using whatever is installed.
 6. Later: reports on whatever is selected or passes the node graph, for any kind of data.
 7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 
