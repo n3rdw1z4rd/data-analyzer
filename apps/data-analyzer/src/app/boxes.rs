@@ -191,7 +191,10 @@ impl Boxes {
         let end = ends.find(|(_, b)| is_end(&b.value)).map(|(id, _)| id);
         let before = |node| {
             let wires = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
-            let node = wires.first()?.node;
+            // Where several come together, each decides only about a part.
+            let [OutPinId { node, .. }] = wires[..] else {
+                return None;
+            };
             let is_filter = matches!(
                 self.snarl[node],
                 Step::Where(_) | Step::These(_) | Step::Near(_)
@@ -266,18 +269,18 @@ impl Boxes {
         }
     }
 
-    /// Put a box right before another one, on its wire if it has one.
+    /// Put a box right before another one. It takes over all wires that led there.
     fn insert_before(&mut self, end: NodeId, step: Step) {
         let input = |node| InPinId { node, input: 0 };
         let Some(at) = self.snarl.get_node_info(end).map(|b| b.pos) else {
             return;
         };
-        let wire = self.snarl.in_pin(input(end)).remotes.first().copied();
+        let wires = self.snarl.in_pin(input(end)).remotes;
         let node = self.snarl.insert_node(at, step);
         if let Some(end) = self.snarl.get_node_info_mut(end) {
             end.pos.x += APART;
         }
-        if let Some(wire) = wire {
+        for wire in wires {
             self.snarl.disconnect(wire, input(end));
             self.snarl.connect(wire, input(node));
         }
@@ -332,9 +335,15 @@ impl Boxes {
         if step.inputs() == 1 && step.outputs() == 1 {
             let before = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
             let after = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
-            if let Some(&from) = before.first() {
+            if !before.is_empty() {
                 for &to in &after {
-                    self.snarl.connect(from, to);
+                    // A box that keeps everything would drown out the others there.
+                    let has_others = self.snarl.in_pin(to).remotes.len() > 1;
+                    let joins = |f: &&OutPinId| !(has_others && is_everything(&self.snarl, **f));
+                    let from: Vec<OutPinId> = before.iter().filter(joins).copied().collect();
+                    for from in from {
+                        self.snarl.connect(from, to);
+                    }
                 }
                 // What comes after moves up, to close the gap.
                 let next = after.iter().map(|to| self.snarl.get_node_info(to.node));
@@ -411,7 +420,7 @@ fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
         })
         .collect();
     // They come in any order, which would look like a change.
-    wires.sort_by_key(|w| (w.to, w.input));
+    wires.sort_by_key(|w| (w.to, w.input, w.from));
     (Filter { boxes, wires }, ids)
 }
 
@@ -1017,8 +1026,13 @@ fn dot() -> PinInfo {
     PinInfo::circle().with_fill(grey).with_wire_color(grey)
 }
 
-/// Connect two boxes, unless that would go round in a circle. An input takes one wire,
-/// so a new one replaces the old.
+/// Whether a wire comes straight from a box that begins with everything.
+fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
+    snarl[from.node] == Step::Start(Start::Everything)
+}
+
+/// Connect two boxes, unless that would go round in a circle. A result takes any number
+/// of wires. Elsewhere a new one replaces the old, unless there are several already.
 fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
     let (filter, ids) = to_filter(snarl);
     let number = |node| ids.iter().position(|id| *id == node);
@@ -1026,7 +1040,17 @@ fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
         return;
     };
     if !filter.would_loop(a, b) {
-        snarl.drop_inputs(to);
+        let old = snarl.in_pin(to).remotes;
+        if matches!(snarl[to.node], Step::Show(_)) || old.len() > 1 {
+            // Everything and something is still everything, so that gives way.
+            for old in old {
+                if is_everything(snarl, old) {
+                    snarl.disconnect(old, to);
+                }
+            }
+        } else {
+            snarl.drop_inputs(to);
+        }
         snarl.connect(from, to);
     }
 }
@@ -1079,16 +1103,71 @@ mod tests {
     }
 
     #[test]
+    fn results_take_several_wires() {
+        let mut boxes = Boxes::default();
+        let loose = [Step::Start(Start::Pins), Step::Start(Start::Selection)];
+        loose.into_iter().for_each(|step| boxes.add(step));
+        let ids = to_filter(&boxes.snarl).1;
+        let out = |i: usize| OutPinId {
+            node: ids[i],
+            output: 0,
+        };
+        let end = InPinId {
+            node: ids[1],
+            input: 0,
+        };
+        // Everything gives way to the first, which makes room for the second.
+        join(&mut boxes.snarl, out(2), end);
+        assert_eq!(wires(&boxes), [(2, 1, 0)]);
+        join(&mut boxes.snarl, out(3), end);
+        join(&mut boxes.snarl, out(3), end);
+        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0)]);
+        assert_eq!(
+            to_filter(&Boxes::restore(&view_of(&boxes)).snarl).0.wires,
+            to_filter(&boxes.snarl).0.wires
+        );
+
+        // A pick is about all of it, so it takes over both, and gives them back.
+        let folder = Pick::Folder("src".into());
+        boxes.pick(&folder);
+        assert_eq!(wires(&boxes), [(4, 1, 0), (2, 4, 0), (3, 4, 0)]);
+        assert!(boxes.is_picked(&folder));
+        boxes.pick(&folder);
+        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0)]);
+    }
+
+    #[test]
+    fn taking_out_one_branch_leaves_the_other() {
+        let mut boxes = Boxes::default();
+        boxes.add(Step::Where(Where::default()));
+        let start = to_filter(&boxes.snarl).1[0];
+        let end = to_filter(&boxes.snarl).1[1];
+        let other = boxes.snarl.insert_node(egui::Pos2::ZERO, Step::Invert);
+        let out = |node| OutPinId { node, output: 0 };
+        let input = |node| InPinId { node, input: 0 };
+        join(&mut boxes.snarl, out(start), input(other));
+        join(&mut boxes.snarl, out(other), input(end));
+        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0), (0, 2, 0), (0, 3, 0)]);
+        boxes.take_out(other);
+        assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
+        // The last one leaves the usual wire.
+        boxes.take_out(to_filter(&boxes.snarl).1[2]);
+        assert_eq!(wires(&boxes), [(0, 1, 0)]);
+    }
+
+    /// What's saved of the boxes.
+    fn view_of(boxes: &Boxes) -> std::collections::BTreeMap<String, String> {
+        let mut view = std::collections::BTreeMap::new();
+        boxes.save(&mut |name: &str, value| {
+            view.insert(name.to_string(), value);
+        });
+        view
+    }
+
+    #[test]
     fn boxes_survive_saving() {
         let mut boxes = Boxes::default();
-        let saved = |boxes: &Boxes| {
-            let mut view = std::collections::BTreeMap::new();
-            boxes.save(&mut |name: &str, value| {
-                view.insert(name.to_string(), value);
-            });
-            view
-        };
-        assert!(saved(&boxes).is_empty());
+        assert!(view_of(&boxes).is_empty());
         boxes.add(Step::Where(Where {
             field: Field::Column("a \"b\"\n= c".into()),
             test: Test::AtMost,
@@ -1102,7 +1181,7 @@ mod tests {
         }));
         boxes.add(Step::Show(Show::Colour([1, 2, 3])));
         boxes.on = false;
-        let again = Boxes::restore(&saved(&boxes));
+        let again = Boxes::restore(&view_of(&boxes));
         assert_eq!(to_filter(&again.snarl).0, to_filter(&boxes.snarl).0);
         assert!(!again.on);
 

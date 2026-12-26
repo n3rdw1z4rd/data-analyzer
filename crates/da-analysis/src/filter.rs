@@ -11,8 +11,11 @@ use crate::layers::{Dependencies, Toward};
 
 /// More boxes than this aren't read from a file.
 const MOST_BOXES: usize = 500;
+/// Nor are more wires.
+const MOST_WIRES: usize = 5_000;
 
-/// Boxes and the wires between them.
+/// Boxes and the wires between them. Where several wires lead into one input, it gets
+/// the nodes from any of them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Filter {
@@ -268,6 +271,9 @@ impl Filter {
         if self.boxes.len() > MOST_BOXES {
             return Err("it has too many boxes");
         }
+        if self.wires.len() > MOST_WIRES {
+            return Err("it has too many wires");
+        }
         if !self.boxes.iter().flat_map(|b| b.at).all(f32::is_finite) {
             return Err("a box is nowhere");
         }
@@ -283,9 +289,8 @@ impl Filter {
             if from.step.outputs() == 0 || wire.input >= to.step.inputs() {
                 return Err("a wire doesn't fit");
             }
-            let into = |w: &Wire| (w.to, w.input) == (wire.to, wire.input);
-            if so_far.wires.iter().any(into) {
-                return Err("two wires lead to the same place");
+            if so_far.wires.contains(wire) {
+                return Err("a wire is there twice");
             }
             if so_far.would_loop(wire.from, wire.to) {
                 return Err("its wires go round in a circle");
@@ -313,18 +318,25 @@ impl Filter {
         let step = &self.boxes[i].step;
         let mut inputs: [Option<Vec<bool>>; 2] = [None, None];
         for (input, slot) in inputs.iter_mut().enumerate() {
-            let leads_here = |w: &&Wire| (w.to, w.input) == (i, input);
-            let Some(wire) = self.wires.iter().find(leads_here) else {
-                continue;
-            };
-            self.work_out(wire.from, world, done);
-            match &done[wire.from] {
-                Some(Ok(nodes)) => *slot = Some(nodes.clone()),
-                // The box it comes from says what's wrong.
-                _ => {
-                    done[i] = Some(Err("Waiting for the box before it".into()));
-                    return;
+            let mut is_waiting = false;
+            for wire in &self.wires {
+                if (wire.to, wire.input) != (i, input) {
+                    continue;
                 }
+                self.work_out(wire.from, world, done);
+                match (&done[wire.from], &mut *slot) {
+                    (Some(Ok(nodes)), None) => *slot = Some(nodes.clone()),
+                    (Some(Ok(nodes)), Some(all)) => {
+                        all.iter_mut().zip(nodes).for_each(|(a, b)| *a |= b);
+                    }
+                    // The box it comes from says what's wrong.
+                    _ => is_waiting = true,
+                }
+            }
+            // Others that lead here can do without it.
+            if is_waiting && slot.is_none() {
+                done[i] = Some(Err("Waiting for the box before it".into()));
+                return;
             }
         }
         done[i] = Some(step.apply(world, inputs));
@@ -934,6 +946,36 @@ mod tests {
     }
 
     #[test]
+    fn several_wires_add_up() {
+        let network = network();
+        let world = world(&network);
+        let steps = [
+            Step::Start(Start::Selection),
+            Step::Start(Start::Pins),
+            Step::Show(Show::FadeRest),
+        ];
+        let place = |step| Placed { at: [0.0; 2], step };
+        let wire = |from| Wire {
+            from,
+            to: 2,
+            input: 0,
+        };
+        let filter = Filter {
+            boxes: steps.map(place).to_vec(),
+            wires: vec![wire(0), wire(1)],
+        };
+        assert_eq!(filter.check(), Ok(()));
+        let end = |world: &World| filter.evaluate(world).pop().unwrap();
+        assert_eq!(end(&world), Ok(vec![false, true, true, false, true]));
+        // One that can't work leaves the others to it.
+        let mut unselected = world;
+        unselected.selected = &[];
+        assert_eq!(end(&unselected), Ok(vec![false, false, true, false, true]));
+        unselected.pinned = &[];
+        assert!(end(&unselected).is_err());
+    }
+
+    #[test]
     fn refuses_what_makes_no_sense() {
         let good = example(Show::FadeRest);
         assert_eq!(good.check(), Ok(()));
@@ -945,7 +987,7 @@ mod tests {
             wire(1, 9, 0),
             wire(1, 3, 1),
             wire(0, 1, 0),
-            wire(1, 0, 0),
+            good.wires[0],
             wire(4, 1, 0),
         ] {
             let mut filter = good.clone();

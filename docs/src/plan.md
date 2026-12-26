@@ -291,8 +291,10 @@ Real data often has no links. Finding them comes before analysing them.
      first: it's small, comes with the app, and can be kept from files and the network, which
      matters when a project comes from somebody else. Perhaps Python later, for NumPy and
      pandas, using whatever is installed.
-6. Later: reports on whatever is selected or passes the node graph, for any kind of data.
-7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
+6. Later: searching inside files, like `grep`. Files with a match become nodes to filter by, and the
+   lines found are listed, with where they are. For repositories, perhaps in past versions too.
+7. Later: reports on whatever is selected or passes the node graph, for any kind of data.
+8. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 
 ## Milestone 6: for data analysts
 

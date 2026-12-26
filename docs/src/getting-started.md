@@ -372,7 +372,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
-| **Result** | Fades or hides the rest, or gives the nodes a colour |
+| **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
 
@@ -390,13 +390,17 @@ community joins it, to show only what's in both. The same click again takes the 
 
 - **Add** puts a box right before the result. To put one elsewhere, right-click the background,
   or drag a wire from a dot and let go over empty space.
-- An input takes one wire, so a new one replaces it. To combine two sets, use **Combine**.
+- Lead as many wires into **Result** as you like. It takes the nodes from any of them. A wire
+  straight from everything gives way, since nothing would be left out otherwise.
+- Other inputs take one wire, so a new one replaces it. For nodes that are in both of two sets, or
+  only in one, use **Combine**.
+- A box added or clicked in before a **Result** with several wires takes over all of them.
 - Take a box out with its **×**. The boxes beside it are joined.
 - **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the boxes.
 - **Use it** switches the whole graph on and off. So does **Turn it off** in the line at the
   bottom of the window.
 
-A box that can't work says why, and the results after it do nothing. The graph works along with
+A box that can't work says why, and passes nothing on. A result with no other wires then does nothing. The graph works along with
 the table's search, and follows you through versions. It's saved with the project.
 
 ## Choose what decides positions
