@@ -20,23 +20,25 @@ Downloading it needs a GitHub account.
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
 - **The bar below them** decides how large nodes are, and which links show.
 - **The legend** in the corner tells what the colours mean. Choose what decides them there too.
-  It shows the main colours until you open it.
+  It shows the main colours until you open it. While you filter, those with nothing left are
+  faded and come last.
 - **The panel on the left** opens when you choose a tool, and shows one at a time. Choose another from the **Analyze** menu, or
   from the tool's name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
   brings it back.
-- **The card** is about the selected node, with a line to it. Drag it wherever it's out of the way.
+- **The card** is about the selected node or folder, with a line to it. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
 - **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** is for [filtering](#filter-with-the-node-graph).
   **Timeline** is for [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with it.
-- **The line at the bottom** says what's going on, and what's hidden.
+- **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
+  looking at. Click that to go to the timeline.
 
-Drag the upper edge of the panel at the bottom to give it more or less room. With something to
-play, a slim row above it does that whichever tab you're in.
+Drag the upper edge of the panel at the bottom to give it more or less room.
 
 Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
-when the view stops moving. Click a name to select its node.
+when the view stops moving. Click a name to select its node, or a folder's name to select the
+folder.
 
 The **View** menu shows or hides the panels, the card, the names and the legend.
 
@@ -110,6 +112,12 @@ If the app guesses wrong about links or nodes, change **Each row is** in **Analy
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
 
+**Unsaved changes** at the bottom, and a dot in the window's title, remind you when there's
+something to save: colours, arrangement, filters, analyses, links you made, pins and so on.
+Looking around, selecting, searching and playing don't count. The app also asks before it closes or
+opens something else. If it has to close without asking, as with `Cmd+Q` on a Mac, it puts your changes
+aside and offers them back at the next start. A crash or a power cut can still lose them.
+
 ## Look into a codebase
 
 Choose **File > Open Folder…**, drop a folder on the window, or name one on the command line. Every
@@ -127,6 +135,10 @@ Nothing in a repository is run or changed.
 - **Folders** are circles, one inside the other. Under **Analyze > Files and Folders**, click
   a folder to show only what's in it, and again to show everything. **Arrange > By Folder** brings this arrangement back after
   laying out by links.
+- **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
+  that lead out of it stand out. Its card counts those links. **More** lists the folders and
+  files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
+  **What needs it** follow the links of all its files. You can pin a folder and write a note, too.
 - **Links are**, in the bar at the top, chooses between two kinds. **Imports** runs from a file to those it imports, includes, copies or calls.
 - **Changes together** joins files that the same commits keep changing, stronger
   the more often. Commits with over 30 files are left out, since they say nothing about
@@ -135,7 +147,7 @@ Nothing in a repository is run or changed.
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
-- **Play**, below the 3D view, replays the history by day, week, month or longer,
+- **Play**, in the **Timeline** tab, replays the history by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -167,9 +179,9 @@ A network can have several versions, such as a project's dependencies over the y
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
-The row under the 3D view then shows how much each version changed. **Play** goes through
-them. Click or drag on the row to go to any, or press the left and right arrow keys to go
-one at a time. Nodes stay in the same place, so you can see what comes and goes.
+The **Timeline** tab then shows how much each version changed. **Play** goes through
+them. Click or drag on the bars to go to any. The left and right arrow keys go one at a time,
+whichever tab you're in. Nodes stay in the same place, so you can see what comes and goes.
 
 Everything else is about the version you're looking at: the table, the links and what you
 find. When you go to another one, what you found is marked as out of date; find it again
@@ -306,10 +318,7 @@ reason, so you keep the evidence even if you later compare other groups.
 - **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
 
-Pins are saved in the `.network` file. If some aren't saved yet, the app asks before it
-closes or opens something else. If it has to close without asking, as with `Cmd+Q` on a
-Mac, it puts them aside and offers them back at the next start. A crash or a power cut
-can still lose what you haven't saved.
+Pins are saved in the `.network` file.
 
 ## See what depends on what
 
@@ -346,6 +355,8 @@ and passes on others, and shows how many. The network changes as you build.
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
 | **Result** | Fades or hides the rest, or gives the nodes a colour |
+
+**Fit All** brings every box back into view, and so does a double-click on the background.
 
 For example, to see what a change to one folder of a repository could reach, apart from tests:
 
@@ -392,10 +403,10 @@ a timeline. Two choices set all three at once: **Arrange > On a Globe**, and the
 
 ## Move through time
 
-Under **Arrange > Axes and Time**, choose a date or number column as **time**. A row appears under the
-picture; its bars show how much there is at each moment, with quiet times drawn a
-little taller than they really are. Press **Play**, or drag along it. The **Timeline** tab has the
-rest:
+Under **Arrange > Axes and Time**, choose a date or number column as **time**. The bars in the
+**Timeline** tab then show how much there is at each moment, with quiet times drawn a
+little taller than they really are. Press **Play**, or drag along them. There are
+two ways to go through time:
 
 - **Build up** shows everything up to that moment.
 - **Moving window** shows only the latest stretch, as long as you choose.
@@ -411,8 +422,9 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Right-drag, or Shift-drag | Pan |
 | Scroll or pinch | Zoom |
 | Click a node, its name, or a row in the table | Select it and highlight its links |
+| Click a folder's name | Select the folder and highlight the links that lead out of it |
 | Click a column's name | Sort by it; again to reverse |
-| `F` | Fit the selected node and its connections, or the whole network, in view |
+| `F` | Fit the selected node and its connections, the selected folder, or the whole network in view |
 | `Esc` | Clear the selection |
 | Left and right arrow | Go to the version before or after |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
@@ -429,6 +441,8 @@ more than 20, that's the nearest nine in ten. Turn off **View > Frame the Select
 the same distance instead.
 
 A search looks in names and details, and fades everything it doesn't find.
+Links fade towards those nodes, and so do folders, colours in the legend and lines in the lists that
+have nothing left. The node graph does the same.
 
 A selected node and its links show through whatever is in front of them.
 

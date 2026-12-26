@@ -8,6 +8,8 @@ use crate::dataset::Source;
 
 /// Height of the overview, in points.
 const TRACK_HEIGHT: f32 = 34.0;
+/// Left free below them, so that they never need a scroll bar.
+const ROOM_BELOW: f32 = 8.0;
 
 impl App {
     /// The button to load earlier versions, if the file is in a Git repository.
@@ -142,15 +144,13 @@ impl App {
         // Commits can say a lot, so on a line of its own.
         let about = format!("{}: {}", v.describe_change(), v.version().name);
         ui.add(egui::Label::new(about).truncate());
-        self.version_track(ui, TRACK_HEIGHT);
-
         let Some(v) = self.dataset.as_ref().and_then(|d| d.versions.as_ref()) else {
             return;
         };
         let mut base = v.compared.as_ref().map(|c| c.base);
         ui.horizontal(|ui| {
             let mut compares = base.is_some();
-            let hint = "Shows what's different. Shift-click above to choose which.";
+            let hint = "Shows what's different. Shift-click below to choose which.";
             let tick = ui.checkbox(&mut compares, "Compare with");
             if tick.on_hover_text(hint).changed() {
                 // From the start, or from here on if this is the start.
@@ -167,6 +167,9 @@ impl App {
             }
         });
         self.compare_with(base);
+        // The bars take the room that's left.
+        let height = (ui.available_height() - ROOM_BELOW).max(TRACK_HEIGHT);
+        self.version_track(ui, height);
     }
 
     /// How much every version changed, to click or drag on to go to one.

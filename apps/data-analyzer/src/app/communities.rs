@@ -1,13 +1,16 @@
 //! Finding communities, and the list of what was found.
 
+use std::collections::HashSet;
+
 use da_analysis::communities::Search;
+use da_core::Values;
 use eframe::egui;
 
 use super::boxes::Pick;
 use super::finding::{Kind, What};
 use super::rule::with_commas;
 use super::{App, panel};
-use crate::colour::swatch;
+use crate::colour::{FADED, swatch};
 use crate::groups::Groups;
 
 /// Most communities listed in the panel.
@@ -85,13 +88,24 @@ impl App {
         let column = &d.network.columns[groups.column].name;
         let pick = |name: &str| Pick::Community(column.clone(), name.into());
         let mut clicked = None;
+        // Those that a filter leaves something of. All of them without a filter.
+        let is_filtering = self.table.as_ref().is_some_and(|t| t.is_searching());
+        let left: Option<HashSet<&str>> = match &d.network.columns[groups.column].values {
+            Values::Text(names) if is_filtering => {
+                let nodes = (0u32..).zip(names).filter(|(n, _)| self.stands_out(*n));
+                Some(nodes.map(|(_, name)| name.as_str()).collect())
+            }
+            _ => None,
+        };
         panel::tall_list(ui, "communities", |ui| {
             for group in groups.list.iter().take(MAX_LISTED) {
                 let is_chosen = self.boxes.is_picked(&pick(&group.name));
+                let is_left = left.as_ref().is_none_or(|l| l.contains(&*group.name));
                 ui.horizontal(|ui| {
                     if self.colouring.column == Some(groups.column) {
                         let place = self.colouring.groups.iter().position(|g| *g == group.name);
-                        swatch(ui, self.colouring.of_group(place.unwrap_or(usize::MAX)));
+                        let colour = self.colouring.of_group(place.unwrap_or(usize::MAX));
+                        swatch(ui, if is_left { colour } else { FADED });
                     }
                     let size = with_commas(group.size as u64);
                     let sure = (group.certainty * 100.0).floor();
@@ -99,7 +113,10 @@ impl App {
                         "How many nodes it has, and how much of it comes back when \
                              the search is repeated",
                     );
-                    if ui.selectable_label(is_chosen, &group.name).clicked() {
+                    if ui
+                        .selectable_label(is_chosen, panel::line(&group.name, is_left))
+                        .clicked()
+                    {
                         clicked = Some(pick(&group.name));
                     }
                 });

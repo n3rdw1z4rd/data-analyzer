@@ -1,4 +1,4 @@
-//! Puts unsaved pins aside when the app has to close without asking, as when it's
+//! Puts unsaved changes aside when the app has to close without asking, as when it's
 //! quit with Command+Q on a Mac. They're offered back at the next start.
 
 use std::collections::BTreeMap;

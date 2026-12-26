@@ -19,6 +19,7 @@ mod boxes;
 mod card;
 mod communities;
 mod compare;
+mod container;
 mod files;
 mod finding;
 mod keys;
@@ -31,6 +32,7 @@ mod panel;
 mod pins;
 mod rule;
 mod tools;
+mod unsaved;
 mod versions;
 mod view;
 
@@ -50,8 +52,9 @@ use crate::dataset::{Arrangement, Dataset, PROJECT, Source, UNDIRECTED};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
+use crate::pins::Spot;
 use crate::recent::Recent;
-use crate::repository::Hidden;
+use crate::repository::{Container, Hidden};
 use crate::rescue;
 use crate::table::Table;
 use crate::timeline::Timeline;
@@ -72,10 +75,10 @@ pub struct App {
     opening: Option<PathBuf>,
     recent: Recent,
     saving: Option<Job<PathBuf>>,
-    /// The state of the pins that are being saved.
-    saving_pins: u32,
+    /// How things were when they were last safe.
+    unsaved: unsaved::Unsaved,
     /// What waits for an answer about unsaved pins.
-    leaving: Option<pins::Leaving>,
+    leaving: Option<unsaved::Leaving>,
     /// Pins were put aside last time, and wait for an answer.
     offering: bool,
     layout: Option<LayoutJob>,
@@ -158,7 +161,11 @@ pub struct App {
     turning: bool,
     vsync: bool,
     selected: Option<u32>,
+    /// The selected folder, if one is selected instead of a node.
+    container: Option<Container>,
     hovered: Option<u32>,
+    /// The folder whose name is under the pointer.
+    hovered_folder: Option<usize>,
 
     /// The picture egui shows, and what it was drawn from.
     picture: Option<(egui::TextureId, FrameInput)>,
@@ -212,7 +219,7 @@ impl App {
             opening: None,
             recent: Recent::load(),
             saving: None,
-            saving_pins: 0,
+            unsaved: unsaved::Unsaved::default(),
             leaving: None,
             // A measurement has nobody to answer.
             offering: !bench && rescue::file().is_some_and(|f| f.exists()),
@@ -268,6 +275,8 @@ impl App {
             turning: false,
             vsync: true,
             selected: None,
+            container: None,
+            hovered_folder: None,
             hovered: None,
             picture: None,
             stale: true,
@@ -366,7 +375,7 @@ impl App {
         let history = d.versions.as_ref().map(|v| v.history.clone());
         let repository = d.files.as_ref().map(|f| f.repository.clone());
         let view = self.view_to_save();
-        self.saving_pins = d.pins.edits();
+        self.unsaved.saving = self.worth_keeping();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
@@ -400,7 +409,10 @@ impl App {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
             }
-            d.pins.save(&d.network, &mut put);
+            if let Some(c) = &self.container {
+                put("selected folder", d.folders()[c.folder].path.clone());
+            }
+            d.pins.save(&d.network, d.folders(), &mut put);
             self.boxes.save(&mut put);
             if let Some(v) = &d.versions {
                 put("version", v.now.to_string());
@@ -503,7 +515,12 @@ impl App {
             let names = &self.dataset.as_ref()?.network.names;
             Some(names.iter().position(|n| n == name)? as u32)
         });
-        self.select(selected);
+        let folder = view.get("selected folder").and_then(|path| {
+            let files = self.dataset.as_ref()?.files.as_ref()?;
+            files.folder_named(path)
+        });
+        let selected = selected.map(Spot::Node).or(folder.map(Spot::Folder));
+        self.choose(selected);
         if selected.is_some() && !view.contains_key("camera") {
             self.look_at_selection();
         }
@@ -537,12 +554,9 @@ impl App {
                             .file_stem()
                             .map_or(String::new(), |s| s.to_string_lossy().into_owned());
                         d.saved_at = Some(path);
-                        d.pins.saved(self.saving_pins);
-                        if d.rescued {
-                            d.rescued = false;
-                            rescue::discard();
-                        }
                     }
+                    let saved = std::mem::take(&mut self.unsaved.saving);
+                    self.count_as_saved(saved);
                     self.leave(ctx);
                 }
                 Err(e) => self.error = Some(e),
@@ -604,15 +618,13 @@ impl App {
         self.moving = None;
         self.settings.link_opacity = dataset.link_opacity();
         self.selected = None;
+        self.container = None;
         self.hovered = None;
+        self.hovered_folder = None;
         self.sight.forget();
         self.picked_at = None;
         self.stale = true;
         let view = dataset.view.clone();
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
-            "{} - data-analyzer",
-            dataset.title
-        )));
         self.matching = matching::Matching::new(&dataset);
         self.boxes = boxes::Boxes::restore(&view);
         self.forget_rule();
@@ -626,6 +638,7 @@ impl App {
         self.settle_tool();
         self.jump_to_fit();
         self.restore_view(&view);
+        self.start_noticing();
         Ok(())
     }
 
@@ -637,24 +650,27 @@ impl App {
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
-        // Other matches may show now, and there's only room for some.
-        let compares = self
-            .dataset
-            .as_ref()
-            .is_some_and(|d| d.compared().is_some());
-        if compares || !self.matching.alike.is_empty() {
-            self.connect();
-        }
+        // Highlighted links fade with their nodes, and other matches may show now.
+        self.connect();
     }
 
     /// Select a node and highlight its links, or clear the selection.
     fn select(&mut self, node: Option<u32>) {
-        if self.selected == node {
-            return;
+        self.choose(node.map(Spot::Node));
+    }
+
+    /// Whether a node keeps its colour: neither a search nor the node graph leaves it
+    /// out.
+    fn stands_out(&self, node: u32) -> bool {
+        self.table.as_ref().is_none_or(|t| t.finds(node))
+    }
+
+    /// The colour a node has now.
+    fn colour_of(&self, node: u32) -> [u8; 3] {
+        match (&self.dataset, &self.table) {
+            (Some(d), Some(table)) => colour_of(d, &self.colouring, table, node),
+            _ => FADED,
         }
-        self.selected = node;
-        self.commits_with = None;
-        self.scan();
     }
 
     /// One step of a running measurement.
@@ -733,6 +749,15 @@ impl App {
     }
 }
 
+/// A node's colour, unless a search or the node graph fades it.
+fn colour_of(dataset: &Dataset, colouring: &Colouring, table: &Table, node: u32) -> [u8; 3] {
+    let given = dataset.effect.colours.get(node as usize).copied().flatten();
+    match table.finds(node) {
+        true => given.unwrap_or_else(|| colouring.of(node)),
+        false => FADED,
+    }
+}
+
 /// How each node looks: its size, and its colour unless a search fades it.
 fn styles(
     dataset: &Dataset,
@@ -742,12 +767,7 @@ fn styles(
 ) -> Vec<NodeStyle> {
     let is_shown = |node: u32| dataset.is_shown(node) && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
-        let found = table.finds(node);
-        let given = dataset.effect.colours.get(node as usize).copied().flatten();
-        let [r, g, b] = match found {
-            true => given.unwrap_or_else(|| colouring.of(node)),
-            false => FADED,
-        };
+        let [r, g, b] = colour_of(dataset, colouring, table, node);
         NodeStyle {
             // No opacity hides it, and its links with it.
             color: [r, g, b, if is_shown(node) { 255 } else { 0 }],
@@ -830,6 +850,7 @@ impl eframe::App for App {
         }
 
         self.update_boxes();
+        self.notice_changes(&ctx);
 
         // A measurement shows only itself, so that nothing else takes time.
         let measuring = self.bench.is_some();
@@ -859,9 +880,6 @@ impl eframe::App for App {
                     ui.set_min_height(ui.available_height());
                     self.bottom_contents(ui);
                 });
-        }
-        if self.has_play_row() && !measuring {
-            egui::Panel::bottom("play").show(ui, |ui| self.play_row(ui));
         }
         if (self.show_tools && !fills) || measuring {
             egui::Panel::left("tools")
@@ -905,7 +923,7 @@ impl eframe::App for App {
 
     /// On a Mac, Command+Q gets here without the window being asked to close.
     fn on_exit(&mut self) {
-        self.rescue_pins();
+        self.rescue_changes();
     }
 }
 

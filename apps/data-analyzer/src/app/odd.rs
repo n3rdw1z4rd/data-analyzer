@@ -146,7 +146,8 @@ impl App {
         panel::tall_list(ui, "odd", |ui| {
             for (title, why, node) in &lines {
                 let is_selected = self.selected == Some(*node);
-                let line = ui.selectable_label(is_selected, title);
+                let line =
+                    ui.selectable_label(is_selected, panel::line(title, self.stands_out(*node)));
                 if line.on_hover_text(why).clicked() {
                     go_to = Some(*node);
                 }

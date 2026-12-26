@@ -262,6 +262,9 @@ Real data often has no links. Finding them comes before analysing them.
    strength and detail. Files with 100,000 nodes and 500,000 links take under a second to read on
    the build machine. Details of links have no place yet, except for strength.
 3. Other tables: Excel, JSON lists, SQLite.
+   - Nested JSON as containers: objects and arrays that hold others, like folders hold files.
+     They get the same circles, card, links, pins and filters, so what's made for folders has to
+     become general first.
 4. **Done:** menus. The left panel had grown too long, so it shows one tool at a time, and
    every command is in one list that menus and shortcuts share. A menu bar drawn by macOS
    can use the same list once there's a packaged app.
@@ -275,6 +278,8 @@ Real data often has no links. Finding them comes before analysing them.
      tool works on whatever is wired into it, and a project keeps how it got its results.
      - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
        legend that chooses the colours, and names only for nodes that can be seen.
+     - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
+       filtered by.
      - Boxes for arranging, axes and time, and looks, instead of the bar and a menu.
      - Boxes for the tools, instead of the panel on the left.
 6. Later: reports on whatever is selected or passes the node graph, for any kind of data.

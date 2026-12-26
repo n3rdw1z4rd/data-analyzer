@@ -151,7 +151,10 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.weak(format!("{value:>width$}"));
                     let is_selected = self.selected == Some(*node);
-                    if ui.selectable_label(is_selected, title).clicked() {
+                    if ui
+                        .selectable_label(is_selected, panel::line(title, self.stands_out(*node)))
+                        .clicked()
+                    {
                         go_to = Some(*node);
                     }
                 });

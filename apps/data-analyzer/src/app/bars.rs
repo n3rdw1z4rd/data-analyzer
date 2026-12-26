@@ -57,7 +57,17 @@ impl App {
                     show_problems = ui.add(button).on_hover_text("Shows what").clicked();
                 }
             }
+            self.moment_status(ui);
             self.graph_status(ui);
+            if self.unsaved.found && self.saving.is_none() {
+                ui.weak("·");
+                ui.colored_label(ui.visuals().warn_fg_color, "Unsaved changes");
+                let hint = "Saves everything in a project file: colours, filters, pins and the rest";
+                if ui.small_button("Save").on_hover_text(hint).clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.save(&ctx, false);
+                }
+            }
             let doing = match (&self.loading, &self.saving) {
                 (Some(_), _) => Some("Opening"),
                 (_, Some(_)) => Some("Saving"),

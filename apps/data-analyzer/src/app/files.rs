@@ -3,7 +3,7 @@
 use da_core::repository::Wires;
 use da_core::time;
 use eframe::egui;
-use glam::{Vec2, Vec3};
+use glam::Vec2;
 
 use super::App;
 use super::boxes::Pick;
@@ -57,8 +57,10 @@ impl App {
                                 let is_shown = [(x, y), (y, x)].iter().any(|p| {
                                     (self.selected, self.commits_with) == (Some(p.0), Some(p.1))
                                 });
+                                let is_left = hidden.ends.iter().all(|&n| self.stands_out(n));
+                                let title = panel::line(format!("{a} - {b}"), is_left);
                                 if ui
-                                    .selectable_label(is_shown, format!("{a} - {b}"))
+                                    .selectable_label(is_shown, title)
                                     .clicked()
                                 {
                                     pair = Some(hidden.ends);
@@ -70,10 +72,11 @@ impl App {
         }
 
         let shown = self.boxes.picked_folder().map(String::from);
+        let passing = files.count_in_folders(|n| !d.absent[n as usize] && self.stands_out(n));
         let mut clicked = None;
         ui.label("Folders");
         panel::tall_list(ui, "folders", |ui| {
-            folder_tree(ui, files, 0, shown.as_deref(), &mut clicked);
+            folder_tree(ui, files, 0, &passing, shown.as_deref(), &mut clicked);
         });
 
         let path = clicked.map(|folder| files.folders[folder].path.clone());
@@ -234,64 +237,108 @@ impl App {
         }
     }
 
+    /// Where a folder's circle is on screen, and its radius.
+    pub(super) fn ring(&self, folder: usize, rect: egui::Rect) -> Option<(egui::Pos2, f32)> {
+        let (centre, radius) = self.dataset.as_ref()?.ball(folder)?;
+        let size = Vec2::new(rect.width(), rect.height());
+        let (at, scale) = self.camera.to_screen(centre, size)?;
+        Some((rect.min + egui::vec2(at.x, at.y), radius * scale))
+    }
+
     /// Draw folders as circles with their names, those that are neither too small nor
-    /// too large to make sense of. Gives the areas that names took.
+    /// too large to make sense of, and the selected one. Those of which a filter leaves
+    /// nothing are faded like their files. Gives the areas that names took, to click on.
     pub(super) fn folder_names(
         &self,
         painter: &egui::Painter,
         rect: egui::Rect,
-    ) -> Vec<egui::Rect> {
-        let mut taken: Vec<egui::Rect> = Vec::new();
+    ) -> Vec<(egui::Rect, usize)> {
+        let mut taken: Vec<(egui::Rect, usize)> = Vec::new();
         let Some(d) = &self.dataset else { return taken };
         let Some(files) = &d.files else { return taken };
-        let size = Vec2::new(rect.width(), rect.height());
+        if d.shown_folders().is_empty() {
+            return taken;
+        }
+        let selected = self.container.as_ref().map(|c| c.folder);
+        let shown = files.count_in_folders(|n| d.is_shown(n));
+        let bright = files.count_in_folders(|n| d.is_shown(n) && self.stands_out(n));
+        let largest = rect.size().min_elem() * 0.75;
         let mut seen = Vec::new();
-        for (folder, &count) in d.shown_folders().iter().zip(&files.counts).skip(1) {
+        for (i, folder) in files.folders.iter().enumerate().skip(1) {
             // With only one folder in it and nothing else, that one says more.
             let is_shell = folder.files.is_empty() && folder.folders.len() == 1;
-            if count == 0 || is_shell {
+            let is_selected = selected == Some(i);
+            if shown[i] == 0 || (is_shell && !is_selected) {
                 continue;
             }
-            let place = self.camera.to_screen(Vec3::from(folder.centre), size);
-            let Some((at, scale)) = place else { continue };
-            let radius = folder.radius * scale;
-            if radius > 28.0 && radius < size.min_element() * 0.75 {
-                seen.push((radius, rect.min + egui::vec2(at.x, at.y), folder));
+            let Some((centre, radius)) = self.ring(i, rect) else {
+                continue;
+            };
+            if is_selected || (radius > 28.0 && radius < largest) {
+                seen.push((radius, centre, i));
             }
         }
+        // The selected one first, so it always gets its name, then those that stand out.
         // Rust: floats have no plain order, because of "not a number".
-        seen.sort_by(|a, b| b.0.total_cmp(&a.0));
+        seen.sort_by(|a, b| {
+            let rank = |f: usize| (selected != Some(f), bright[f] == 0);
+            rank(a.2).cmp(&rank(b.2)).then(b.0.total_cmp(&a.0))
+        });
         let font = egui::FontId::monospace(13.0);
-        let colour = egui::Color32::from_rgb(170, 190, 220);
-        for (radius, centre, folder) in seen.into_iter().take(MAX_FOLDERS) {
-            let ring = egui::Stroke::new(1.0, colour.gamma_multiply(0.25));
+        for (radius, centre, i) in seen.into_iter().take(MAX_FOLDERS) {
+            let (is_selected, is_hovered) = (selected == Some(i), self.hovered_folder == Some(i));
+            let colour = match bright[i] {
+                _ if is_selected => egui::Color32::WHITE,
+                0 => egui::Color32::from_gray(95),
+                _ => egui::Color32::from_rgb(170, 190, 220),
+            };
+            let (width, strength) = match (is_selected, is_hovered) {
+                (true, _) => (2.0, 0.9),
+                (_, true) => (1.5, 0.7),
+                _ => (1.0, 0.25),
+            };
+            let ring = egui::Stroke::new(width, colour.gamma_multiply(strength));
             painter.circle_stroke(centre, radius, ring);
-            let text = painter.layout_no_wrap(format!("{}/", folder.name()), font.clone(), colour);
+            let name = format!("{}/", files.folders[i].name());
+            let text = painter.layout_no_wrap(name, font.clone(), colour);
             let top = centre - egui::vec2(0.0, radius);
             let area = egui::Align2::CENTER_BOTTOM.anchor_size(top, text.size());
-            if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
+            let area = area.expand2(egui::vec2(3.0, 0.0));
+            if !rect.contains_rect(area) || taken.iter().any(|(t, _)| t.intersects(area)) {
                 continue;
             }
-            let backing = egui::Color32::from_black_alpha(130);
-            painter.rect_filled(area.expand2(egui::vec2(3.0, 0.0)), 3.0, backing);
-            painter.galley(area.min, text, colour);
-            taken.push(area);
+            let backing = match is_hovered {
+                true => painter.ctx().global_style().visuals.selection.bg_fill,
+                false => egui::Color32::from_black_alpha(130),
+            };
+            painter.rect_filled(area, 3.0, backing);
+            painter.galley(area.min + egui::vec2(3.0, 0.0), text, colour);
+            taken.push((area, i));
         }
         taken
     }
 }
 
 /// A folder and those in it, which can be folded away. A click on a name shows only
-/// that folder.
+/// that folder. `passing` says how many files of each folder aren't filtered out.
 fn folder_tree(
     ui: &mut egui::Ui,
     files: &FileInfo,
     at: usize,
+    passing: &[u32],
     shown: Option<&str>,
     clicked: &mut Option<usize>,
 ) {
     let folder = &files.folders[at];
-    let count = with_commas(files.counts[at] as u64);
+    let (left, all) = (passing[at], files.counts[at]);
+    let count = match left == all {
+        true => with_commas(all as u64),
+        false => format!(
+            "{} of {}",
+            with_commas(left as u64),
+            with_commas(all as u64)
+        ),
+    };
     let is_top = at == 0;
     let name = if is_top { "everything" } else { folder.name() };
     let is_shown = if is_top {
@@ -304,6 +351,7 @@ fn folder_tree(
         .filter(|&f| files.counts[f] > 0)
         .collect();
     let mut label = |ui: &mut egui::Ui| {
+        let name = panel::line(name, left > 0);
         if ui.selectable_label(is_shown, name).clicked() {
             *clicked = Some(at);
         }
@@ -322,7 +370,7 @@ fn folder_tree(
         .show_header(ui, label)
         .body(|ui| {
             for folder in inside {
-                folder_tree(ui, files, folder, shown, clicked);
+                folder_tree(ui, files, folder, passing, shown, clicked);
             }
         });
 }

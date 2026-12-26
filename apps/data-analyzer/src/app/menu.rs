@@ -327,8 +327,8 @@ impl App {
                 let can_load = d.in_git.is_some() && d.versions.is_none();
                 need(can_load, "Only for a file in a Git repository")?;
             }
-            C::ClearSelection => need(self.selected.is_some(), "Nothing is selected")?,
-            C::PinSelection => need(self.selected.is_some(), "Select a node first")?,
+            C::ClearSelection => need(self.chosen().is_some(), "Nothing is selected")?,
+            C::PinSelection => need(self.chosen().is_some(), "Select a node or folder first")?,
             C::BringBackPin => need(d.pins.removed().is_some(), "No pin was taken out")?,
             C::CopyPins => need(!d.pins.list().is_empty(), "There are no pins")?,
             C::RemoveRuleLinks => {
@@ -378,8 +378,8 @@ impl App {
             }
             C::ClearSelection => self.clear_selection(),
             C::PinSelection => {
-                if let Some(node) = self.selected {
-                    self.pin(node);
+                if let Some(what) = self.chosen() {
+                    self.pin(what);
                     // That's where its note is.
                     (self.card.shown, self.card.open) = (true, true);
                 }
@@ -392,7 +392,7 @@ impl App {
             }
             C::CopyPins => {
                 if let Some(d) = &self.dataset {
-                    ctx.copy_text(d.pins.as_text(&d.network, &d.title));
+                    ctx.copy_text(d.pins.as_text(&d.network, d.folders(), &d.title));
                 }
             }
             C::RemoveRuleLinks => self.start_rule(ctx, true),

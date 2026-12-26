@@ -24,8 +24,8 @@ use crate::pins::Spot;
 const APART: f32 = 290.0;
 /// About how much room a box takes.
 const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
-/// How small the boxes can get.
-const SMALLEST: f32 = 0.3;
+/// How small the boxes can get. Too small to read, but then dozens of them still fit.
+const SMALLEST: f32 = 0.1;
 /// Changes within this time of each other are undone together.
 const TOGETHER: Duration = Duration::from_millis(1_000);
 /// Most changes that can be undone.
@@ -116,7 +116,7 @@ struct Basis {
     filter: Filter,
     network: Arc<Network>,
     absent: Vec<bool>,
-    selected: Option<u32>,
+    selected: Vec<u32>,
     pinned: Vec<u32>,
     directed: usize,
     reversed: bool,
@@ -129,7 +129,7 @@ impl Basis {
         Arc::ptr_eq(&self.network, &other.network)
             && same_logic(&self.filter, &other.filter)
             && self.absent == other.absent
-            && (self.selected, &self.pinned) == (other.selected, &other.pinned)
+            && (&self.selected, &self.pinned) == (&other.selected, &other.pinned)
             && (self.directed, self.reversed, self.on) == (other.directed, other.reversed, other.on)
     }
 }
@@ -425,15 +425,23 @@ impl App {
         self.boxes.remember(&filter);
         let begins = |start| filter.boxes.iter().any(|b| b.step == Step::Start(start));
         let pins = d.pins.list().iter().filter(|_| begins(Start::Pins));
-        let pinned = pins.filter_map(|p| match p.spot {
-            Spot::Node(n) => Some(n),
-            Spot::Link(_) => None,
+        // A folder stands for all files in it.
+        let pinned = pins.flat_map(|p| match p.spot {
+            Spot::Node(n) => vec![n],
+            Spot::Link(_) => Vec::new(),
+            Spot::Folder(folder) => d.files.as_ref().map_or(Vec::new(), |files| {
+                files.container(folder, &d.absent, &[]).files
+            }),
         });
         let is_near = |b: &Placed| matches!(b.step, Step::Near(_));
         let uses_selection = begins(Start::Selection) || filter.boxes.iter().any(is_near);
         let basis = Basis {
             pinned: pinned.collect(),
-            selected: self.selected.filter(|_| uses_selection),
+            selected: match &self.container {
+                _ if !uses_selection => Vec::new(),
+                Some(c) => c.files.clone(),
+                None => self.selected.into_iter().collect(),
+            },
             network: d.network.clone(),
             absent: d.not_drawn(),
             directed: d.file_links(),
@@ -450,7 +458,7 @@ impl App {
         let outcomes = basis.filter.evaluate(&World {
             network: &basis.network,
             absent: &basis.absent,
-            selected: basis.selected,
+            selected: &basis.selected,
             pinned: &basis.pinned,
             directed: basis.directed,
             reversed: basis.reversed,
@@ -493,11 +501,17 @@ impl App {
             if undo.clicked() || (!typing && ui.input_mut(|i| i.consume_shortcut(&keys))) {
                 boxes.undo();
             }
+            let hint = "Brings every box into view. Double-clicking the background does too.";
+            let fit = ui.add_enabled(
+                boxes.snarl.nodes().next().is_some(),
+                egui::Button::new("Fit All"),
+            );
+            if fit.on_hover_text(hint).clicked() {
+                boxes.fit = true;
+            }
             ui.checkbox(&mut boxes.on, "Use it")
                 .on_hover_text("Untick to see everything again, and keep the boxes");
-            ui.weak(
-                "Drag from dot to dot to connect. Right-click to add. Double-click to see all.",
-            );
+            ui.weak("Drag from dot to dot to connect. Right-click to add.");
         });
 
         boxes.canvas = ui.available_rect_before_wrap();
@@ -554,9 +568,9 @@ impl App {
         if d.effect == Effect::default() {
             return;
         }
-        let not_drawn = d.not_drawn();
+        // Of the same nodes as the number before it: those in this version.
         let passed = (0..d.network.graph.node_count())
-            .filter(|&n| !not_drawn[n as usize] && d.effect.passes(n))
+            .filter(|&n| !d.absent[n as usize] && d.effect.passes(n))
             .count();
         let passed = with_commas(passed as u64);
         let text = format!("· {passed} pass the");
@@ -602,7 +616,7 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         ),
         (
             Step::Near(grow),
-            "Keep only what's linked to the selected node",
+            "Keep only what's linked to the selected node or folder",
         ),
         (Step::Grow(grow), "Add nodes that are linked"),
         (Step::Combine(Combine::Both), "Make one set of two"),
@@ -727,7 +741,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Start(start) => {
                     let choices = [
                         (Start::Everything, "everything"),
-                        (Start::Selection, "the selected node"),
+                        (Start::Selection, "the selection"),
                         (Start::Pins, "nodes with a pin"),
                     ];
                     choice(ui, "start", start, &choices);
@@ -739,7 +753,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     ui.label(format!("{}: {nodes} nodes", these.what))
                         .on_hover_text(some.join("\n"));
                 }
-                Step::Near(grow) => show_grow(ui, grow, "keep the selected node"),
+                Step::Near(grow) => show_grow(ui, grow, "keep the selection"),
                 Step::Grow(grow) => show_grow(ui, grow, "keep where it began"),
                 Step::Combine(how) => {
                     let choices = [
@@ -1188,5 +1202,24 @@ mod tests {
         let mut empty = Boxes::new(Filter::default(), true);
         empty.pick(&folder("src"));
         assert_eq!(wires(&empty), [(1, 0, 0)]);
+    }
+
+    #[test]
+    fn many_boxes_fit_a_low_panel() {
+        let canvas = egui::Rect::from_min_size(egui::pos2(10.0, 700.0), egui::vec2(1000.0, 150.0));
+        let mut snarl = Snarl::new();
+        for i in 0..30 {
+            let at = egui::pos2(APART * (i % 10) as f32, 150.0 * (i / 10) as f32);
+            snarl.insert_node(at, Step::Invert);
+        }
+        let to_screen = fitting(canvas, &snarl);
+        for (at, _) in snarl.nodes_pos() {
+            let on_screen = to_screen * egui::Rect::from_min_size(at, BOX);
+            assert!(canvas.contains_rect(on_screen), "{on_screen}");
+        }
+        // Few of them aren't blown up.
+        let mut one = Snarl::new();
+        one.insert_node(egui::Pos2::ZERO, Step::Invert);
+        assert_eq!(fitting(canvas, &one).scaling, 1.0);
     }
 }

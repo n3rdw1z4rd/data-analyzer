@@ -8,6 +8,7 @@ use super::App;
 use super::rule::with_commas;
 use crate::bench::Bench;
 use crate::dataset::{Arrangement, Source};
+use crate::pins::Spot;
 
 /// Linked nodes listed for a selection; the rest are counted.
 const MAX_LISTED: usize = 200;
@@ -195,7 +196,7 @@ impl App {
 
     /// Everything about the selected node, with links to its neighbours.
     pub(super) fn selection_section(&mut self, ui: &mut egui::Ui, node: u32) {
-        self.node_pins(ui, node);
+        self.pins_on(ui, Spot::Node(node));
         let Some(d) = &self.dataset else { return };
         if let Some(v) = &d.versions {
             ui.weak(v.describe_stays(node));
@@ -354,4 +355,11 @@ pub(super) fn list(ui: &mut egui::Ui, id: &str, height: f32, lines: impl FnOnce(
             // Or the sideways scroll bar would cover the last line.
             ui.add_space(8.0);
         });
+}
+
+/// What a list says about something: fainter if a search or the node graph leaves it
+/// out.
+pub(super) fn line(title: impl Into<String>, stands_out: bool) -> egui::RichText {
+    let text = egui::RichText::new(title);
+    if stands_out { text } else { text.weak() }
 }

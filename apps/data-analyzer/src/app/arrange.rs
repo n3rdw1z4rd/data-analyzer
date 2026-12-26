@@ -252,7 +252,9 @@ impl App {
         if self.timeline.as_ref().map(window) != before {
             self.recolour();
         }
-        self.time_track(ui, TRACK_HEIGHT);
+        // The bars take the room that's left.
+        let height = (ui.available_height() - 8.0).max(TRACK_HEIGHT);
+        self.time_track(ui, height);
     }
 
     /// How much there is at each time, to click or drag on to go there.

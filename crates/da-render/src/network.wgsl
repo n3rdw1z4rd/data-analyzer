@@ -166,19 +166,25 @@ fn link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: 
 }
 
 // Links of the selected node: wider and in front of everything but that node.
-// Each takes two entries: its ends, then its colour. Without a colour they're
-// solid and near white.
+// Each takes two entries: its ends, then its colour and which ends are faded.
+// Without a colour they're solid and near white.
 @vertex
 fn chosen_link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: u32) -> Link {
     let width = max(view.link_width, 1.5 * view.pixel_ratio);
     var out = link_corner(vertex, links[id * 2u], width);
-    let color = unpack4x8unorm(links[id * 2u + 1u].x);
+    let look = links[id * 2u + 1u];
+    let color = unpack4x8unorm(look.x);
     if color.a > 0.0 {
         out.color = color.rgb;
         out.opacity = color.a;
     } else {
         out.color = mix(out.color, vec3<f32>(1.0), 0.6);
         out.opacity = max(out.opacity, 0.7);
+    }
+    // Bit 0 is for the first end, bit 1 for the second.
+    let end = select(0u, 1u, corner(vertex).x > 0.0);
+    if ((look.y >> end) & 1u) == 1u {
+        out.opacity *= 0.06;
     }
     out.clip.z = out.clip.w * 0.999;
     return out;
