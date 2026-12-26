@@ -95,7 +95,7 @@ impl App {
     /// Playing versions or time, and comparing.
     fn timeline_tab(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
-        if d.versions.is_some() {
+        if d.several_versions().is_some() {
             if d.compared().is_none() {
                 // All the room there is, until there's something to list beside it.
                 scroll_both_ways(ui, |ui| self.version_controls(ui));
@@ -127,7 +127,7 @@ impl App {
 
     /// Which version or moment is shown, as a way to where that's changed.
     pub(super) fn moment_status(&mut self, ui: &mut egui::Ui) {
-        let versions = self.dataset.as_ref().and_then(|d| d.versions.as_ref());
+        let versions = self.dataset.as_ref().and_then(|d| d.several_versions());
         let now = match (versions, &self.timeline) {
             (Some(v), _) => v.describe(),
             (_, Some(t)) => t.describe(),

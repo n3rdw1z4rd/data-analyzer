@@ -57,6 +57,8 @@ pub enum Import {
 pub struct Contents {
     /// How many lines it has.
     pub lines: u32,
+    /// How large it is in bytes. `None` if it wasn't read.
+    pub size: Option<u64>,
     /// What it imports, each once.
     pub imports: Vec<Import>,
     /// Names it gives to what's in it, that others import it by.
@@ -172,8 +174,12 @@ patterns! {
 /// Look through a file.
 pub fn look(path: &str, bytes: &[u8]) -> Contents {
     use Language::*;
+    let size = Some(bytes.len() as u64);
     let Some(text) = decode(bytes) else {
-        return Contents::default();
+        return Contents {
+            size,
+            ..Contents::default()
+        };
     };
     let lines = text.lines().count() as u32;
     let mut imports = Vec::new();
@@ -344,6 +350,7 @@ pub fn look(path: &str, bytes: &[u8]) -> Contents {
     declares.dedup();
     Contents {
         lines,
+        size,
         imports,
         declares,
         aliases: made_up,
@@ -432,6 +439,7 @@ mod tests {
         assert_eq!(found.imports, [Import::Path("a.h".into())]);
         // Latin-1, and no text at all.
         assert_eq!(look("x.c", b"/* caf\xe9 */\n#include \"b.h\"").lines, 2);
-        assert_eq!(look("x.c", b"\x7fELF\0\0"), Contents::default());
+        let binary = look("x.c", b"\x7fELF\0\0");
+        assert_eq!((binary.lines, binary.size), (0, Some(6)));
     }
 }

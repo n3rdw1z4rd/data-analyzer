@@ -152,6 +152,8 @@ impl Source for Hg {
             // The hash includes where the file came from, so the same content can
             // have two. That only costs a second look.
             content: hash.clone(),
+            size: None,
+            disk: None,
         };
         Ok(files.map(file).collect())
     }

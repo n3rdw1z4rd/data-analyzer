@@ -150,6 +150,21 @@ Nothing in a repository is run or changed.
 - **Play**, in the **Timeline** tab, replays the history by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
+#### What's known about a file
+
+| | Details |
+|---|---|
+| Any file | area, folder, type, lines, size in bytes |
+| In a repository | commits, people, created, last changed, main author (who changed it most often), last author |
+| In a plain folder | created, last saved, owner, permissions |
+
+Use them like any other column: search, sort, filter, colour, size, or put them on an axis.
+
+In a repository these come from its history, since the disk only knows when a file was fetched.
+"Created" is the first commit that has the file. In a plain folder a date can also be **time**, under
+**Arrange > Axes and Time**, to replay how it filled up. Windows doesn't tell the owner, and some
+disks don't know when a file was created.
+
 Everything else works on files too. **Communities** finds the parts a codebase really
 has, **Dependencies** finds its layers and circles, and **Key nodes** finds the files
 that hold it together.
@@ -169,8 +184,8 @@ such as `ignore::WalkBuilder::new()`. In TypeScript and JavaScript, names of you
 in `paths` or `baseUrl` in a `tsconfig.json`, or `imports` in a `package.json`. So do packages of the
 same repository, `@/` and `~/`. Those set only in Vite or webpack aren't read.
 
-**Save** keeps the first line of each commit's message in the `.network` file, but not who
-wrote it.
+**Save** keeps all of this in the `.network` file: names of authors or owners, and the first line of
+each commit's message. Think of that before you share one. Email addresses aren't read.
 
 ## Go through a network's history
 

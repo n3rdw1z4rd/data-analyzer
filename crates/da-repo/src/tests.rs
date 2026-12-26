@@ -6,6 +6,8 @@ use std::process::Command;
 
 use da_core::history::LinkSpan;
 
+use da_core::time::DateOrder;
+
 use crate::{Found, Scratch, read};
 
 /// Run something, and stop the test if it fails.
@@ -115,6 +117,12 @@ fn check(found: &Found, system: &str, keeps_names: bool) {
     assert_eq!(value("people"), "1");
     assert_eq!(value("lines"), "2");
     assert_eq!(value("folder"), "src");
+    assert_eq!(value("size"), (MAIN.len() + "int a;\n".len()).to_string());
+    assert!(value("last changed").starts_with("2001-02-04"));
+    let is_first_day = value("created").starts_with("2001-02-03");
+    assert!(is_first_day, "{}", value("created"));
+    assert!(!value("main author").is_empty());
+    assert_eq!(value("main author"), value("last author"));
 }
 
 const MAIN: &str = "#include \"util.h\"\n";
@@ -409,9 +417,59 @@ fn a_plain_folder() {
         shown(&found, &found.repository.imports),
         ["now: src/main.c src/util.h | src/main.c>src/util.h"]
     );
+    let network = found.history.at(0);
+    let names: Vec<&str> = network.columns.iter().map(|c| c.name.as_str()).collect();
+    // Some disks don't know when a file was created.
+    let known: Vec<&str> = names.iter().copied().filter(|n| *n != "created").collect();
+    let mut expected = vec!["area", "folder", "type", "lines", "size", "last saved"];
+    if cfg!(unix) {
+        expected.push("owner");
+    }
+    expected.push("permissions");
+    assert_eq!(known, expected);
+    let value = |name: &str| {
+        let column = network.columns.iter().find(|c| c.name == name).unwrap();
+        column.values.show(0)
+    };
+    assert_eq!(value("size"), MAIN.len().to_string());
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
+    let saved = da_core::time::parse(&value("last saved"), DateOrder::DayFirst).unwrap();
+    assert!((now - saved).abs() < 100, "{saved} is long before {now}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = top.0.join("src/main.c");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let network = read(&top.0).unwrap().history.at(0);
+        let last = network.columns.last().unwrap();
+        assert_eq!(last.values.show(0), "rw-r-----");
+        assert!(!value("owner").is_empty());
+    }
     assert!(read(&top.0.join("nothing")).is_err());
     std::fs::create_dir(top.0.join("empty")).unwrap();
     assert!(read(&top.0.join("empty")).is_err());
+}
+
+#[test]
+fn knows_who_changed_a_file_most_and_last() {
+    let top = Scratch::new().unwrap();
+    let f = &top.0;
+    run(f, &["git", "init", "-q"], None);
+    for (i, name) in ["One", "Two", "Two", "Three"].into_iter().enumerate() {
+        write(f, "a", &"x".repeat(i + 1));
+        run(f, &["git", "add", "-A"], None);
+        let name = format!("user.name={name}");
+        let who = ["-c", &name, "-c", "user.email=t@example.com"];
+        let line = [&["git"], &who[..], &["commit", "-q", "-m", "x"]].concat();
+        run(f, &line, Some(DAYS[0]));
+    }
+    let network = read(f).unwrap().history.at(0);
+    let value = |name: &str| {
+        let column = network.columns.iter().find(|c| c.name == name).unwrap();
+        column.values.show(0)
+    };
+    let found = ["people", "main author", "last author"].map(value);
+    assert_eq!(found, ["3", "Two", "Three"]);
 }
 
 #[test]

@@ -1,8 +1,11 @@
 //! A plain folder, without any version control. Old code often has none.
 
+use std::collections::HashMap;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::{Commit, File, MAX_LOOK, Source};
+use crate::{Commit, Disk, File, MAX_LOOK, Source};
 
 /// Most files that are listed.
 const MAX_FILES: usize = 300_000;
@@ -68,6 +71,62 @@ pub(crate) fn look(path: &Path) -> Option<Vec<u8>> {
     (size <= MAX_LOOK).then(|| std::fs::read(path).ok())?
 }
 
+/// A time as seconds since the start of 1970, or before it if that's less than 0.
+fn seconds(time: SystemTime) -> Option<i64> {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_secs()).ok(),
+        Err(before) => i64::try_from(before.duration().as_secs()).ok().map(|s| -s),
+    }
+}
+
+/// Finds out who files belong to, asking only once about everyone.
+#[derive(Default)]
+struct Owners {
+    /// Names by the number that the system has for a user.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "only Unix numbers its users"))]
+    names: HashMap<u32, String>,
+}
+
+impl Owners {
+    #[cfg(unix)]
+    fn of(&mut self, about: &Metadata) -> Option<String> {
+        use std::os::unix::fs::MetadataExt;
+        let number = about.uid();
+        let ask = || {
+            let user = nix::unistd::User::from_uid(number.into()).ok().flatten();
+            // Files from another computer can belong to someone unknown here.
+            user.map_or_else(|| number.to_string(), |u| u.name)
+        };
+        Some(self.names.entry(number).or_insert_with(ask).clone())
+    }
+
+    #[cfg(not(unix))]
+    fn of(&mut self, _about: &Metadata) -> Option<String> {
+        None
+    }
+}
+
+/// Who may read, write and run a file: its owner, its group, and everyone else.
+#[cfg(unix)]
+fn permissions(about: &Metadata) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = about.permissions().mode();
+    let letter = |(i, letter): (usize, char)| match mode & (0o400 >> i) {
+        0 => '-',
+        _ => letter,
+    };
+    "rwxrwxrwx".chars().enumerate().map(letter).collect()
+}
+
+/// Whether a file may be written to.
+#[cfg(not(unix))]
+fn permissions(about: &Metadata) -> String {
+    match about.permissions().readonly() {
+        true => "read only".into(),
+        false => "read and write".into(),
+    }
+}
+
 impl Source for Folder {
     fn system(&self) -> &'static str {
         ""
@@ -78,9 +137,20 @@ impl Source for Folder {
     }
 
     fn files(&mut self, _time: Option<i64>) -> Result<Vec<File>, String> {
-        let file = |path: String| File {
-            content: path.clone(),
-            path,
+        let mut owners = Owners::default();
+        let file = |path: String| {
+            let about = std::fs::metadata(self.folder.join(&path)).ok();
+            File {
+                content: path.clone(),
+                path,
+                size: about.as_ref().map(Metadata::len),
+                disk: about.map(|about| Disk {
+                    created: about.created().ok().and_then(seconds),
+                    saved: about.modified().ok().and_then(seconds),
+                    owner: owners.of(&about),
+                    permissions: permissions(&about),
+                }),
+            }
         };
         Ok(walk(&self.folder)?.into_iter().map(file).collect())
     }
