@@ -4,12 +4,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Instant;
 
 use da_analysis::alike::{self, Field};
+use da_analysis::filter::Analysis;
 use da_core::{Network, Summary};
 use eframe::egui;
 
 use super::App;
+use super::analyses::Nodes;
 use super::boxes::Pick;
 use super::matching::Matching;
 use crate::comparison::Regrouped;
@@ -32,11 +35,21 @@ pub(super) enum What {
 /// Which analysis it is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
-    Communities,
-    KeyNodes,
-    Layers,
-    Odd,
+    /// One with a box in the node graph.
+    Tool(Analysis),
+    /// Who moved to another community between two versions.
     Moves,
+}
+
+/// What to do, besides the work itself.
+pub(super) struct Task {
+    pub kind: Kind,
+    /// How many times it says that it's got further.
+    pub steps: u32,
+    /// The nodes to look at. Links to others don't count.
+    pub within: Nodes,
+    /// Nobody asked for it, so it shouldn't change how things look.
+    pub by_itself: bool,
 }
 
 /// A network with the new columns filled in, and what depends on its columns.
@@ -51,12 +64,19 @@ struct Found {
 
 /// An analysis going on in the background.
 struct Running {
-    kind: Kind,
+    task: Task,
+    started: Instant,
     /// Gives `None` if it was stopped.
     job: Job<Option<Found>>,
     done: Arc<AtomicU32>,
-    steps: u32,
     stop: Arc<AtomicBool>,
+}
+
+impl Running {
+    /// How much of it is done, from 0 to 1.
+    fn share(&self) -> f32 {
+        self.done.load(Ordering::Relaxed) as f32 / self.task.steps.max(1) as f32
+    }
 }
 
 impl Drop for Running {
@@ -84,36 +104,52 @@ impl Finding {
 
     /// Draw how far it is, if it's of this kind. Returns whether it is.
     pub fn progress(&mut self, ui: &mut egui::Ui, kind: Kind) -> bool {
-        let is_this = self.running.as_ref().is_some_and(|r| r.kind == kind);
-        if is_this {
-            self.show_progress(ui);
+        let is_this = self.running.as_ref().is_some_and(|r| r.task.kind == kind);
+        if is_this && self.show_progress(ui) {
+            self.stop();
         }
         is_this
     }
 
-    /// Draw how far it is, whichever it is.
-    pub fn show_progress(&mut self, ui: &mut egui::Ui) {
-        let Some(running) = &self.running else { return };
-        let done = running.done.load(Ordering::Relaxed) as f32 / running.steps as f32;
+    /// How far a tool is, from 0 to 1, if it's at work.
+    pub fn progress_of(&self, analysis: Analysis) -> Option<f32> {
+        let is_it = |r: &&Running| r.task.kind == Kind::Tool(analysis);
+        self.running.as_ref().filter(is_it).map(Running::share)
+    }
+
+    /// Draw how far it is, whichever it is. Returns whether to stop it.
+    pub fn show_progress(&self, ui: &mut egui::Ui) -> bool {
+        let Some(running) = &self.running else {
+            return false;
+        };
+        let done = running.share();
         let mut stop = false;
         ui.horizontal(|ui| {
-            let text = match running.kind {
-                Kind::Communities => "Finding communities",
-                Kind::KeyNodes => "Finding key nodes",
-                Kind::Layers => "Finding layers",
-                Kind::Odd => "Finding odd ones",
+            let text = match running.task.kind {
+                Kind::Tool(Analysis::Communities) => "Finding communities",
+                Kind::Tool(Analysis::KeyNodes) => "Finding key nodes",
+                Kind::Tool(Analysis::Dependencies) => "Finding layers",
+                Kind::Tool(Analysis::Odd) => "Finding odd ones",
+                Kind::Tool(Analysis::Connect) => "Connecting",
                 Kind::Moves => "Comparing",
             };
             ui.add(egui::ProgressBar::new(done).text(text).desired_width(180.0));
             stop = ui.button("Stop").clicked();
         });
-        if stop {
-            self.stop();
-        }
+        stop
     }
 }
 
 impl App {
+    /// Stop what's going on, and don't start it again by itself.
+    pub(super) fn stop_analysis(&mut self) {
+        if let Some(Kind::Tool(analysis)) = self.finding.running.as_ref().map(|r| r.task.kind) {
+            self.analyses.leave_alone(analysis);
+        }
+        self.analyses.wants_layers = false;
+        self.finding.stop();
+    }
+
     /// Whether an analysis can start. While a rule is worked out it can't: the
     /// rule would bring back the network without the new columns.
     pub(super) fn can_find(&self) -> bool {
@@ -121,12 +157,11 @@ impl App {
     }
 
     /// Start an analysis. `search` does the work, calling what it's given after
-    /// each of its `steps`; `add` puts the answer in the network.
+    /// each of the task's `steps`; `add` puts the answer in the network.
     pub(super) fn find<T: Send>(
         &mut self,
         ctx: &egui::Context,
-        kind: Kind,
-        steps: u32,
+        task: Task,
         search: impl FnOnce(&Network, &(dyn Fn() -> bool + Sync)) -> Option<T> + Send + 'static,
         add: impl FnOnce(&mut Network, T) -> What + Send + 'static,
     ) {
@@ -136,6 +171,7 @@ impl App {
             Arc::new(AtomicU32::new(0)),
             Arc::new(AtomicBool::new(false)),
         );
+        let within = task.within.clone();
         let job = Job::start(ctx, {
             let (done, stop, ctx) = (done.clone(), stop.clone(), ctx.clone());
             move || {
@@ -144,11 +180,19 @@ impl App {
                     ctx.request_repaint();
                     !stop.load(Ordering::Relaxed)
                 };
-                let Some(answer) = on_spare_cores(|| search(&before, &step)) else {
+                let mut network = match &within {
+                    None => (*before).clone(),
+                    Some(nodes) => before.among(nodes),
+                };
+                let Some(answer) = on_spare_cores(|| search(&network, &step)) else {
                     return Ok(None);
                 };
-                let mut network = (*before).clone();
                 let what = add(&mut network, answer);
+                // The other links are still there. They just didn't count.
+                if within.is_some() {
+                    network.graph = before.graph.clone();
+                    network.strength.clone_from(&before.strength);
+                }
                 let columns = network.columns.iter();
                 let summaries: Vec<Summary> = columns.map(|c| c.values.summary()).collect();
                 Ok(Some(Found {
@@ -161,29 +205,48 @@ impl App {
             }
         });
         self.finding.running = Some(Running {
-            kind,
+            task,
+            started: Instant::now(),
             job,
             done,
-            steps,
             stop,
         });
     }
 
     /// Take in what was found once it's there.
     pub(super) fn receive_finding(&mut self, ctx: &egui::Context) {
-        let Some(result) = self.finding.running.as_ref().and_then(|r| r.job.poll()) else {
+        let Some(running) = &mut self.finding.running else {
             return;
         };
+        let Some(result) = running.job.poll() else {
+            return;
+        };
+        // Rust: `take` can't move parts out of something with a `Drop`, so swap this.
+        let within = running.task.within.take();
+        let (kind, by_itself) = (running.task.kind, running.task.by_itself);
+        let time = running.started.elapsed();
         self.finding.running = None;
-        match result {
-            Ok(Some(found)) => self.show_found(ctx, found),
-            Ok(None) => {}
-            Err(e) => self.error = Some(e),
+        match (result, kind) {
+            (Ok(Some(found)), _) => {
+                if let Kind::Tool(analysis) = kind {
+                    self.analyses.took(analysis, time);
+                    self.analyses.made_for.insert(analysis, within);
+                }
+                self.show_found(ctx, found, by_itself);
+            }
+            (Ok(None), _) => {}
+            (Err(e), kind) => {
+                // It would only fail again.
+                if let Kind::Tool(analysis) = kind {
+                    self.analyses.leave_alone(analysis);
+                }
+                self.error = Some(e);
+            }
         }
     }
 
     /// Show the network with its new columns.
-    fn show_found(&mut self, ctx: &egui::Context, found: Found) {
+    fn show_found(&mut self, ctx: &egui::Context, found: Found, by_itself: bool) {
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
         };
@@ -193,7 +256,8 @@ impl App {
         d.network = Arc::new(found.network);
         d.summaries = found.summaries;
         d.fields = found.fields;
-        // Show it at once: communities by colour, key nodes and layers by size.
+        let is_layers = matches!(found.what, What::Layers(_));
+        // Show it at once, if somebody asked: communities by colour, key nodes and layers by size.
         let columns = match found.what {
             What::Groups(groups) => {
                 let columns = vec![groups.column, groups.certainty];
@@ -201,7 +265,10 @@ impl App {
                 let column = &d.network.columns[groups.column].name;
                 self.boxes
                     .unpick(&Pick::Community(column.clone(), String::new()));
-                self.colouring = d.colouring(Some(groups.column));
+                // Colours that went by the old ones have to change in any case.
+                if !by_itself || self.colouring.column == Some(groups.column) {
+                    self.colouring = d.colouring(Some(groups.column));
+                }
                 // What stood out from the old ones may not from these.
                 if let Some(odd) = d.oddities.as_mut().filter(|o| o.by == groups.column) {
                     odd.outdated = true;
@@ -211,7 +278,9 @@ impl App {
             }
             What::Keys(keys) => {
                 let columns = keys.columns.to_vec();
-                d.size_by = Some(keys.column(Measure::Paths));
+                if !by_itself {
+                    d.size_by = Some(keys.column(Measure::Paths));
+                }
                 d.keys = Some(keys);
                 columns
             }
@@ -221,7 +290,7 @@ impl App {
                 self.boxes.unpick(&Pick::Circle(Vec::new()));
                 // In one big circle everyone is needed by nearly everyone, so all nodes
                 // would be huge.
-                if !layering.is_mostly_circular() {
+                if !by_itself && !layering.is_mostly_circular() {
                     d.size_by = Some(layering.columns[2]);
                 }
                 d.layering = Some(layering);
@@ -264,5 +333,8 @@ impl App {
         }
         self.recolour();
         self.scan();
+        if is_layers && std::mem::take(&mut self.analyses.wants_layers) {
+            self.arrange_in_layers(ctx);
+        }
     }
 }

@@ -12,6 +12,7 @@
 //! - `tools`: the panel on the left, with one tool at a time.
 //! - `view`: the 3D view.
 
+mod analyses;
 mod arrange;
 mod bars;
 mod bottom;
@@ -99,6 +100,8 @@ pub struct App {
     rule: rule::Rule,
     /// An analysis going on in the background.
     finding: finding::Finding,
+    /// The tools in the node graph, and which nodes each works on.
+    analyses: analyses::Analyses,
     /// How fine the communities to look for are.
     communities_detail: f64,
     /// Which list of key nodes is showing.
@@ -236,6 +239,7 @@ impl App {
             matching: matching::Matching::default(),
             rule: rule::Rule::default(),
             finding: finding::Finding::default(),
+            analyses: analyses::Analyses::default(),
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
             compare_list: compare::List::default(),
@@ -268,7 +272,7 @@ impl App {
             card: card::Card::default(),
             // Most of what there is to see first is at the bottom.
             show_tools: false,
-            tool: tools::Tool::Communities,
+            tool: tools::Tool::Drawing,
             menu_open: false,
             fewer_when_moving: true,
             detail: Detail::new(),
@@ -634,6 +638,7 @@ impl App {
         self.boxes = boxes::Boxes::restore(&view);
         self.forget_rule();
         self.finding.stop();
+        self.analyses = analyses::Analyses::default();
         self.commits_with = None;
         self.hidden_pairs = None;
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
@@ -855,6 +860,7 @@ impl eframe::App for App {
         }
 
         self.update_boxes();
+        self.refresh_analyses(&ctx);
         self.notice_changes(&ctx);
 
         // A measurement shows only itself, so that nothing else takes time.

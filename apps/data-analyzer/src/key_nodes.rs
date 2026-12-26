@@ -142,8 +142,10 @@ impl KeyNodes {
         }
         let is = |name: &str| view.get(name).is_some_and(|v| v == "true");
         let outdated = is("key nodes outdated");
-        // Quick to work out again, unless they'd be about other links.
-        let cuts = (!outdated).then(|| cuts(&network.graph));
+        // Quick to work out again, unless they'd be about other links. Nodes that took
+        // no part have no number.
+        let part = || network.among(&known(network, columns[0]));
+        let cuts = (!outdated).then(|| cuts(&part().graph));
         Some(Self {
             top: columns.map(|c| top(network, c, MAX_TOP)),
             columns,
@@ -158,6 +160,14 @@ impl KeyNodes {
             parts: cuts.as_ref().map_or(0, |c| c.parts),
             bridges: cuts.map_or(Vec::new(), |c| c.bridges),
         })
+    }
+}
+
+/// Whether each node has a number in a column.
+pub fn known(network: &Network, column: usize) -> Vec<bool> {
+    match &network.columns[column].values {
+        Values::Number(values) => values.iter().map(Option::is_some).collect(),
+        _ => vec![false; network.names.len()],
     }
 }
 

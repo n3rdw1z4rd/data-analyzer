@@ -21,14 +21,15 @@ Downloading it needs a GitHub account.
 - **The legend** in the corner tells what the colours mean. Choose what decides them there too.
   It shows the main colours until you open it. While you filter, those with nothing left are
   faded and come last.
-- **The panel on the left** opens when you choose a tool, and shows one at a time. Choose another from the **Analyze** menu, or
-  from the tool's name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
+- **The panel on the left** has a repository's folders, drawing options, samples and help. Choose
+  one from the menus, or from the name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
   brings it back.
 - **The card** is about the selected node or folder, with a line to it. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
 - **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** decides how
-  everything is [arranged, looks](#arrange-and-look) and is [filtered](#filter-with-the-node-graph).
+  everything is [arranged, looks](#arrange-and-look) and is [filtered](#filter-with-the-node-graph), and has
+  the [tools](#tools-are-boxes) that find things.
   **Timeline** is for [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with it.
 - **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
@@ -83,7 +84,7 @@ ann,bo,3
 bo,cy,1.5
 ```
 
-Rows that make no sense are left out and listed under **Analyze > This Network**.
+Rows that make no sense are left out and listed under the **Network** tab.
 
 The nodes are then laid out: linked nodes pull together, the rest push apart. You can
 look around meanwhile, or stop it early. The same file always gets the same layout.
@@ -91,7 +92,7 @@ look around meanwhile, or stop it early. The same file always gets the same layo
 ### Tables of anything else
 
 Any other table gets one node per row, with every column as a detail. The app works out
-what each column holds; see **Analyze > This Network**:
+what each column holds; see the **Network** tab:
 
 - **Number**: amounts. Codes with leading zeros, like the postcode 02134, stay text.
 - **Date**: `2020-03-04`, `3/4/2020 5:30 PM`, `4.3.2020` and similar, with a four-digit
@@ -107,7 +108,7 @@ rest of its column becomes missing too, and is listed there.
 With coordinates, nodes go on a globe, and those without any are hidden and counted.
 Without coordinates they're scattered at random, so their places mean nothing yet.
 
-If the app guesses wrong about links or nodes, change **Each row is** in **Analyze > This Network**.
+If the app guesses wrong about links or nodes, change **Each row is** in the **Network** tab.
 
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
@@ -132,7 +133,7 @@ file becomes a node, and files are linked by what they import.
 
 Nothing in a repository is run or changed.
 
-- **Folders** are circles, one inside the other. Under **Analyze > Files and Folders**, click
+- **Folders** are circles, one inside the other. Under **View > Files and Folders**, click
   a folder to show only what's in it, and again to show everything. To bring this arrangement back after
   another one, choose **by folder** in the **Arrange** box.
 - **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
@@ -268,9 +269,30 @@ that way. It counts them first, and nothing changes until you press **Make links
 
 The rule and its links are saved with the project.
 
+## Tools are boxes
+
+**Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies** and **Connect** are boxes in the
+[node graph](#filter-with-the-node-graph). Choose one under **Add**, and press **Run**.
+
+- **A tool works on what's wired into it.** Put a filter before it, and only those nodes and the
+  links between them count. For example, **Communities**, then a click on one of them, then
+  **Key Nodes** finds the key nodes of that community.
+- **The box shows the first few results.** Click one to go there. **Show All** opens the whole list
+  beside the graph.
+- **Results are details of the nodes**, so a **Filter** after the tool can use them, and so can
+  the table, colours and axes.
+- **After you've run a tool, it keeps up by itself** when what's wired in or its settings change, if it takes
+  less than about half a second. Otherwise it says **out of date**, until you press **Run Again**. It also waits for
+  you if a filter before it uses its own results, since that could go round forever.
+
+There's one box of each tool. Taking it out leaves what it found.
+
+**Connect** makes links between nodes with details in common. **Choose Details** opens a list to tick,
+and **Apply** says how many links it would make before it makes them.
+
 ## Find communities
 
-**Analyze > Communities** looks for groups of nodes with more links between them than chance
+The **Communities** box looks for groups of nodes with more links between them than chance
 would give. It works on any links, whether from the file or your own rule, and stronger
 links count for more. Direction doesn't matter.
 
@@ -284,14 +306,14 @@ links count for more. Direction doesn't matter.
   groups too, so a score near that means there's little to see, and the app says so.
 
 The result is two ordinary columns, **found community** and **community certainty**. You can
-colour by them, put them on an axis, search them and save them. They're marked as outdated
-when a rule changes the links.
+colour by them, put them on an axis, search them and save them. They're marked as out of date
+when the links or the nodes wired in change.
 
 Communities are a way of looking, not a fact: another level of detail gives other groups.
 
 ## Find key nodes
 
-**Analyze > Key Nodes** ranks nodes in three ways, and lists the links that something hangs on:
+The **Key Nodes** box ranks nodes in three ways, and lists the links that something hangs on:
 
 - **Paths:** how many of all shortest paths go through a node. High ones connect groups
   that would otherwise be far apart, even if they have few links themselves.
@@ -300,7 +322,7 @@ Communities are a way of looking, not a fact: another level of detail gives othe
 - **Cuts off:** how many nodes would lose touch with the rest if this one were gone.
 - **Links:** the same for a single connection between two nodes.
 
-Click a line to go to that node. The selection panel then says how much depends on it.
+Click a line to go to that node. The node's card then says how much depends on it.
 Nodes are sized by paths afterwards; **Size by**, in the **Look** box, changes that to links or any
 column of numbers.
 
@@ -310,7 +332,7 @@ from a random sample of nodes, and the list says so.
 
 ## Find the odd ones out
 
-**Analyze > Odd Ones Out** looks for what doesn't fit, and says why.
+The **Odd Ones Out** box looks for what doesn't fit, and says why.
 
 - **Links** between groups that otherwise hardly touch, such as the only link between two
   busy teams.
@@ -340,11 +362,11 @@ Pins are saved in the `.network` file.
 
 ## See what depends on what
 
-**Analyze > Dependencies** sorts a network of dependencies from the ground up. Nodes that need nothing
+The **Dependencies** box sorts a network of dependencies from the ground up. Nodes that need nothing
 are in layer 0, and every other node is one layer above the highest it needs. A `Cargo.lock`
 suits this best, but any links with a direction will do.
 
-- Set **a link leads to** first, so the app knows which way links point. In a `Cargo.lock`
+- Set **links lead to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
 - **Arrange in layers**, or **in layers** in the **Arrange** box, makes height the layer, while links decide the rest.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
@@ -361,7 +383,7 @@ dependency from a vital one. Links from your own rule have no direction, so they
 
 ## Filter with the node graph
 
-Choose **Analyze > Node Graph**, or press `Cmd+G` (Mac) or `Ctrl+G`. Each box takes some nodes
+Choose the **Node Graph** tab, or press `Cmd+G` (Mac) or `Ctrl+G`. Each box takes some nodes
 and passes on others, and shows how many. The network changes as you build.
 
 | Box | What it does |
@@ -375,6 +397,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers or along axes |
 | **Axes and Time** | Which details decide x, y, z and time |
 | **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
+| **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies**, **Connect** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
 
 **Fit All** brings every box back into view, and so does a double-click on the background.

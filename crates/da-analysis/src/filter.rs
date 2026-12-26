@@ -72,8 +72,37 @@ pub enum Step {
     /// Where the app shows colours, sizes and which links it draws. Nodes just pass
     /// through.
     Look,
+    /// Where the app looks for something among the nodes, and says what it found. They
+    /// just pass through, with what was found as new details.
+    Analyze(Analysis),
     /// The end: do something with the nodes.
     Show(Show),
+}
+
+/// What to look for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Analysis {
+    /// Groups with many links between them.
+    Communities,
+    /// Nodes that much runs through or hangs on.
+    KeyNodes,
+    /// Links and nodes that don't fit.
+    Odd,
+    /// Layers and circles of what needs what.
+    Dependencies,
+    /// Nodes with similar details, to link them.
+    Connect,
+}
+
+impl Analysis {
+    /// All of them, in the order they're listed.
+    pub const ALL: [Self; 5] = [
+        Self::Communities,
+        Self::KeyNodes,
+        Self::Odd,
+        Self::Dependencies,
+        Self::Connect,
+    ];
 }
 
 /// Which nodes to begin with.
@@ -228,6 +257,11 @@ impl Step {
     /// Whether it's only a place for settings, which are the same for every node.
     pub fn is_settings(&self) -> bool {
         matches!(self, Self::Arrange | Self::Axes | Self::Look)
+    }
+
+    /// Whether everything that comes in goes out again.
+    pub fn is_passing(&self) -> bool {
+        self.is_settings() || matches!(self, Self::Analyze(_))
     }
 
     /// How many outputs it has. Any number of wires can leave from one.
@@ -505,7 +539,9 @@ impl Step {
                 let rest = nodes.iter().zip(world.absent);
                 Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
             }
-            Self::Arrange | Self::Axes | Self::Look => Ok(first.unwrap_or_else(everything)),
+            Self::Arrange | Self::Axes | Self::Look | Self::Analyze(_) => {
+                Ok(first.unwrap_or_else(everything))
+            }
             Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),
         }
     }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use da_analysis::filter::{
-    Combine, Effect, Field, Filter, Follow, Grow, Placed, Show, Start, Step, Test, These, Where,
-    Wire, World,
+    Analysis, Combine, Effect, Field, Filter, Follow, Grow, Placed, Show, Start, Step, Test, These,
+    Where, Wire, World,
 };
 use da_analysis::layers::Toward;
 use da_core::{Kind, Network, Summary, Values};
@@ -16,6 +16,7 @@ use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlW
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::App;
+use super::analyses::{self, Nodes};
 use super::bottom::Tab;
 use super::looks::{Controls, Looks};
 use super::rule::with_commas;
@@ -27,12 +28,23 @@ const APART: f32 = 290.0;
 const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
 /// Those with many settings take more.
 const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
+/// Tools list a few results.
+const TOOL_BOX: egui::Vec2 = egui::vec2(310.0, 200.0);
 /// The only sign in a project of boxes for settings, which older ones don't have.
 const HAS_SETTINGS: &str = "node graph has settings";
+/// The same for tools.
+const HAS_TOOLS: &str = "node graph has tools";
+/// What a project says if a tool found something.
+const FOUND: [(&str, Analysis); 4] = [
+    ("communities", Analysis::Communities),
+    ("key nodes 0", Analysis::KeyNodes),
+    ("odd by", Analysis::Odd),
+    ("layers 0", Analysis::Dependencies),
+];
 /// How small the boxes can get. Too small to read, but then dozens of them still fit.
 const SMALLEST: f32 = 0.1;
-/// Fit the boxes again when their panel becomes this much higher or lower at once.
-const MUCH_HIGHER: f32 = 150.0;
+/// Fit the boxes again when their panel grows or shrinks by this much at once.
+const MUCH_LARGER: f32 = 150.0;
 /// Changes within this time of each other are undone together.
 const TOGETHER: Duration = Duration::from_millis(1_000);
 /// Most changes that can be undone.
@@ -178,13 +190,25 @@ impl Boxes {
         let filter = view.get("node graph").and_then(read);
         let on = view.get("node graph on").is_none_or(|v| v != "false");
         let filter = filter.filter(|f| f.check().is_ok());
-        let Some(mut filter) = filter else {
-            return Self::default();
+        let mut boxes = match filter {
+            None => Self::default(),
+            Some(mut filter) => {
+                if !view.contains_key(HAS_SETTINGS) {
+                    filter.add_settings();
+                }
+                Self::new(filter, on)
+            }
         };
-        if !view.contains_key(HAS_SETTINGS) {
-            filter.add_settings();
+        if !view.contains_key(HAS_TOOLS) {
+            // What was found was about all nodes then, so these go first.
+            let found = FOUND
+                .iter()
+                .rev()
+                .filter(|(key, _)| view.contains_key(*key));
+            found.for_each(|(_, analysis)| boxes.add_first(Step::Analyze(*analysis)));
+            boxes.last = to_filter(&boxes.snarl).0;
         }
-        Self::new(filter, on)
+        boxes
     }
 
     /// Write down the boxes, unless they're as they always start.
@@ -197,6 +221,7 @@ impl Boxes {
             put("node graph", text);
             put("node graph on", self.on.to_string());
             put(HAS_SETTINGS, "true".into());
+            put(HAS_TOOLS, "true".into());
         }
     }
 
@@ -206,12 +231,19 @@ impl Boxes {
         let is_end = |step: &Step| matches!(step, Step::Show(Show::FadeRest | Show::HideRest));
         let mut ends = self.snarl.nodes_ids_data();
         let end = ends.find(|(_, b)| is_end(&b.value)).map(|(id, _)| id);
-        let before = |node| {
-            let wires = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
-            // Where several come together, each decides only about a part.
-            let [OutPinId { node, .. }] = wires[..] else {
-                return None;
-            };
+        let before = |mut node| {
+            // Boxes that let everything through make no difference.
+            loop {
+                let wires = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
+                // Where several come together, each decides only about a part.
+                let [OutPinId { node: from, .. }] = wires[..] else {
+                    return None;
+                };
+                node = from;
+                if !self.snarl[node].is_passing() {
+                    break;
+                }
+            }
             let is_filter = matches!(
                 self.snarl[node],
                 Step::Where(_) | Step::These(_) | Step::Near(_)
@@ -335,6 +367,88 @@ impl Boxes {
         // Going back is no change to undo.
         self.last_looks = None;
         looks
+    }
+
+    /// Put a box right after the start, before anything is left out.
+    fn add_first(&mut self, step: Step) {
+        let everything = Step::Start(Start::Everything);
+        let mut boxes = self.snarl.nodes_ids_data();
+        let start = boxes.find(|(_, b)| b.value == everything);
+        let Some((start, at)) = start.map(|(id, b)| (id, b.pos)) else {
+            self.add(step);
+            return;
+        };
+        let from = OutPinId {
+            node: start,
+            output: 0,
+        };
+        let width = step_width(&step);
+        for id in self.after(start) {
+            if let Some(b) = self.snarl.get_node_info_mut(id) {
+                b.pos.x += width;
+            }
+        }
+        let node = self.snarl.insert_node(at + egui::vec2(240.0, 0.0), step);
+        for to in self.snarl.out_pin(from).remotes {
+            self.snarl.disconnect(from, to);
+            self.snarl.connect(OutPinId { node, output: 0 }, to);
+        }
+        self.snarl.connect(from, InPinId { node, input: 0 });
+    }
+
+    /// Have a box for a tool.
+    pub fn add_tool(&mut self, analysis: Analysis) {
+        if !self.has_tool(analysis) {
+            self.add(Step::Analyze(analysis));
+        }
+    }
+
+    pub fn has_tool(&self, analysis: Analysis) -> bool {
+        has(&self.snarl, &Step::Analyze(analysis))
+    }
+
+    /// Every box that leads to a tool's box, directly or through others.
+    fn before_tool(&self, analysis: Analysis) -> HashSet<NodeId> {
+        let step = Step::Analyze(analysis);
+        let boxes = self.snarl.nodes_ids_data();
+        let at = boxes.filter(|(_, b)| b.value == step).map(|(id, _)| id);
+        let mut open: Vec<NodeId> = at.collect();
+        let mut found = HashSet::new();
+        while let Some(node) = open.pop() {
+            for input in 0..self.snarl[node].inputs() {
+                let wires = self.snarl.in_pin(InPinId { node, input }).remotes;
+                let from = wires.iter().map(|from| from.node);
+                open.extend(from.filter(|&from| found.insert(from)));
+            }
+        }
+        found
+    }
+
+    /// Whether a tool can run by itself whenever what it works on changes. Not if that
+    /// may depend on what it finds, or it could go on forever. `groups` is the column
+    /// that odd ones are compared by, and `maker` says which tool a column is from.
+    pub fn settles(
+        &self,
+        analysis: Analysis,
+        groups: Option<&str>,
+        maker: impl Fn(&str) -> Option<Analysis>,
+    ) -> bool {
+        let before = self.before_tool(analysis);
+        let tested = before.iter().filter_map(|&node| match &self.snarl[node] {
+            Step::Where(Where {
+                field: Field::Column(name),
+                ..
+            }) => Some(name.as_str()),
+            _ => None,
+        });
+        let groups = groups.filter(|_| analysis == Analysis::Odd);
+        let mut makers = tested.chain(groups).filter_map(maker);
+        // Results of tools that come first are known before this one runs.
+        makers.all(|from| {
+            let step = Step::Analyze(from);
+            from != analysis
+                && (!self.has_tool(from) || before.iter().any(|&b| self.snarl[b] == step))
+        })
     }
 
     /// Have a box for the axes, and bring it into view.
@@ -505,6 +619,15 @@ impl App {
             directed: basis.directed,
             reversed: basis.reversed,
         });
+        // All that are there counts as everything, whatever let them through.
+        let is_all = |nodes: &[bool]| nodes.iter().zip(&basis.absent).all(|(n, a)| n != a);
+        let mut wired: HashMap<Analysis, Nodes> = HashMap::new();
+        for (b, outcome) in basis.filter.boxes.iter().zip(&outcomes) {
+            if let (Step::Analyze(analysis), Ok(nodes)) = (&b.step, outcome) {
+                let nodes = (!is_all(nodes)).then(|| nodes.clone());
+                wired.insert(*analysis, nodes);
+            }
+        }
         let effect = Some(basis.filter.effect(&outcomes));
         let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
         let effect = effect.unwrap_or_default();
@@ -513,6 +636,7 @@ impl App {
         self.boxes.outcomes = ids.into_iter().zip(counts).collect();
         self.boxes.from = Some(basis);
         if d.effect == effect {
+            self.rewire(wired);
             return;
         }
         table.passes = if effect.shown.is_empty() && effect.bright.is_empty() {
@@ -523,15 +647,16 @@ impl App {
         };
         d.effect = effect;
         table.update(&d.network);
+        self.rewire(wired);
         self.recolour();
     }
 
     /// The node graph, with buttons above it.
     pub(super) fn graph(&mut self, ui: &mut egui::Ui) {
         let busy = self.busy();
-        let (Some(looks), Some(d)) = (self.looks(), &self.dataset) else {
-            return;
-        };
+        let Some(looks) = self.looks() else { return };
+        let (choices, summaries) = (self.choices(), self.summaries());
+        let can_run = self.can_find();
         let mut go_back = None;
         let boxes = &mut self.boxes;
         ui.horizontal(|ui| {
@@ -560,9 +685,24 @@ impl App {
             ui.weak("Drag from dot to dot to connect. Right-click to add.");
         });
 
+        // Everything that a tool found, next to the boxes.
+        let listed = self.analyses.listed;
+        if let Some(analysis) = listed.filter(|a| self.boxes.has_tool(*a)) {
+            egui::Panel::right("found")
+                .resizable(true)
+                .default_size(330.0)
+                .show(ui, |ui| self.found_list(ui, analysis));
+        }
+
+        // What was clicked in there may have changed the boxes.
+        let (Some(d), boxes) = (&self.dataset, &mut self.boxes) else {
+            return;
+        };
         let canvas = ui.available_rect_before_wrap();
-        // Filling the window, or not any more. Dragging the edge goes in smaller steps.
-        let is_resized = (canvas.height() - boxes.canvas.height()).abs() > MUCH_HIGHER;
+        // Filling the window, a list next to it, or not any more. Dragging an edge goes
+        // in smaller steps.
+        let change = canvas.size() - boxes.canvas.size();
+        let is_resized = change.abs().max_elem() > MUCH_LARGER;
         boxes.fit |= is_resized;
         boxes.canvas = canvas;
         let mut viewer = Viewer {
@@ -572,6 +712,9 @@ impl App {
                 dataset: d,
                 looks: looks.clone(),
                 wish: None,
+                choices: choices.clone(),
+                summaries,
+                can_run,
                 busy,
             },
             outcomes: &boxes.outcomes,
@@ -592,6 +735,7 @@ impl App {
         canvas.show(&mut boxes.snarl, &mut viewer, ui);
         let mut removed = viewer.removed;
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
+        let new_choices = viewer.controls.choices;
 
         let is_over = ui.rect_contains_pointer(boxes.canvas);
         if is_over && !ui.ctx().egui_wants_keyboard_input() {
@@ -608,6 +752,10 @@ impl App {
             self.apply_looks(&ctx, &before, true);
         } else if chosen != looks {
             self.apply_looks(&ctx, &chosen, false);
+        }
+        // Those in the list may have changed too, so only if these did.
+        if new_choices != choices {
+            self.apply_choices(new_choices);
         }
         if let Some(wish) = wish {
             self.grant(wish);
@@ -658,6 +806,7 @@ impl App {
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
         Step::Axes | Step::Look => TALL_BOX,
+        Step::Analyze(_) => TOOL_BOX,
         _ => BOX,
     }
 }
@@ -672,10 +821,10 @@ fn has(snarl: &Snarl<Step>, step: &Step) -> bool {
     snarl.nodes().any(|s| s == step)
 }
 
-/// Whether another box like this makes sense. Settings are the same for every node, so
-/// one box for them is enough.
+/// Whether another box like this makes sense. Settings are the same for every node, and
+/// what a tool found is kept once, so one box is enough for those.
 fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
-    !step.is_settings() || !has(snarl, step)
+    !step.is_passing() || !has(snarl, step)
 }
 
 /// Puts all boxes in the middle of the canvas, smaller if they need it.
@@ -720,8 +869,10 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         (Step::Axes, "Details for x, y and z, and for time"),
         (Step::Look, "Colours, sizes and links, for all nodes"),
     ];
+    let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
+    let steps = steps.into_iter().chain(tools);
     let mut chosen = None;
-    for (step, hint) in steps.into_iter().filter(|(step, _)| fits(step)) {
+    for (step, hint) in steps.filter(|(step, _)| fits(step)) {
         if ui.button(title(&step)).on_hover_text(hint).clicked() {
             chosen = Some(step);
             ui.close();
@@ -743,6 +894,7 @@ fn title(step: &Step) -> &'static str {
         Step::Arrange => "Arrange",
         Step::Axes => "Axes and Time",
         Step::Look => "Look",
+        Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Show(_) => "Result",
     }
 }
@@ -864,6 +1016,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Arrange => self.controls.arrange(ui),
                 Step::Axes => self.controls.axes(ui),
                 Step::Look => self.controls.look(ui),
+                Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
                 Step::Show(show) => show_result(ui, show),
             }
             match (self.outcomes.get(&node), &snarl[node]) {
@@ -934,7 +1087,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) {
-        if !snarl[node].is_settings() && ui.button("Duplicate").clicked() {
+        if !snarl[node].is_passing() && ui.button("Duplicate").clicked() {
             if let Some(old) = snarl.get_node_info(node) {
                 let (at, step) = (old.pos + egui::vec2(30.0, 30.0), old.value.clone());
                 snarl.insert_node(at, step);
@@ -1118,7 +1271,7 @@ fn dot() -> PinInfo {
 }
 
 /// Whether a wire comes straight from a box that begins with everything, apart from
-/// boxes for settings on the way.
+/// boxes that let everything through on the way.
 fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
     let step = &snarl[from.node];
     let input = InPinId {
@@ -1126,9 +1279,9 @@ fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
         input: 0,
     };
     let before = || snarl.in_pin(input).remotes;
-    // Without wires, a box for settings passes on everything too.
+    // Without wires, those pass on everything too.
     *step == Step::Start(Start::Everything)
-        || (step.is_settings() && before().iter().all(|w| is_everything(snarl, *w)))
+        || (step.is_passing() && before().iter().all(|w| is_everything(snarl, *w)))
 }
 
 /// Connect two boxes, unless that would go round in a circle. A result takes any number
@@ -1185,6 +1338,66 @@ mod tests {
         boxes.add(Step::Show(Show::HideRest));
         boxes.add(Step::Invert);
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
+    }
+
+    #[test]
+    fn tools_let_picks_through() {
+        let mut boxes = plain();
+        let folder = Pick::Folder("src".into());
+        boxes.pick(&folder);
+        // The tool works on what was picked, and picking again still takes it out.
+        boxes.add_tool(Analysis::KeyNodes);
+        boxes.add_tool(Analysis::KeyNodes);
+        assert_eq!(wires(&boxes), [(3, 1, 0), (0, 2, 0), (2, 3, 0)]);
+        assert!(boxes.is_picked(&folder));
+        boxes.pick(&folder);
+        assert!(!boxes.is_picked(&folder));
+        assert!(boxes.has_tool(Analysis::KeyNodes));
+    }
+
+    #[test]
+    fn older_projects_get_boxes_for_what_was_found() {
+        let mut boxes = plain();
+        boxes.pick(&Pick::Folder("src".into()));
+        let mut view = view_of(&boxes);
+        view.remove(HAS_TOOLS);
+        view.insert("communities".into(), "found community".into());
+        view.insert("layers 0".into(), "layer".into());
+        let boxes = Boxes::restore(&view);
+        assert!(boxes.has_tool(Analysis::Communities) && boxes.has_tool(Analysis::Dependencies));
+        assert!(!boxes.has_tool(Analysis::Odd));
+        // Both looked at all nodes, so nothing is left out before them.
+        for tool in [Analysis::Communities, Analysis::Dependencies] {
+            let mut before = boxes.before_tool(tool).into_iter();
+            assert!(before.all(|b| !matches!(boxes.snarl[b], Step::Where(_))));
+        }
+        assert!(boxes.undo.is_empty() && boxes.is_picked(&Pick::Folder("src".into())));
+    }
+
+    #[test]
+    fn tools_run_by_themselves_only_if_that_ends() {
+        let maker = |column: &str| match column {
+            "found community" => Some(Analysis::Communities),
+            "paths" => Some(Analysis::KeyNodes),
+            _ => None,
+        };
+        let settles = |boxes: &Boxes, tool| boxes.settles(tool, Some("found community"), maker);
+        let mut boxes = plain();
+        boxes.add_tool(Analysis::Communities);
+        boxes.pick(&Pick::Community("found community".into(), "1".into()));
+        boxes.add_tool(Analysis::KeyNodes);
+        boxes.add_tool(Analysis::Odd);
+        // Each only needs what comes before it.
+        for tool in [Analysis::Communities, Analysis::KeyNodes, Analysis::Odd] {
+            assert!(settles(&boxes, tool), "{tool:?}");
+        }
+        // Keeping nodes by what a later tool finds would go round and round.
+        boxes.add_first(Step::Where(Where {
+            field: Field::Column("paths".into()),
+            ..Where::default()
+        }));
+        assert!(!settles(&boxes, Analysis::KeyNodes));
+        assert!(!settles(&boxes, Analysis::Communities));
     }
 
     #[test]

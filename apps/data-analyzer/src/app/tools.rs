@@ -9,10 +9,6 @@ use crate::dataset::Dataset;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tool {
     Files,
-    Communities,
-    KeyNodes,
-    Odd,
-    Dependencies,
     Drawing,
     Sample,
     Speed,
@@ -21,12 +17,8 @@ pub(super) enum Tool {
 
 impl Tool {
     /// All of them, in the order they're listed.
-    pub const ALL: [Tool; 9] = [
+    pub const ALL: [Tool; 5] = [
         Tool::Files,
-        Tool::Communities,
-        Tool::KeyNodes,
-        Tool::Odd,
-        Tool::Dependencies,
         Tool::Drawing,
         Tool::Sample,
         Tool::Speed,
@@ -36,10 +28,6 @@ impl Tool {
     pub fn title(self) -> &'static str {
         match self {
             Tool::Files => "Files and Folders",
-            Tool::Communities => "Communities",
-            Tool::KeyNodes => "Key Nodes",
-            Tool::Odd => "Odd Ones Out",
-            Tool::Dependencies => "Dependencies",
             Tool::Drawing => "Drawing Options",
             Tool::Sample => "Generate a Sample",
             Tool::Speed => "Drawing Speed",
@@ -69,7 +57,7 @@ impl App {
         if d.files.is_some() {
             self.show_tool(Tool::Files);
         } else if self.tool.suits(d).is_err() {
-            self.tool = Tool::Communities;
+            self.tool = Tool::Drawing;
             self.show_tools = false;
         }
     }
@@ -103,10 +91,6 @@ impl App {
     pub(super) fn tool_contents(&mut self, ui: &mut egui::Ui) {
         match self.tool {
             Tool::Files => self.files_section(ui),
-            Tool::Communities => self.communities_section(ui),
-            Tool::KeyNodes => self.keys_section(ui),
-            Tool::Odd => self.odd_section(ui),
-            Tool::Dependencies => self.layers_section(ui),
             Tool::Drawing => self.view_section(ui),
             Tool::Sample => self.sample_section(ui),
             Tool::Speed => self.speed_section(ui),
