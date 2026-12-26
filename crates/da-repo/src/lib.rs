@@ -9,6 +9,7 @@
 //! Repositories come from anywhere, so nothing in them is trusted, and none of
 //! their own settings may run anything.
 
+mod aliases;
 pub mod cvs;
 pub mod folder;
 pub mod git;
@@ -16,6 +17,7 @@ pub mod hg;
 pub mod imports;
 pub mod network;
 pub mod resolve;
+mod rust;
 pub mod svn;
 #[cfg(test)]
 mod tests;
@@ -43,7 +45,7 @@ pub struct Change {
 pub struct Commit {
     /// When it was, in seconds since the start of 1970.
     pub time: i64,
-    /// Who made it. Used only to count people.
+    /// Who made it, by name.
     pub author: String,
     /// The first line of what it says.
     pub subject: String,
@@ -58,6 +60,25 @@ pub struct File {
     pub path: String,
     /// Stands for what's in it: the same if that's the same.
     pub content: String,
+    /// How large it is in bytes, if that's known without reading it.
+    pub size: Option<u64>,
+    /// What the disk says about it. Only for plain folders: in a working copy that's
+    /// about when and by whom it was fetched.
+    pub disk: Option<Disk>,
+}
+
+/// What a disk knows about a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disk {
+    /// When it was put there, in seconds since the start of 1970. Not every disk
+    /// knows.
+    pub created: Option<i64>,
+    /// When it was last written to.
+    pub saved: Option<i64>,
+    /// The user it belongs to, on systems other than Windows.
+    pub owner: Option<String>,
+    /// Who may do what with it, such as `rw-r--r--`.
+    pub permissions: String,
 }
 
 /// A repository of any kind.

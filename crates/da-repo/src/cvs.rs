@@ -409,6 +409,8 @@ impl Source for Cvs {
             (!revision.is_dead).then(|| File {
                 path: f.path.clone(),
                 content: format!("{} {}", revision.number, f.path),
+                size: None,
+                disk: None,
             })
         };
         Ok(self.files.iter().filter_map(file).collect())

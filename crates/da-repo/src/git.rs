@@ -142,19 +142,21 @@ impl Source for Git {
         let Some(at) = crate::latest(times, time) else {
             return Ok(Vec::new());
         };
-        let tree = self.ask(&["ls-tree", "-r", "-z", "--full-tree", &self.main[at].0])?;
-        // "<mode> <kind> <hash>\t<path>"
+        let tree = self.ask(&["ls-tree", "-r", "-l", "-z", "--full-tree", &self.main[at].0])?;
+        // "<mode> <kind> <hash> <size>\t<path>", with more spaces before short sizes.
         let entry = |line: &[u8]| {
             let tab = line.iter().position(|b| *b == b'\t')?;
             let about = text(&line[..tab]);
-            let words: Vec<&str> = about.split(' ').collect();
-            let [mode, "blob", hash] = words[..] else {
+            let words: Vec<&str> = about.split_whitespace().collect();
+            let [mode, "blob", hash, size] = words[..] else {
                 return None;
             };
             // Leaves out symbolic links. Submodules aren't blobs.
             (mode != "120000").then(|| File {
                 path: text(&line[tab + 1..]),
                 content: hash.into(),
+                size: size.parse().ok(),
+                disk: None,
             })
         };
         Ok(tree.split(|b| *b == 0).filter_map(entry).collect())

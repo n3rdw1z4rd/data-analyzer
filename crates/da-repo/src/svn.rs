@@ -281,6 +281,8 @@ impl Source for Svn {
             "entry" if attributes.get("kind") == Some("file") => files.push(File {
                 content: format!("{changed} {path}"),
                 path: std::mem::take(&mut path),
+                size: None,
+                disk: None,
             }),
             _ => {}
         })?;

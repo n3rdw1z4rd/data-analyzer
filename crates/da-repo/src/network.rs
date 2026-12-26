@@ -70,8 +70,20 @@ struct Tracker {
 struct Tracked {
     path: String,
     changes: u32,
-    authors: HashSet<u32>,
+    /// How many of the changes each person made.
+    authors: BTreeMap<u32, u32>,
+    /// When it was changed first and last, and by whom last.
+    created: Option<i64>,
     changed: Option<i64>,
+    changed_by: Option<u32>,
+}
+
+impl Tracked {
+    /// Who changed it most often. Of several, whoever was in the repository first.
+    fn main_author(&self) -> Option<u32> {
+        let most = self.authors.iter().rev().max_by_key(|(_, count)| **count);
+        most.map(|(person, _)| *person)
+    }
 }
 
 impl Tracker {
@@ -138,7 +150,11 @@ struct State {
     id: usize,
     changes: u32,
     people: usize,
+    created: Option<i64>,
     changed: Option<i64>,
+    /// Who changed it most, and who last.
+    main_author: Option<u32>,
+    changed_by: Option<u32>,
 }
 
 /// How long one version lasts.
@@ -301,6 +317,30 @@ struct Pair {
     rises: Vec<(u32, u32)>,
 }
 
+/// What the disk knows about files, leaving out what it doesn't know of any.
+fn on_disk(files: &[File]) -> Vec<Column> {
+    let disk = || files.iter().map(|f| f.disk.as_ref());
+    let created: Vec<_> = disk().map(|d| d?.created).collect();
+    let saved: Vec<_> = disk().map(|d| d?.saved).collect();
+    let owner = disk().map(|d| d.and_then(|d| d.owner.clone()).unwrap_or_default());
+    let owner: Vec<String> = owner.collect();
+    let permissions = disk().map(|d| d.map_or(String::new(), |d| d.permissions.clone()));
+    let mut columns = Vec::new();
+    let mut add = |name: &str, is_known: bool, values| {
+        if is_known {
+            let name = name.into();
+            columns.push(Column { name, values });
+        }
+    };
+    let is_known = |times: &[Option<i64>]| times.iter().any(Option::is_some);
+    add("created", is_known(&created), Values::Time(created));
+    add("last saved", is_known(&saved), Values::Time(saved));
+    let has_owners = owner.iter().any(|o| !o.is_empty());
+    add("owner", has_owners, Values::Text(owner));
+    add("permissions", true, Values::Text(permissions.collect()));
+    columns
+}
+
 fn assemble(source: &mut dyn Source, commits: &[Commit]) -> Result<Found, String> {
     let latest = source.files(None)?;
     if latest.is_empty() {
@@ -338,8 +378,10 @@ fn assemble(source: &mut dyn Source, commits: &[Commit]) -> Result<Found, String
             for &f in &files {
                 let file = &mut tracker.files[f];
                 file.changes += 1;
-                file.authors.insert(person);
+                *file.authors.entry(person).or_default() += 1;
+                file.created.get_or_insert(commit.time);
                 file.changed = Some(commit.time);
+                file.changed_by = Some(person);
             }
             if files.len() <= MAX_TOGETHER {
                 for (at, &a) in files.iter().enumerate() {
@@ -373,7 +415,10 @@ fn assemble(source: &mut dyn Source, commits: &[Commit]) -> Result<Found, String
                 id,
                 changes: file.changes,
                 people: file.authors.len(),
+                created: file.created,
                 changed: file.changed,
+                main_author: file.main_author(),
+                changed_by: file.changed_by,
             }
         });
         let states = states.collect();
@@ -399,6 +444,11 @@ fn assemble(source: &mut dyn Source, commits: &[Commit]) -> Result<Found, String
         };
     }
     let area = areas(&names);
+    let mut by_number = vec![""; people.len()];
+    for (name, number) in &people {
+        by_number[*number as usize] = name;
+    }
+    let person = |number: Option<u32>| number.map_or("", |n| by_number[n as usize]).to_string();
 
     let mut known: HashMap<String, Contents> = HashMap::new();
     let mut recorder = Recorder::default();
@@ -464,6 +514,14 @@ fn assemble(source: &mut dyn Source, commits: &[Commit]) -> Result<Found, String
                 ),
             ),
         ];
+        let size = |f: &File| f.size.or_else(|| inside(f)?.size);
+        columns.push(column(
+            "size",
+            Values::Number(files.iter().map(|f| size(f).map(|s| s as f64)).collect()),
+        ));
+        if files.iter().any(|f| f.disk.is_some()) {
+            columns.extend(on_disk(files));
+        }
         if is_tracked {
             columns.extend([
                 column(
@@ -477,6 +535,18 @@ fn assemble(source: &mut dyn Source, commits: &[Commit]) -> Result<Found, String
                 column(
                     "last changed",
                     Values::Time(states.iter().map(|t| t.changed).collect()),
+                ),
+                column(
+                    "created",
+                    Values::Time(states.iter().map(|t| t.created).collect()),
+                ),
+                column(
+                    "main author",
+                    Values::Text(states.iter().map(|t| person(t.main_author)).collect()),
+                ),
+                column(
+                    "last author",
+                    Values::Text(states.iter().map(|t| person(t.changed_by)).collect()),
                 ),
             ]);
         }
@@ -596,7 +666,7 @@ mod tests {
         // Three weeks would do as well: they're named after their last day, a Sunday.
         assert_eq!(named(3), ["2020-03-01", "2022-01-02"]);
         assert_eq!(named(1), ["2024-12"]);
-        assert_eq!(steps(&[], 5).1, []);
+        assert!(steps(&[], 5).1.is_empty());
     }
 
     #[test]

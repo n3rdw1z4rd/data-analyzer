@@ -610,6 +610,12 @@ impl Dataset {
         }
     }
 
+    /// Its versions, if there are several to go through. A plain folder has only the
+    /// present.
+    pub fn several_versions(&self) -> Option<&Versions> {
+        self.versions.as_ref().filter(|v| v.count() > 1)
+    }
+
     /// The network that decides where nodes go: all versions at once, so that nodes
     /// stay put from one to the next.
     pub fn network_for_places(&self) -> Arc<Network> {

@@ -37,6 +37,7 @@ glam = "0.34.4"
 pollster = "1.0"
 quick-xml = "0.39"
 rayon = "1.12"
+nix = { version = "0.30", default-features = false, features = ["user"] }
 regex = "1"
 rfd = "0.18"
 # "bundled" compiles SQLite in, so nobody has to install it.

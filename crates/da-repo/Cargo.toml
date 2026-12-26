@@ -12,6 +12,11 @@ da-core.workspace = true
 quick-xml.workspace = true
 rayon.workspace = true
 regex.workspace = true
+serde_json.workspace = true
+
+# Finds the names of users, on systems that number them.
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
 
 [lints]
 workspace = true

@@ -198,7 +198,7 @@ impl App {
     pub(super) fn selection_section(&mut self, ui: &mut egui::Ui, node: u32) {
         self.pins_on(ui, Spot::Node(node));
         let Some(d) = &self.dataset else { return };
-        if let Some(v) = &d.versions {
+        if let Some(v) = d.several_versions() {
             ui.weak(v.describe_stays(node));
         }
         self.why_hidden(ui, node);

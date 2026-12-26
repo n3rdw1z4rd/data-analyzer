@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use crate::aliases::{Alias, apply};
 use crate::imports::{Contents, Import, Language, language};
 
 /// A repository's files at one moment, ready for looking up imports.
@@ -19,6 +20,9 @@ pub struct Resolver<'a> {
     declared: HashMap<String, Vec<u32>>,
     /// Folders with a name of their own, from files such as `package.json`.
     packages: HashMap<&'a str, Vec<u32>>,
+    /// Names that projects make up for what's in them, by the folder with the settings.
+    /// Those that say the most come first.
+    aliases: HashMap<&'a str, Vec<&'a Alias>>,
     /// Go files that aren't tests, by folder.
     go: HashMap<&'a str, Vec<u32>>,
 }
@@ -83,8 +87,8 @@ const STANDARD: [&str; 24] = [
 ];
 
 /// Endings that may be left out in JavaScript and TypeScript.
-const SCRIPT: [&str; 9] = [
-    ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".vue", ".svelte", ".json",
+const SCRIPT: [&str; 11] = [
+    ".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".jsx", ".mjs", ".vue", ".svelte", ".json",
 ];
 const SCRIPT_INDEX: [&str; 4] = ["/index.ts", "/index.tsx", "/index.js", "/index.jsx"];
 
@@ -98,6 +102,7 @@ impl<'a> Resolver<'a> {
             by_stem: HashMap::new(),
             declared: HashMap::new(),
             packages: HashMap::new(),
+            aliases: HashMap::new(),
             go: HashMap::new(),
         };
         for (i, (path, contents)) in files.iter().enumerate() {
@@ -114,9 +119,18 @@ impl<'a> Resolver<'a> {
                     all.declared.entry(own.to_lowercase()).or_default().push(i);
                 }
             }
+            let made_up = contents.iter().flat_map(|c| &c.aliases);
+            for alias in made_up {
+                all.aliases.entry(folder_of(path)).or_default().push(alias);
+            }
             if path.ends_with(".go") && !path.ends_with("_test.go") {
                 all.go.entry(folder_of(path)).or_default().push(i);
             }
+        }
+        for made_up in all.aliases.values_mut() {
+            // Whole names first, then by how much is before the "*".
+            let says = |a: &&Alias| a.0.find('*').unwrap_or(usize::MAX);
+            made_up.sort_by_key(|a| std::cmp::Reverse(says(a)));
         }
         all
     }
@@ -233,19 +247,39 @@ impl<'a> Resolver<'a> {
     }
 
     fn script(&self, from: &str, path: &str) -> Option<u32> {
+        let is_typed = [".ts", ".tsx", ".mts", ".cts"]
+            .iter()
+            .any(|e| from.ends_with(e));
         let try_at = |path: &str| {
-            let found = self.at(path).or_else(|| self.with(path, &SCRIPT));
             // TypeScript is imported by the name it has once it's JavaScript.
             let original = || {
-                let base = path.strip_suffix(".js").or(path.strip_suffix(".jsx"))?;
-                self.with(base, &[".ts", ".tsx"])
+                let (base, ending) = path.rsplit_once('.')?;
+                match ending {
+                    "js" | "jsx" => self.with(base, &[".ts", ".tsx"]),
+                    "mjs" => self.with(base, &[".mts"]),
+                    "cjs" => self.with(base, &[".cts"]),
+                    _ => None,
+                }
             };
+            // If both are there, TypeScript means its own.
+            let first = is_typed.then(original).flatten();
+            let found = first.or_else(|| self.at(path));
+            let found = found.or_else(|| self.with(path, &SCRIPT));
             let found = found.or_else(original);
             found.or_else(|| self.with(path, &SCRIPT_INDEX))
         };
         let folder = folder_of(from);
         if path.starts_with('.') {
             return try_at(&join(folder, path)?);
+        }
+        // Names the project made up, by the closest settings that lead somewhere. That
+        // way it doesn't matter which settings extend which.
+        let made_up = upwards(folder).find_map(|f| {
+            let mut all = self.aliases.get(f)?.iter();
+            all.find_map(|alias| try_at(&join(f, &apply(alias, path)?)?))
+        });
+        if made_up.is_some() {
+            return made_up;
         }
         // Short for the folder with the sources, by custom.
         if let Some(rest) = path.strip_prefix("@/").or(path.strip_prefix("~/")) {
@@ -507,9 +541,52 @@ mod tests {
     }
 
     #[test]
+    fn typescript_with_names_of_its_own() {
+        let found = links(&[
+            (
+                "tsconfig.base.json",
+                "{ // all\n\"compilerOptions\": { \"paths\": {\n\"@x/*\": [\"libs/*/main\"], \"@x/deep\": [\"./deep.ts\"], } } }",
+            ),
+            (
+                "app/tsconfig.json",
+                "{ \"compilerOptions\": { \"baseUrl\": \".\" } }",
+            ),
+            (
+                "app/package.json",
+                "{ \"imports\": { \"#c\": \"./parts/c.js\" } }",
+            ),
+            (
+                "app/a.ts",
+                "import '@x/one'\nimport '@x/deep'\nimport 'parts/b'\nimport '#c'\nimport '@x/none'",
+            ),
+            ("app/parts/b.ts", "import './both.js'"),
+            ("app/parts/both.js", ""),
+            ("app/parts/both.ts", ""),
+            ("app/parts/c.ts", ""),
+            ("app/parts/d.js", "import './both.js'"),
+            ("deep.ts", ""),
+            ("libs/one/main.ts", ""),
+        ]);
+        assert_eq!(
+            found,
+            [
+                "app/a.ts > app/parts/b.ts",
+                "app/a.ts > app/parts/c.ts",
+                "app/a.ts > deep.ts",
+                "app/a.ts > libs/one/main.ts",
+                "app/parts/b.ts > app/parts/both.ts",
+                "app/parts/d.js > app/parts/both.js",
+            ]
+        );
+    }
+
+    #[test]
     fn rust() {
         let found = links(&[
-            ("one/Cargo.toml", "[package]\nname = \"my-one\"\n"),
+            (
+                "one/Cargo.toml",
+                "[package]\nname = \"my-one\"\n[lib]\nname = \"my_one\"\n",
+            ),
             (
                 "one/src/lib.rs",
                 "mod a;\npub mod b;\nuse b::c::D;\nuse std::fmt;",
@@ -520,8 +597,16 @@ mod tests {
             ),
             ("one/src/b/mod.rs", "mod c;"),
             ("one/src/b/c.rs", "use super::super::a::X;"),
-            ("two/Cargo.toml", "[package]\nname = \"two\"\n"),
+            (
+                "two/Cargo.toml",
+                "[package]\nname = \"two\"\n[lib]\nname = \"two\"\n",
+            ),
             ("two/src/main.rs", "use my_one::{a::Y, Thing};"),
+            (
+                "two/src/bin/other.rs",
+                "fn main() { my_one::b::c::go(); two::go::now(); }",
+            ),
+            ("two/src/lib.rs", ""),
         ]);
         assert_eq!(
             found,
@@ -533,6 +618,8 @@ mod tests {
                 "one/src/lib.rs > one/src/a.rs",
                 "one/src/lib.rs > one/src/b/c.rs",
                 "one/src/lib.rs > one/src/b/mod.rs",
+                "two/src/bin/other.rs > one/src/b/c.rs",
+                "two/src/bin/other.rs > two/src/lib.rs",
                 "two/src/main.rs > one/src/a.rs",
                 "two/src/main.rs > one/src/lib.rs",
             ]

@@ -150,6 +150,21 @@ Nothing in a repository is run or changed.
 - **Play**, in the **Timeline** tab, replays the history by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
+#### What's known about a file
+
+| | Details |
+|---|---|
+| Any file | area, folder, type, lines, size in bytes |
+| In a repository | commits, people, created, last changed, main author (who changed it most often), last author |
+| In a plain folder | created, last saved, owner, permissions |
+
+Use them like any other column: search, sort, filter, colour, size, or put them on an axis.
+
+In a repository these come from its history, since the disk only knows when a file was fetched.
+"Created" is the first commit that has the file. In a plain folder a date can also be **time**, under
+**Arrange > Axes and Time**, to replay how it filled up. Windows doesn't tell the owner, and some
+disks don't know when a file was created.
+
 Everything else works on files too. **Communities** finds the parts a codebase really
 has, **Dependencies** finds its layers and circles, and **Key nodes** finds the files
 that hold it together.
@@ -162,12 +177,15 @@ Fortran, Pascal, Ada and assembler. Files in other languages show without import
 
 The app looks for the lines that import something and works out which file is meant,
 without running or building the code. Imports put together while a program runs aren't
-found, nor are special settings such as `paths` in a `tsconfig.json`. Where several files
+found. Where several files
 fit equally well, there's no link. In Java, classes of the same package use each other
-without an import, so that isn't seen either.
+without an import, so that isn't seen either. In Rust, names written out in the code count too,
+such as `ignore::WalkBuilder::new()`. In TypeScript and JavaScript, names of your own work if they're
+in `paths` or `baseUrl` in a `tsconfig.json`, or `imports` in a `package.json`. So do packages of the
+same repository, `@/` and `~/`. Those set only in Vite or webpack aren't read.
 
-**Save** keeps the first line of each commit's message in the `.network` file, but not who
-wrote it.
+**Save** keeps all of this in the `.network` file: names of authors or owners, and the first line of
+each commit's message. Think of that before you share one. Email addresses aren't read.
 
 ## Go through a network's history
 
@@ -354,7 +372,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
-| **Result** | Fades or hides the rest, or gives the nodes a colour |
+| **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
 
@@ -372,13 +390,17 @@ community joins it, to show only what's in both. The same click again takes the 
 
 - **Add** puts a box right before the result. To put one elsewhere, right-click the background,
   or drag a wire from a dot and let go over empty space.
-- An input takes one wire, so a new one replaces it. To combine two sets, use **Combine**.
+- Lead as many wires into **Result** as you like. It takes the nodes from any of them. A wire
+  straight from everything gives way, since nothing would be left out otherwise.
+- Other inputs take one wire, so a new one replaces it. For nodes that are in both of two sets, or
+  only in one, use **Combine**.
+- A box added or clicked in before a **Result** with several wires takes over all of them.
 - Take a box out with its **×**. The boxes beside it are joined.
 - **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the boxes.
 - **Use it** switches the whole graph on and off. So does **Turn it off** in the line at the
   bottom of the window.
 
-A box that can't work says why, and the results after it do nothing. The graph works along with
+A box that can't work says why, and passes nothing on. A result with no other wires then does nothing. The graph works along with
 the table's search, and follows you through versions. It's saved with the project.
 
 ## Choose what decides positions

@@ -245,7 +245,7 @@ Real data often has no links. Finding them comes before analysing them.
 5. **Done:** what's ticked can become links between all nodes, with a count first and a
    limit.
 
-## Before milestone 6: codebases
+## Before milestone 6: codebases and the node graph
 
 1. **Done:** a repository opens with its files as nodes, in folders, linked by imports or
    by changing together, over its whole history. Git, Mercurial, Subversion and CVS.
@@ -255,13 +255,17 @@ Real data often has no links. Finding them comes before analysing them.
      that check doesn't look for; at least one is only an example in a comment.
    - ripgrep and Redis: every count of commits and shared commits matched a separate one,
      for files that were never renamed.
+   - ripgrep's crates: links for all 17 dependencies between them that Cargo reports, measured
+     on 2026-12-26. None were found between crates that don't depend on each other.
+   - TypeScript: all 16,060 imports that TypeScript's own compiler finds within six projects,
+     among them Vue, tRPC, Excalidraw and Angular's components. Measured on 2026-12-26.
    - 18 seconds for Django, with 7,109 files and 34,535 commits; 1 for ripgrep.
    - Mercurial, Subversion and CVS are tested only on small repositories made for that.
 2. **Done:** other network formats: GraphML, GEXF, and six forms of JSON. Files that NetworkX and
    igraph wrote, with 400 nodes and about 1,500 links, came back with every node, link,
    strength and detail. Files with 100,000 nodes and 500,000 links take under a second to read on
    the build machine. Details of links have no place yet, except for strength.
-3. Other tables: Excel, JSON lists, SQLite.
+3. Nested JSON, and other tables, which are part of milestone 6.
    - Nested JSON as containers: objects and arrays that hold others, like folders hold files.
      They get the same circles, card, links, pins and filters, so what's made for folders has to
      become general first.
@@ -282,8 +286,39 @@ Real data often has no links. Finding them comes before analysing them.
        filtered by.
      - Boxes for arranging, axes and time, and looks, instead of the bar and a menu.
      - Boxes for the tools, instead of the panel on the left.
-6. Later: reports on whatever is selected or passes the node graph, for any kind of data.
-7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
+   - Plugins: boxes that people write themselves, after the built-in ones, so that both use the
+     same interface. A plugin takes in nodes and passes on nodes, or new details for them. Lua
+     first: it's small, comes with the app, and can be kept from files and the network, which
+     matters when a project comes from somebody else. Perhaps Python later, for NumPy and
+     pandas, using whatever is installed.
+6. Later: searching inside files, like `grep`. Files with a match become nodes to filter by, and the
+   lines found are listed, with where they are. For repositories, perhaps in past versions too.
+7. Later: reports on whatever is selected or passes the node graph, for any kind of data.
+8. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
+
+## Milestone 6: for data analysts
+
+After the boxes, because most of this is boxes too.
+
+1. **Everyday formats:** Excel, SQLite, JSON lists, Parquet and Arrow.
+2. **Statistics packages:** data files from SAS, SPSS and Stata, with the labels they give to
+   values. Not running SAS programs: that would mean rebuilding a language.
+3. **Preparing data:** join tables, group, total, pivot, and fix types and gaps. Each is a box, so a
+   project keeps every step from the file to the picture.
+4. **Queries:** a box with SQL for whatever is wired into it. DuckDB is a candidate, if the size it
+   adds is worth it.
+5. **Statistics and charts:** summaries, distributions, correlations and regression, checked
+   against references, in a tab that follows the 3D view and the other way around.
+6. **Scripts:** the same as plugins.
+
+## Milestone 7: live data
+
+1. Follow a file as it grows, or what another program pipes in.
+2. Then WebSockets, Kafka and MQTT.
+
+New nodes have to appear without moving the others much, old ones have to leave so that memory
+doesn't run out, and analyses have to keep up without starting over. The Timeline tab can hold a
+stream still and go back in it.
 
 ## Milestones
 
@@ -298,10 +333,12 @@ reference machine, an Apple M5 laptop.
 | 3 | Structure, communities, hierarchy | **Done:** results match the references and planted communities |
 | 4 | Anomalies, with reasons, pins and notes | **Done:** precision and recall on planted data are measured and written down |
 | 5 | Time: snapshots, scrubber, comparison | **Done.** A repository's dependency history can be replayed and compared |
-| 6 | 4D spatial lens | Rotates at the milestone 1 frame rate |
-| 7 | Quantum lens | Side-by-side comparison works; the exit rule has been applied |
-| 8 | Packaged Mac app | Installs and opens on a clean Mac |
-| 9 | VR and AR with controllers | Comfortable at the headset's own frame rate |
+| 6 | For data analysts: formats, preparing data, SQL, statistics, charts, scripts | A table can go from file to chart without leaving the app, and statistics match references |
+| 7 | Live data | A stream runs for an hour with steady memory and a calm picture |
+| 8 | 4D spatial lens | Rotates at the milestone 1 frame rate |
+| 9 | Quantum lens | Side-by-side comparison works; the exit rule has been applied |
+| 10 | Packaged Mac app | Installs and opens on a clean Mac |
+| 11 | VR and AR with controllers | Comfortable at the headset's own frame rate |
 
 100,000 nodes, 500,000 links and 60 FPS are targets, not measurements.
 
@@ -310,5 +347,5 @@ reference machine, an Apple M5 laptop.
 - Is Rust dependency data the right first dataset?
 - Which headset comes first? It decides the platform for VR and AR.
 - Which systems to test and package for? CI covers Linux on every push, and
-  macOS and Windows on request. Milestone 8 packages for the Mac.
+  macOS and Windows on request. Milestone 10 packages for the Mac.
 - Final name and crate prefix.

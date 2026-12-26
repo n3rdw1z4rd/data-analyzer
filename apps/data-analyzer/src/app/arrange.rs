@@ -181,7 +181,7 @@ impl App {
         let now = self.timeline.as_ref().map(|t| t.column);
         let mut chosen = now;
         // With versions, going through those is what time is.
-        if d.versions.is_none() {
+        if d.several_versions().is_none() {
             ui.label("Time");
             egui::ComboBox::from_id_salt("time")
                 .width(190.0)
