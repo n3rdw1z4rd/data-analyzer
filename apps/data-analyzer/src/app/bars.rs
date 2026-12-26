@@ -57,6 +57,7 @@ impl App {
                     show_problems = ui.add(button).on_hover_text("Shows what").clicked();
                 }
             }
+            self.moment_status(ui);
             self.graph_status(ui);
             if self.unsaved.found && self.saving.is_none() {
                 ui.weak("·");

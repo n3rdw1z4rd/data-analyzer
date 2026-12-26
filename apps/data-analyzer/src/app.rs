@@ -881,9 +881,6 @@ impl eframe::App for App {
                     self.bottom_contents(ui);
                 });
         }
-        if self.has_play_row() && !measuring {
-            egui::Panel::bottom("play").show(ui, |ui| self.play_row(ui));
-        }
         if (self.show_tools && !fills) || measuring {
             egui::Panel::left("tools")
                 .default_size(300.0)

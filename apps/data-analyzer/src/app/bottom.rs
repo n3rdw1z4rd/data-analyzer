@@ -1,14 +1,9 @@
-//! The panel at the bottom with its tabs, and the row to play with above it.
+//! The panel at the bottom with its tabs.
 
 use eframe::egui;
 
 use super::{App, scroll_both_ways};
 use crate::app::tools::Tool;
-
-/// Height of the overview in the row above the panel, in points.
-const ROW_HEIGHT: f32 = 20.0;
-/// Room in that row for what's shown now, so that the overview doesn't move about.
-const NOW_WIDTH: f32 = 230.0;
 
 /// What the panel at the bottom shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -130,41 +125,22 @@ impl App {
         }
     }
 
-    /// Whether the slim row to play with is needed: when there's something to play, and
-    /// the tab with all of it isn't showing.
-    pub(super) fn has_play_row(&self) -> bool {
-        let has_versions = self.dataset.as_ref().is_some_and(|d| d.versions.is_some());
-        let has_tab = self.bottom.shown && self.bottom.tab == Tab::Timeline;
-        (has_versions || self.timeline.is_some()) && !has_tab
-    }
-
-    /// The slim row to play with.
-    pub(super) fn play_row(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(3.0);
-        ui.horizontal(|ui| {
-            let has_versions = self.dataset.as_ref().is_some_and(|d| d.versions.is_some());
-            let now = if has_versions {
-                self.version_play(ui);
-                let versions = self.dataset.as_ref().and_then(|d| d.versions.as_ref());
-                versions.map(|v| v.describe())
-            } else {
-                self.time_play(ui);
-                self.timeline.as_ref().map(|t| t.describe())
-            };
-            let size = egui::vec2(NOW_WIDTH, ROW_HEIGHT);
-            let left = egui::Layout::left_to_right(egui::Align::Center);
-            ui.allocate_ui_with_layout(size, left, |ui| {
-                ui.set_min_width(NOW_WIDTH);
-                let now = egui::RichText::new(now.unwrap_or_default()).strong();
-                ui.add(egui::Label::new(now).truncate());
-            });
-            if has_versions {
-                self.version_track(ui, ROW_HEIGHT);
-            } else {
-                self.time_track(ui, ROW_HEIGHT);
-            }
-        });
-        ui.add_space(3.0);
+    /// Which version or moment is shown, as a way to where that's changed.
+    pub(super) fn moment_status(&mut self, ui: &mut egui::Ui) {
+        let versions = self.dataset.as_ref().and_then(|d| d.versions.as_ref());
+        let now = match (versions, &self.timeline) {
+            (Some(v), _) => v.describe(),
+            (_, Some(t)) => t.describe(),
+            _ => return,
+        };
+        ui.weak("·");
+        if ui
+            .small_button(now)
+            .on_hover_text("Show the timeline")
+            .clicked()
+        {
+            self.show_tab(Tab::Timeline);
+        }
     }
 }
 

@@ -31,10 +31,10 @@ Downloading it needs a GitHub account.
   pins. **Table** lists the nodes. **Node Graph** is for [filtering](#filter-with-the-node-graph).
   **Timeline** is for [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with it.
-- **The line at the bottom** says what's going on, and what's hidden.
+- **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
+  looking at. Click that to go to the timeline.
 
-Drag the upper edge of the panel at the bottom to give it more or less room. With something to
-play, a slim row above it does that whichever tab you're in.
+Drag the upper edge of the panel at the bottom to give it more or less room.
 
 Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
 when the view stops moving. Click a name to select its node, or a folder's name to select the
@@ -147,7 +147,7 @@ Nothing in a repository is run or changed.
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
-- **Play**, below the 3D view, replays the history by day, week, month or longer,
+- **Play**, in the **Timeline** tab, replays the history by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -179,9 +179,9 @@ A network can have several versions, such as a project's dependencies over the y
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
-The row under the 3D view then shows how much each version changed. **Play** goes through
-them. Click or drag on the row to go to any, or press the left and right arrow keys to go
-one at a time. Nodes stay in the same place, so you can see what comes and goes.
+The **Timeline** tab then shows how much each version changed. **Play** goes through
+them. Click or drag on the bars to go to any. The left and right arrow keys go one at a time,
+whichever tab you're in. Nodes stay in the same place, so you can see what comes and goes.
 
 Everything else is about the version you're looking at: the table, the links and what you
 find. When you go to another one, what you found is marked as out of date; find it again
@@ -403,10 +403,10 @@ a timeline. Two choices set all three at once: **Arrange > On a Globe**, and the
 
 ## Move through time
 
-Under **Arrange > Axes and Time**, choose a date or number column as **time**. A row appears under the
-picture; its bars show how much there is at each moment, with quiet times drawn a
-little taller than they really are. Press **Play**, or drag along it. The **Timeline** tab has the
-rest:
+Under **Arrange > Axes and Time**, choose a date or number column as **time**. The bars in the
+**Timeline** tab then show how much there is at each moment, with quiet times drawn a
+little taller than they really are. Press **Play**, or drag along them. There are
+two ways to go through time:
 
 - **Build up** shows everything up to that moment.
 - **Moving window** shows only the latest stretch, as long as you choose.
