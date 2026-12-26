@@ -429,6 +429,7 @@ more than 20, that's the nearest nine in ten. Turn off **View > Frame the Select
 the same distance instead.
 
 A search looks in names and details, and fades everything it doesn't find.
+Links fade towards the nodes that do, also when you filter with the node graph.
 
 A selected node and its links show through whatever is in front of them.
 

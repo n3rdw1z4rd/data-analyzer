@@ -43,6 +43,8 @@ pub struct ChosenLink {
     /// Red, green, blue and alpha. With an alpha of 0 it takes the colours of its
     /// ends instead, and stands out.
     pub color: [u8; 4],
+    /// Whether it fades out towards each end, because the node there is faded.
+    pub faded: [bool; 2],
 }
 
 /// How to draw the network.
@@ -621,7 +623,10 @@ impl NetworkRenderer {
         let Some(net) = &self.network else { return };
         let valid = |l: &&ChosenLink| l.ends.iter().all(|&n| n < net.node_count);
         // Two entries each, as the shader expects.
-        let entries = |l: &ChosenLink| [l.ends, [u32::from_le_bytes(l.color), 0]];
+        let entries = |l: &ChosenLink| {
+            let faded = u32::from(l.faded[0]) | u32::from(l.faded[1]) << 1;
+            [l.ends, [u32::from_le_bytes(l.color), faded]]
+        };
         let links: Vec<[[u32; 2]; 2]> = links.iter().filter(valid).map(entries).collect();
         let buffer = storage_buffer(device, "chosen links", bytemuck::cast_slice(&links));
         let group = self.bind(device, &self.view, [&net.positions, &net.styles, &buffer]);

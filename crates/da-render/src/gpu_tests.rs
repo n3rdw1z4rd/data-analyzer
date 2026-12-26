@@ -307,6 +307,7 @@ fn plain(ends: [u32; 2]) -> ChosenLink {
     ChosenLink {
         ends,
         color: [0; 4],
+        faded: [false; 2],
     }
 }
 
@@ -363,6 +364,7 @@ fn chosen_links_can_have_their_own_colour() {
     let green = |ends| ChosenLink {
         ends,
         color: [0, 255, 0, 255],
+        faded: [false; 2],
     };
     // The second is the one to look at, so entries can't be mixed up.
     let links = [plain([2, 3]), green([0, 1])];
@@ -370,6 +372,39 @@ fn chosen_links_can_have_their_own_colour() {
     let p = g.draw(&input());
     let is_green = |[r, g, b, _]: [u8; 4]| g > 100 && r < 60 && b < 60;
     assert!((98..=101).any(|y| is_green(at(&p, 160, y))));
+}
+
+#[test]
+fn chosen_links_fade_towards_faded_nodes() {
+    let Some(mut g) = gpu() else { return };
+    let small = NodeStyle { radius: 0.5, ..RED };
+    g.load(
+        &[[-20.0, 0.0, 0.0, 0.0], [20.0, 0.0, 0.0, 0.0]],
+        &[small; 2],
+        &[],
+    );
+    // How green the link is near its first and near its second end.
+    let mut look = |faded| {
+        let color = [0, 255, 0, 255];
+        let ends = [0, 1];
+        let link = ChosenLink { ends, color, faded };
+        g.renderer.set_chosen_links(&g.device, &[link]);
+        let i = input();
+        let p = g.draw(&i);
+        [-17.0, 17.0].map(|x| {
+            let [x, _] = on_screen(&i, x, 0.0);
+            let greens = (98..=101).map(|y| at(&p, x as u32, y)[1]);
+            greens.max().unwrap()
+        })
+    };
+    let [first, second] = look([false, false]);
+    assert!(first > 150 && second > 150, "{first} {second}");
+    let [first, second] = look([false, true]);
+    assert!(first > 110 && second < 80, "{first} {second}");
+    let [first, second] = look([true, false]);
+    assert!(first < 80 && second > 110, "{first} {second}");
+    let [first, second] = look([true, true]);
+    assert!(first < 40 && second < 40, "{first} {second}");
 }
 
 #[test]

@@ -147,6 +147,7 @@ impl Matching {
             ChosenLink {
                 ends: [node, a.node],
                 color: [r, g, b, opacity],
+                faded: [false; 2],
             }
         };
         // The most alike last, so they're on top.
@@ -213,6 +214,12 @@ impl App {
 
     /// Draw the selected node's links, and lines to its matches.
     pub(super) fn connect(&mut self) {
+        // What a search or the node graph leaves out. Not the selected node: its own
+        // links should still be seen to begin there.
+        let is_faded = |n: u32| {
+            let table = self.table.as_ref();
+            self.selected != Some(n) && table.is_some_and(|t| !t.finds(n))
+        };
         let mut chosen = Vec::new();
         if let (Some(n), Some(d)) = (self.selected, &self.dataset) {
             let time = self.timeline.as_ref();
@@ -228,6 +235,7 @@ impl App {
             chosen.extend(others.map(|ends| ChosenLink {
                 ends,
                 color: [0; 4],
+                faded: [false; 2],
             }));
         }
         // When comparing, links that came or went stand out: all of them, or the
@@ -236,12 +244,22 @@ impl App {
         if let Some(c) = compared.filter(|_| self.colouring.by_change) {
             let is_it = |ends: &[u32; 2]| self.selected.is_none_or(|n| ends.contains(&n));
             let changed = c.changed_links().filter(|(ends, _)| is_it(ends));
+            let mut changed: Vec<_> = changed.collect();
+            // Those between faded nodes only if there's room, and under the rest.
+            changed.sort_by_key(|(ends, _)| ends.iter().filter(|&&n| is_faded(n)).count());
+            changed.truncate(MAX_CHANGED);
             chosen.retain(|l| c.is_new(l.ends).is_none());
-            chosen.extend(changed.take(MAX_CHANGED).map(|(ends, is_new)| {
+            chosen.extend(changed.into_iter().rev().map(|(ends, is_new)| {
                 let [r, g, b] = if is_new { NEW_LINK } else { GONE_LINK };
-                let color = [r, g, b, 255];
-                ChosenLink { ends, color }
+                ChosenLink {
+                    ends,
+                    color: [r, g, b, 255],
+                    faded: [false; 2],
+                }
             }));
+        }
+        for link in &mut chosen {
+            link.faded = link.ends.map(is_faded);
         }
         self.renderer.set_chosen_links(&self.gpu.device, &chosen);
         self.stale = true;

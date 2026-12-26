@@ -637,14 +637,8 @@ impl App {
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
-        // Other matches may show now, and there's only room for some.
-        let compares = self
-            .dataset
-            .as_ref()
-            .is_some_and(|d| d.compared().is_some());
-        if compares || !self.matching.alike.is_empty() {
-            self.connect();
-        }
+        // Highlighted links fade with their nodes, and other matches may show now.
+        self.connect();
     }
 
     /// Select a node and highlight its links, or clear the selection.
