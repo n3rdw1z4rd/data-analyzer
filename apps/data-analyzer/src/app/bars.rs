@@ -3,16 +3,19 @@
 use eframe::egui;
 
 use super::App;
+use super::bottom::Tab;
 use super::rule::with_commas;
-use super::tools::Tool;
 use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::LayoutJob;
 
 impl App {
-    /// What's changed most often: colours, sizes and links.
+    /// What's changed often: sizes and links.
     pub(super) fn look_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            self.colour_choice(ui);
+            // Otherwise the legend has it.
+            if !self.show_legend {
+                self.colour_choice(ui);
+            }
             self.size_choice(ui);
             self.wires_choice(ui);
             ui.label("% of links");
@@ -73,7 +76,7 @@ impl App {
             }
         });
         if show_problems {
-            self.show_tool(Tool::Network);
+            self.show_tab(Tab::Network);
         }
     }
 }

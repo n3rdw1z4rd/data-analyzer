@@ -2,7 +2,7 @@
 
 use eframe::egui;
 
-use super::tools::Tool;
+use super::bottom::Tab;
 use super::{App, styles};
 use crate::dataset::Source;
 
@@ -66,6 +66,7 @@ impl App {
         self.detail.forget_limit();
         self.moving = None;
         self.hovered = None;
+        self.sight.forget();
         self.picked_at = None;
         self.stale = true;
         self.scan();
@@ -97,19 +98,26 @@ impl App {
         playing
     }
 
-    /// The strip with all versions, to play or go to any.
-    pub(super) fn version_strip(&mut self, ui: &mut egui::Ui) {
+    /// The button to play or pause.
+    pub(super) fn version_play(&mut self, ui: &mut egui::Ui) {
         let Some(v) = self.dataset.as_mut().and_then(|d| d.versions.as_mut()) else {
             return;
         };
+        // As wide either way, so the rest doesn't shift.
+        let word = if v.playing { "Pause" } else { "Play " };
+        if ui.button(word).clicked() && v.toggle() {
+            self.go_to_version(0);
+        }
+    }
+
+    /// Everything to go through versions with, and to choose which to compare.
+    pub(super) fn version_controls(&mut self, ui: &mut egui::Ui) {
         let mut to = None;
-        let mut base = v.compared.as_ref().map(|c| c.base);
         ui.horizontal(|ui| {
-            // As wide either way, so the rest doesn't shift.
-            let word = if v.playing { "Pause" } else { "Play " };
-            if ui.button(word).clicked() && v.toggle() {
-                to = Some(0);
-            }
+            self.version_play(ui);
+            let Some(v) = self.dataset.as_mut().and_then(|d| d.versions.as_mut()) else {
+                return;
+            };
             let (is_first, is_last) = (v.now == 0, v.now + 1 == v.count());
             let hint = "Or press the left and right arrow keys";
             let back = ui.add_enabled(!is_first, egui::Button::new("Back"));
@@ -125,9 +133,24 @@ impl App {
             ui.add(egui::Slider::new(&mut v.duration, 3.0..=120.0).text("seconds to play"));
             ui.label(egui::RichText::new(v.describe()).strong());
         });
+        if let Some(to) = to {
+            self.go_to_version(to);
+        }
+        let Some(v) = self.dataset.as_ref().and_then(|d| d.versions.as_ref()) else {
+            return;
+        };
+        // Commits can say a lot, so on a line of its own.
+        let about = format!("{}: {}", v.describe_change(), v.version().name);
+        ui.add(egui::Label::new(about).truncate());
+        self.version_track(ui, TRACK_HEIGHT);
+
+        let Some(v) = self.dataset.as_ref().and_then(|d| d.versions.as_ref()) else {
+            return;
+        };
+        let mut base = v.compared.as_ref().map(|c| c.base);
         ui.horizontal(|ui| {
             let mut compares = base.is_some();
-            let hint = "Shows what's different. Shift-click below to choose which.";
+            let hint = "Shows what's different. Shift-click above to choose which.";
             let tick = ui.checkbox(&mut compares, "Compare with");
             if tick.on_hover_text(hint).changed() {
                 // From the start, or from here on if this is the start.
@@ -143,16 +166,22 @@ impl App {
                 ui.add(egui::Label::new(egui::RichText::new(v.name_of(*base)).weak()).truncate());
             }
         });
-        // Commits can say a lot, so on a line of its own.
-        let about = format!("{}: {}", v.describe_change(), v.version().name);
-        ui.add(egui::Label::new(about).truncate());
+        self.compare_with(base);
+    }
 
-        let size = egui::vec2(ui.available_width(), TRACK_HEIGHT);
+    /// How much every version changed, to click or drag on to go to one.
+    pub(super) fn version_track(&mut self, ui: &mut egui::Ui, height: f32) {
+        let Some(v) = self.dataset.as_mut().and_then(|d| d.versions.as_mut()) else {
+            return;
+        };
+        let (mut to, mut chosen) = (None, None);
+        let base = v.compared.as_ref().map(|c| c.base);
+        let size = egui::vec2(ui.available_width(), height);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
         if let Some(p) = response.interact_pointer_pos() {
             let at = v.at_share((p.x - rect.left()) / rect.width());
             if ui.input(|i| i.modifiers.shift) {
-                base = Some(at);
+                chosen = Some(at);
             } else {
                 to = Some(at);
                 v.playing = false;
@@ -181,11 +210,13 @@ impl App {
             *bar.top_mut() = rect.bottom() - height * (rect.height() - 4.0);
             painter.rect_filled(bar, 0.0, colour);
         }
-        if base.is_some() && v.compared.is_none() {
-            // That's where the differences are listed.
-            self.show_tool(Tool::Compare);
+        if chosen.is_some() {
+            if base.is_none() {
+                // That's where the differences are listed.
+                self.show_tab(Tab::Timeline);
+            }
+            self.compare_with(chosen);
         }
-        self.compare_with(base);
         if let Some(to) = to {
             self.go_to_version(to);
         }

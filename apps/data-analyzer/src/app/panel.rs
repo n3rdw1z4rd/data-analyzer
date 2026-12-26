@@ -1,4 +1,4 @@
-//! The controls on the left.
+//! What the panels and the card about a node have in them.
 
 use da_core::{Kind, Values};
 use da_io::Rows;
@@ -7,7 +7,6 @@ use eframe::egui;
 use super::App;
 use super::rule::with_commas;
 use crate::bench::Bench;
-use crate::colour::swatch;
 use crate::dataset::{Arrangement, Source};
 
 /// Linked nodes listed for a selection; the rest are counted.
@@ -37,9 +36,6 @@ impl App {
                 ui.weak(format!("and {} more", p.count - p.messages.len()));
             }
         }
-        ui.add_space(6.0);
-        ui.label("Details of each node");
-        self.columns_section(ui);
     }
 
     /// For tables, what each row is. Changing it reads the file again.
@@ -68,7 +64,7 @@ impl App {
     }
 
     /// What was recognised in each column.
-    fn columns_section(&self, ui: &mut egui::Ui) {
+    pub(super) fn columns_section(&self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         for (i, (column, s)) in d.network.columns.iter().zip(&d.summaries).enumerate() {
             let mut kind = match s.kind {
@@ -182,23 +178,9 @@ impl App {
         }
     }
 
-    /// Details of the selected node, with links to its neighbours.
-    pub(super) fn selection_section(&mut self, ui: &mut egui::Ui) {
-        let (Some(node), Some(d)) = (self.selected, &self.dataset) else {
-            ui.weak("Click a node, or a row in the table.");
-            return;
-        };
-        let names = &d.network.names;
-        ui.horizontal(|ui| {
-            swatch(ui, self.colouring.of(node));
-            let name = egui::RichText::new(&names[node as usize]).strong();
-            ui.add(egui::Label::new(name).wrap());
-        });
-        self.node_pins(ui, node);
+    /// Say why a node can't be seen, if it can't.
+    pub(super) fn why_hidden(&self, ui: &mut egui::Ui, node: u32) {
         let Some(d) = &self.dataset else { return };
-        if let Some(v) = &d.versions {
-            ui.weak(v.describe_stays(node));
-        }
         if d.absent[node as usize] {
             ui.colored_label(ui.visuals().warn_fg_color, "It isn't in this version.");
         } else if d.hides_unlinked() && d.network.degree(node) == 0 {
@@ -206,10 +188,20 @@ impl App {
         } else if d.missing[node as usize] {
             ui.weak("It has no value to place it by, so it isn't shown.");
         }
-        self.node_change(ui, node);
         if self.timeline.as_ref().is_some_and(|t| !t.shows(node)) {
             ui.weak("It isn't shown at this moment.");
         }
+    }
+
+    /// Everything about the selected node, with links to its neighbours.
+    pub(super) fn selection_section(&mut self, ui: &mut egui::Ui, node: u32) {
+        self.node_pins(ui, node);
+        let Some(d) = &self.dataset else { return };
+        if let Some(v) = &d.versions {
+            ui.weak(v.describe_stays(node));
+        }
+        self.why_hidden(ui, node);
+        self.node_change(ui, node);
         let keys = d.keys.as_ref().filter(|k| !k.outdated);
         if let Some(about) = keys.and_then(|k| k.about(&d.network, node)) {
             ui.label(about);

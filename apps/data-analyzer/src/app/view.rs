@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use da_render::{FrameInput, Settings};
+use da_render::{FrameInput, OrbitCamera, Settings};
 use eframe::{egui, wgpu};
 use glam::Vec2;
 
@@ -13,14 +13,52 @@ use crate::pins::Spot;
 
 /// The view counts as moving until it has kept still for this long, in seconds.
 const STILL_AFTER: f32 = 0.2;
-/// Most names shown at once.
-const MAX_NAMES: usize = 40;
+/// Room for each name in the 3D view, in square points. Sets how many are shown.
+const ROOM_FOR_NAME: f32 = 9_000.0;
+/// Names tried at most, since many won't fit beside others.
+const MAX_TRIED: usize = 600;
+/// With fewer search results than this, those behind others are named too.
+const FEW_FOUND: usize = 40;
+/// A node counts as seen if at least this much of it is.
+const LEAST_SEEN: f32 = 0.3;
+/// While the view keeps moving, look again which nodes can be seen this often, in
+/// seconds.
+const LOOK_EVERY: f32 = 1.0;
 /// Details shown while pointing at a node, and their longest length. The panel
 /// has the rest.
 const MAX_DETAILS: usize = 12;
 const MAX_DETAIL: usize = 60;
+/// Colours in the legend before it's opened.
+const FEW_COLOURS: usize = 6;
 /// Longer names are cut off in the legend.
 const MAX_LEGEND: usize = 24;
+
+/// Which nodes can be seen, and where their names are.
+#[derive(Default)]
+pub(super) struct Sight {
+    /// Nodes that nothing covers, largest on screen first.
+    seen: Vec<u32>,
+    /// The same, by node.
+    is_seen: Vec<bool>,
+    /// What the last look was for. Seeing takes some frames.
+    looked_at: Option<(OrbitCamera, [u32; 2], f32)>,
+    /// Nodes moved or changed since.
+    outdated: bool,
+    last: Option<Instant>,
+    /// The names on screen and their nodes, to click on.
+    names: Vec<(egui::Rect, u32)>,
+}
+
+impl Sight {
+    /// There's another network.
+    pub fn forget(&mut self) {
+        *self = Self::default();
+    }
+
+    fn sees(&self, node: u32) -> bool {
+        self.is_seen.get(node as usize).copied().unwrap_or(false)
+    }
+}
 
 impl App {
     /// The 3D view: camera, picture, pointer and legend.
@@ -59,6 +97,7 @@ impl App {
             selected: self.selected,
         };
         let input = self.with_detail(&ctx, wanted);
+        self.sight.outdated |= self.stale;
         if self.stale || self.bench.is_some() || self.picture.is_none_or(|(_, i)| i != input) {
             self.draw(input);
         }
@@ -69,16 +108,24 @@ impl App {
         }
         if self.bench.is_none() {
             let painter = ui.painter_at(rect);
+            // Under everything else, but only known once the card is there.
+            let line = painter.add(egui::Shape::Noop);
             // While nodes move, nobody is where the dataset says yet.
             if self.moving.is_none() {
                 self.draw_axes(&painter, rect);
                 self.draw_pins(&painter, rect);
-                self.names(&painter, rect);
+                self.look(&ctx, input);
+                self.sight.names = self.names(&painter, rect);
                 self.point(&painter, &response, rect, input);
             }
-        }
-        if self.bench.is_none() && self.show_legend {
-            self.legend(ui, rect);
+            if let Some(card) = self.selection_card(ui, rect)
+                && let Some(shape) = self.card_line(rect, card)
+            {
+                painter.set(line, shape);
+            }
+            if self.show_legend {
+                self.legend(ui, rect);
+            }
         }
     }
 
@@ -181,6 +228,58 @@ impl App {
         }
     }
 
+    /// Keep up with which nodes can be seen. Waits until the view stops moving, so that
+    /// names don't come and go all the time.
+    fn look(&mut self, ctx: &egui::Context, input: FrameInput) {
+        if let Some(found) = self.renderer.take_look()
+            && let (Some(d), Some((camera, size, node_scale))) =
+                (&self.dataset, self.sight.looked_at)
+        {
+            let size = Vec2::from(size.map(|v| v as f32));
+            let eye = camera.eye();
+            let is_globe = d.arrangement == Arrangement::Globe;
+            let is_seen = |&(node, share): &(u32, f32)| {
+                let Some((at, scale)) = camera.to_screen(d.place(node), size) else {
+                    return false;
+                };
+                // There's no ground on the globe to hide its far side.
+                let place = d.place(node);
+                if is_globe && place.dot(eye) < place.length_squared() {
+                    return false;
+                }
+                let radius = d.radii[node as usize] * node_scale * scale;
+                let whole = std::f32::consts::PI * radius * radius / (size.x * size.y);
+                let is_inside = at.cmpge(Vec2::ZERO).all() && at.cmple(size).all();
+                is_inside && share >= whole * LEAST_SEEN
+            };
+            let s = &mut self.sight;
+            s.seen = found.iter().filter(|f| is_seen(f)).map(|f| f.0).collect();
+            s.is_seen = vec![false; d.radii.len()];
+            s.seen.iter().for_each(|&n| s.is_seen[n as usize] = true);
+            ctx.request_repaint();
+        }
+        let now = (input.camera, input.size, input.settings.node_scale);
+        let s = &mut self.sight;
+        if self.show_names && (s.outdated || s.looked_at != Some(now)) {
+            let is_soon = s
+                .last
+                .is_some_and(|t| t.elapsed().as_secs_f32() < LOOK_EVERY);
+            let (device, queue) = (&self.gpu.device, &self.gpu.queue);
+            if (self.moved.is_none() || !is_soon) && self.renderer.start_look(device, queue, &input)
+            {
+                s.looked_at = Some(now);
+                s.outdated = false;
+                s.last = Some(Instant::now());
+            } else {
+                // Come back when it has stopped.
+                ctx.request_repaint_after_secs(STILL_AFTER);
+            }
+        }
+        if self.renderer.is_looking() {
+            ctx.request_repaint();
+        }
+    }
+
     /// Find what's under the pointer, and select it on a click.
     fn point(
         &mut self,
@@ -195,7 +294,20 @@ impl App {
             ctx.request_repaint();
         }
         let pointer = r.hover_pos().filter(|_| !r.dragged() && !self.turning);
+        // Names lie over the network, so they come first.
+        let named = pointer.and_then(|p| {
+            let mut names = self.sight.names.iter();
+            names.find(|(area, _)| area.contains(p)).map(|(_, n)| *n)
+        });
         match pointer {
+            Some(_) if named.is_some() => {
+                if self.hovered != named {
+                    self.hovered = named;
+                    ctx.request_repaint();
+                }
+                self.picked_at = None;
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
             Some(p) => {
                 let at = [p.x - rect.left(), p.y - rect.top()].map(|v| v * input.pixel_ratio);
                 // The selection doesn't change what's under the pointer.
@@ -263,8 +375,10 @@ impl App {
     }
 
     /// Which nodes deserve a name just now: the selection and its neighbours, or
-    /// what a search found, or the largest nodes. Pins too. Most important first.
-    fn nodes_to_name(&self) -> Vec<u32> {
+    /// what a search found, or the largest on screen. Pins too. Most important first.
+    /// Those in plain sight come before the rest, and mostly only they get one. Also
+    /// says for each whether it's a main one, or only there to click on.
+    fn nodes_to_name(&self) -> Vec<(u32, bool)> {
         let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
             return Vec::new();
         };
@@ -276,16 +390,27 @@ impl App {
                 nodes.extend(g.outgoing(node).iter().map(|id| end(id, 1)));
                 nodes.extend(g.incoming(node).iter().map(|id| end(id, 0)));
                 nodes.extend(self.matching.alike.iter().map(|a| a.node));
+                // Rust: `false` sorts before `true`. The selection itself stays first.
+                nodes[1..].sort_by_key(|&n| !self.sight.sees(n));
                 nodes
             }
-            None if table.is_searching() => table.rows().to_vec(),
+            None if table.is_searching() => {
+                let seen = self.sight.seen.iter().copied();
+                let mut nodes: Vec<u32> = seen.filter(|&n| table.finds(n)).collect();
+                // With so few, it matters more where they are.
+                if table.rows().len() <= FEW_FOUND {
+                    nodes.extend(table.rows().iter().filter(|&&n| !self.sight.sees(n)));
+                }
+                nodes
+            }
             None => {
                 // When comparing, what's different matters more than what's large.
                 let compared = d.compared().filter(|_| self.colouring.by_change);
                 let mut nodes = compared.map_or(Vec::new(), |c| {
                     [&c.appeared[..], &c.gone, &c.updated].concat()
                 });
-                nodes.extend(&d.landmarks);
+                nodes.retain(|&n| self.sight.sees(n));
+                nodes.extend(&self.sight.seen);
                 nodes
             }
         };
@@ -296,21 +421,33 @@ impl App {
         });
         let first = usize::from(self.selected.is_some());
         nodes.splice(first..first, pins);
+        let mut nodes: Vec<(u32, bool)> = nodes.into_iter().map(|n| (n, true)).collect();
+        if self.selected.is_some() {
+            let others = self.sight.seen.iter().filter(|&&n| table.finds(n));
+            nodes.extend(others.map(|&n| (n, false)));
+        }
         let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
-        nodes.retain(|&n| d.is_shown(n) && is_now(n));
-        nodes.truncate(MAX_NAMES);
+        nodes.retain(|&(n, _)| d.is_shown(n) && is_now(n));
+        nodes.truncate(MAX_TRIED);
         nodes
     }
 
-    /// Write names beside nodes, leaving out any that would overlap.
-    fn names(&self, painter: &egui::Painter, rect: egui::Rect) {
+    /// Write names beside nodes, leaving out any that would overlap. Returns where they
+    /// are.
+    fn names(&self, painter: &egui::Painter, rect: egui::Rect) -> Vec<(egui::Rect, u32)> {
         let Some(d) = self.dataset.as_ref().filter(|_| self.show_names) else {
-            return;
+            return Vec::new();
         };
         let size = Vec2::new(rect.width(), rect.height());
         let font = egui::FontId::monospace(12.0);
         let mut taken = self.folder_names(painter, rect);
-        for node in self.nodes_to_name() {
+        let mut names: Vec<(egui::Rect, u32)> = Vec::new();
+        let most = (rect.area() / ROOM_FOR_NAME) as usize + 5;
+        for (node, is_main) in self.nodes_to_name() {
+            // Pins or changes may be on the list twice.
+            if names.len() == most || names.iter().any(|(_, n)| *n == node) {
+                continue;
+            }
             let Some((at, scale)) = self.camera.to_screen(d.place(node), size) else {
                 continue;
             };
@@ -325,57 +462,90 @@ impl App {
             if d.arrangement == Arrangement::Folders {
                 name = short_name(name);
             }
-            let text = painter.layout_no_wrap(name.into(), font.clone(), egui::Color32::WHITE);
+            let colour = match is_main {
+                true => egui::Color32::WHITE,
+                false => egui::Color32::from_gray(135),
+            };
+            let text = painter.layout_no_wrap(name.into(), font.clone(), colour);
             let area = egui::Align2::LEFT_CENTER.anchor_size(at, text.size());
             if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
                 continue;
             }
             // A dark backing keeps it readable over bright nodes.
-            let backing = egui::Color32::from_black_alpha(150);
-            painter.rect_filled(area.expand2(egui::vec2(3.0, 0.0)), 3.0, backing);
-            painter.galley(area.min, text, egui::Color32::WHITE);
+            let backing = match self.hovered == Some(node) {
+                true => painter.ctx().global_style().visuals.selection.bg_fill,
+                false => egui::Color32::from_black_alpha(150),
+            };
+            let area = area.expand2(egui::vec2(3.0, 0.0));
+            painter.rect_filled(area, 3.0, backing);
+            painter.galley(area.min + egui::vec2(3.0, 0.0), text, colour);
             taken.push(area);
+            names.push((area, node));
         }
+        names
     }
 
-    /// What the colours mean.
-    fn legend(&self, ui: &egui::Ui, rect: egui::Rect) {
-        let Some(d) = &self.dataset else { return };
-        let colouring = &self.colouring;
-        if colouring.column.is_none() && !colouring.by_change {
+    /// What the colours mean, and a choice of what decides them. Shows the main
+    /// colours until it's opened.
+    fn legend(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        if self.dataset.is_none() {
             return;
         }
         // Floats in the corner, with a backing so it's readable over the network.
         egui::Area::new(egui::Id::unique("legend"))
             .fixed_pos(rect.left_bottom() + egui::vec2(12.0, -12.0))
             .pivot(egui::Align2::LEFT_BOTTOM)
-            .interactable(false)
+            .constrain_to(rect.shrink(4.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     // Stay inside the 3D view.
-                    ui.set_max_width(rect.width() - 40.0);
-                    let column = colouring.column.map(|c| d.network.columns[c].name.as_str());
-                    let title = column.or(colouring.by_change.then_some("compared"));
-                    if let Some(title) = title {
+                    ui.set_max_width((rect.width() - 40.0).min(420.0));
+                    ui.horizontal(|ui| self.colour_choice(ui));
+                    let colouring = &self.colouring;
+                    let mut entries: Vec<(String, [u8; 3])> = (colouring.groups.iter())
+                        .enumerate()
+                        .map(|(i, group)| (group.clone(), colouring.of_group(i)))
+                        .collect();
+                    if colouring.others {
+                        let grey = colouring.of_group(colouring.groups.len());
+                        let rest = match colouring.by_change {
+                            true => "the same",
+                            false => "others",
+                        };
+                        entries.push((rest.into(), grey));
+                    }
+                    if self.legend_open {
+                        let room = (rect.height() - 110.0).max(40.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(room)
+                            .show(ui, |ui| {
+                                for (name, colour) in &entries {
+                                    ui.label(entry(ui, *colour, name));
+                                }
+                            });
+                    } else if !entries.is_empty() {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(title);
-                            for (i, group) in colouring.groups.iter().enumerate() {
-                                let mut short: String = group.chars().take(MAX_LEGEND).collect();
-                                if short.len() < group.len() {
+                            for (name, colour) in entries.iter().take(FEW_COLOURS) {
+                                let mut short: String = name.chars().take(MAX_LEGEND).collect();
+                                if short.len() < name.len() {
                                     short.push('…');
                                 }
-                                ui.label(entry(ui, colouring.of_group(i), &short));
-                            }
-                            if colouring.others {
-                                let grey = colouring.of_group(colouring.groups.len());
-                                let rest = if colouring.by_change {
-                                    "the same"
-                                } else {
-                                    "others"
-                                };
-                                ui.label(entry(ui, grey, rest));
+                                ui.label(entry(ui, *colour, &short));
                             }
                         });
+                    }
+                    // Only if there's more to see.
+                    let more = entries.len().saturating_sub(FEW_COLOURS);
+                    let is_cut = entries.iter().any(|(n, _)| n.chars().count() > MAX_LEGEND);
+                    if more > 0 || is_cut {
+                        let word = match (self.legend_open, more) {
+                            (true, _) => "Less".to_string(),
+                            (_, 0) => "More".to_string(),
+                            _ => format!("{more} more"),
+                        };
+                        if ui.small_button(word).clicked() {
+                            self.legend_open = !self.legend_open;
+                        }
                     }
                 });
             });

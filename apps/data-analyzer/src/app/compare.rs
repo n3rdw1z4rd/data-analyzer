@@ -54,7 +54,7 @@ impl App {
             return;
         };
         let Some(c) = &v.compared else {
-            ui.weak("Tick Compare with, under the 3D view, to see what's different between two versions.");
+            ui.weak("Tick Compare with to see what's different between two versions.");
             return;
         };
         let (from, to) = (c.base.min(v.now), c.base.max(v.now));

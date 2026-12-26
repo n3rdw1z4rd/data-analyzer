@@ -14,7 +14,9 @@
 
 mod arrange;
 mod bars;
+mod bottom;
 mod boxes;
+mod card;
 mod communities;
 mod compare;
 mod files;
@@ -129,13 +131,14 @@ pub struct App {
     settings: Settings,
     links_percent: f32,
     show_names: bool,
-    show_table: bool,
-    /// What the panel at the bottom shows.
-    tab: boxes::Tab,
+    /// Which nodes nothing covers, and where their names are.
+    sight: view::Sight,
+    bottom: bottom::Bottom,
     boxes: boxes::Boxes,
     show_legend: bool,
-    /// Show details of the selected node on the right.
-    show_selection: bool,
+    /// The legend shows every colour, not only the main ones.
+    legend_open: bool,
+    card: card::Card,
     /// Show a tool on the left.
     show_tools: bool,
     tool: tools::Tool,
@@ -242,13 +245,19 @@ impl App {
             settings: Settings::default(),
             links_percent: 100.0,
             show_names: true,
-            show_table: !bench,
-            tab: boxes::Tab::default(),
+            sight: view::Sight::default(),
+            bottom: bottom::Bottom {
+                shown: !bench,
+                tab: bottom::Tab::default(),
+                fills: false,
+            },
             boxes: boxes::Boxes::default(),
             show_legend: true,
-            show_selection: true,
-            show_tools: true,
-            tool: tools::Tool::Network,
+            legend_open: false,
+            card: card::Card::default(),
+            // Most of what there is to see first is at the bottom.
+            show_tools: false,
+            tool: tools::Tool::Communities,
             menu_open: false,
             fewer_when_moving: true,
             detail: Detail::new(),
@@ -596,6 +605,7 @@ impl App {
         self.settings.link_opacity = dataset.link_opacity();
         self.selected = None;
         self.hovered = None;
+        self.sight.forget();
         self.picked_at = None;
         self.stale = true;
         let view = dataset.view.clone();
@@ -712,7 +722,7 @@ impl App {
         let (Some(table), Some(d)) = (&mut self.table, &self.dataset) else {
             return;
         };
-        let tabs = |ui: &mut egui::Ui| Self::tabs(ui, &mut self.tab);
+        let tabs = |ui: &mut egui::Ui| self.bottom.tabs(ui);
         let events = table.show(ui, &d.network, self.selected, tabs);
         if events.search_changed {
             self.recolour();
@@ -836,7 +846,8 @@ impl eframe::App for App {
         }
         // Panels take their room in this order: those at the bottom go first, to be as
         // wide as the window, and the ones at the sides end where they begin.
-        if self.show_table && self.bench.is_none() {
+        let fills = self.bottom.shown && self.bottom.fills && !measuring;
+        if self.bottom.shown && !fills && !measuring {
             egui::Panel::bottom("table")
                 .resizable(true)
                 // Room for the search, the headings and a row or two.
@@ -846,29 +857,13 @@ impl eframe::App for App {
                     // Panels shrink to what's in them, and there's nothing in this one
                     // while a file opens. Keep the size it was given.
                     ui.set_min_height(ui.available_height());
-                    ui.add_space(6.0);
-                    match self.tab {
-                        boxes::Tab::Table => self.table(ui),
-                        boxes::Tab::Graph => self.graph(ui),
-                    }
+                    self.bottom_contents(ui);
                 });
         }
-        if self.timeline.is_some() && self.bench.is_none() {
-            egui::Panel::bottom("time").show(ui, |ui| {
-                ui.add_space(4.0);
-                self.time_strip(ui);
-                ui.add_space(4.0);
-            });
+        if self.has_play_row() && !measuring {
+            egui::Panel::bottom("play").show(ui, |ui| self.play_row(ui));
         }
-        let has_versions = |d: &Dataset| d.versions.is_some();
-        if self.dataset.as_ref().is_some_and(has_versions) && self.bench.is_none() {
-            egui::Panel::bottom("versions").show(ui, |ui| {
-                ui.add_space(4.0);
-                self.version_strip(ui);
-                ui.add_space(4.0);
-            });
-        }
-        if self.show_tools || measuring {
+        if (self.show_tools && !fills) || measuring {
             egui::Panel::left("tools")
                 .default_size(300.0)
                 .show(ui, |ui| {
@@ -881,18 +876,11 @@ impl eframe::App for App {
                     });
                 });
         }
-        // There even with nothing selected, so that selecting something doesn't
-        // resize the view.
-        if self.show_selection && !measuring {
-            egui::Panel::right("selection")
-                .default_size(300.0)
-                .show(ui, |ui| {
-                    ui.add_space(6.0);
-                    ui.heading("Selection");
-                    scroll_both_ways(ui, |ui| self.selection_section(ui));
-                });
+        if fills {
+            egui::CentralPanel::default().show(ui, |ui| self.bottom_contents(ui));
+        } else {
+            egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
         }
-        egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
 
         let mut open = true;
         if let Some(report) = &self.report {

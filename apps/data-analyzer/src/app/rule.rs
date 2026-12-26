@@ -216,6 +216,7 @@ impl App {
         self.detail.forget_limit();
         self.moving = None;
         self.hovered = None;
+        self.sight.forget();
         self.picked_at = None;
         self.stale = true;
 
