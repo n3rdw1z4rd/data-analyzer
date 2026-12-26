@@ -204,7 +204,7 @@ impl App {
         self.finding.stop();
         let hid_some = d.hides_unlinked();
         d.relink(proposal.linked.network, proposal.looks, proposal.rule);
-        table.links_changed(&d.network, d.rule.is_some());
+        table.links_changed(&d.network, d.rule.is_some() || !d.has_direction());
         let styles = styles(d, &self.colouring, table, self.timeline.as_ref());
         let shown =
             self.renderer

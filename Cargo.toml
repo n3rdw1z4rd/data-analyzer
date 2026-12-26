@@ -41,6 +41,7 @@ regex = "1"
 rfd = "0.18"
 # "bundled" compiles SQLite in, so nobody has to install it.
 rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 toml = "1.2"
 wgpu = "30.0"

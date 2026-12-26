@@ -59,7 +59,7 @@ impl App {
         }
         // The links a rule made have no direction. Only when there are no others
         // can direction be left out altogether.
-        let two_way = d.rule.as_ref().is_some_and(|r| r.from == 0);
+        let two_way = !d.has_direction() || d.rule.as_ref().is_some_and(|r| r.from == 0);
         let old = d.keys.clone();
         if !self.finding.progress(ui, Kind::KeyNodes) {
             let button = egui::Button::new("Find key nodes");

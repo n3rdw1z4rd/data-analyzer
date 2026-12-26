@@ -48,7 +48,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
         }
         for (i, column) in cells.iter_mut().enumerate() {
             let cell = String::from_utf8_lossy(row.get(i).unwrap_or_default());
-            let known = !MISSING.contains(&cell.as_ref());
+            let known = !is_missing(&cell);
             column.push(if known {
                 cell.into_owned()
             } else {
@@ -68,7 +68,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
         // It would only repeat the names.
         .filter(|((i, _), _)| Some(*i) != names_from)
         .map(|((_, name), cells)| Column {
-            values: recognise(&name, cells, &mut problems),
+            values: recognise(&name, "row", cells, &mut problems),
             name,
         })
         .collect();
@@ -78,6 +78,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
         network,
         problems,
         rows: None,
+        is_directed: true,
     })
 }
 
@@ -116,14 +117,25 @@ fn number(text: &str) -> Option<f64> {
     text.parse().ok().filter(|n: &f64| n.is_finite())
 }
 
-/// Work out what a column holds, and convert it. Empty cells are unknown.
-fn recognise(name: &str, cells: Vec<String>, problems: &mut Problems) -> Values {
+/// Whether this is a way to write "unknown".
+pub(crate) fn is_missing(text: &str) -> bool {
+    MISSING.contains(&text)
+}
+
+/// Work out what a column holds, and convert it. Empty cells are unknown. `what`
+/// each cell belongs to, such as a row, is for telling about problems.
+pub(crate) fn recognise(
+    name: &str,
+    what: &str,
+    cells: Vec<String>,
+    problems: &mut Problems,
+) -> Values {
     let known = cells.iter().filter(|c| !c.is_empty()).count();
     let enough = |good: usize| good > 0 && good as f64 >= known as f64 * NEARLY_ALL;
 
     let numbers: Vec<Option<f64>> = cells.iter().map(|c| number(c)).collect();
     if enough(numbers.iter().flatten().count()) {
-        report(name, "a number", &cells, &numbers, problems);
+        report([name, what], "a number", &cells, &numbers, problems);
         return Values::Number(numbers);
     }
 
@@ -138,7 +150,7 @@ fn recognise(name: &str, cells: Vec<String>, problems: &mut Problems) -> Values 
     };
     let times: Vec<Option<i64>> = cells.iter().map(|c| time::parse(c, order)).collect();
     if enough(times.iter().flatten().count()) {
-        report(name, "a date", &cells, &times, problems);
+        report([name, what], "a date", &cells, &times, problems);
         let settled = cells.iter().any(|c| time::order_of(c).is_some());
         let unclear = cells.iter().find(|c| time::is_ambiguous(c));
         if let Some(example) = unclear.filter(|_| !settled) {
@@ -153,7 +165,7 @@ fn recognise(name: &str, cells: Vec<String>, problems: &mut Problems) -> Values 
 
 /// Report the values that didn't fit the rest of their column.
 fn report<T>(
-    name: &str,
+    [name, what]: [&str; 2],
     wanted: &str,
     cells: &[String],
     values: &[Option<T>],
@@ -161,7 +173,7 @@ fn report<T>(
 ) {
     for (row, (cell, value)) in (1..).zip(cells.iter().zip(values)) {
         if value.is_none() && !cell.is_empty() {
-            problems.add(|| format!("row {row}: {name} {cell:?} isn't {wanted}"));
+            problems.add(|| format!("{what} {row}: {name} {cell:?} isn't {wanted}"));
         }
     }
 }

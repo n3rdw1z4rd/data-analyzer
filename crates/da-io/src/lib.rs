@@ -1,6 +1,7 @@
 //! Networks in and out of files. No GPU or UI dependency.
 //!
 //! - [`cargo_lock`]: the packages a Rust project depends on.
+//! - [`graphml`], [`gexf`] and [`graph_json`]: networks from other programs.
 //! - [`links_csv`]: any network, as a table with one link per row.
 //! - [`rows_csv`]: any table where each row is a thing.
 //! - [`versions`]: a network at several moments, from files or from Git.
@@ -9,12 +10,18 @@
 //! Files come from anywhere, so nothing in them is trusted: sizes and ranges are
 //! checked, and rows that make no sense are reported instead of guessed at.
 
+mod builder;
 pub mod cargo_lock;
+pub mod gexf;
+pub mod graph_json;
+pub mod graphml;
 pub mod links_csv;
 pub mod project;
 pub mod rows_csv;
 pub mod versions;
+mod xml;
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use da_core::Network;
@@ -33,6 +40,8 @@ pub struct Import {
     pub problems: Problems,
     /// How the rows of a table were read, if the file was one.
     pub rows: Option<Rows>,
+    /// Whether links go from one end to the other, rather than just between them.
+    pub is_directed: bool,
 }
 
 /// What a row of a table stands for.
@@ -100,8 +109,7 @@ fn reader(bytes: &[u8], separator: u8) -> csv::Reader<&[u8]> {
         .from_reader(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
 }
 
-/// Import a file, choosing how by its name: `.csv` and `.tsv` are tables, `.lock`
-/// is a `Cargo.lock`. `rows` says what a table's rows are; without it, the
+/// Import a file, choosing how by its name; see [`KINDS`]. `rows` says what a table's rows are; without it, the
 /// headings decide.
 pub fn import(path: &Path, rows: Option<Rows>) -> Result<Import, String> {
     format_of(path)?;
@@ -113,11 +121,17 @@ pub fn import(path: &Path, rows: Option<Rows>) -> Result<Import, String> {
     import_bytes(path, &bytes, rows)
 }
 
+/// The endings of files that can be imported.
+pub const KINDS: [&str; 6] = ["lock", "csv", "tsv", "graphml", "gexf", "json"];
+
 /// What a file can be.
 enum Format {
     /// A table, with this between its cells.
     Table(u8),
     CargoLock,
+    GraphMl,
+    Gexf,
+    Json,
 }
 
 /// What a file is, going by its name.
@@ -127,7 +141,29 @@ fn format_of(path: &Path) -> Result<Format, String> {
         Some("csv") => Ok(Format::Table(b',')),
         Some("tsv") => Ok(Format::Table(b'\t')),
         Some("lock") => Ok(Format::CargoLock),
-        _ => Err("only Cargo.lock, .csv and .tsv files can be imported".into()),
+        Some("graphml") => Ok(Format::GraphMl),
+        Some("gexf") => Ok(Format::Gexf),
+        Some("json") => Ok(Format::Json),
+        _ => Err(format!(
+            "only files that end in .{} can be imported",
+            KINDS.join(", .")
+        )),
+    }
+}
+
+/// A file as text. Windows programs may write it with two bytes a letter.
+fn text_of(bytes: &[u8]) -> Result<Cow<'_, str>, String> {
+    let wide = |rest: &[u8], read: fn([u8; 2]) -> u16| {
+        // Rust: `as_chunks` cuts into pairs, and gives what's left over apart.
+        let letters: Vec<u16> = rest.as_chunks().0.iter().map(|&pair| read(pair)).collect();
+        String::from_utf16_lossy(&letters).into()
+    };
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => Ok(wide(rest, u16::from_le_bytes)),
+        [0xFE, 0xFF, rest @ ..] => Ok(wide(rest, u16::from_be_bytes)),
+        _ => std::str::from_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+            .map(Cow::from)
+            .map_err(|_| "it isn't text in UTF-8; save it that way first".into()),
     }
 }
 
@@ -135,9 +171,10 @@ fn format_of(path: &Path) -> Result<Format, String> {
 fn import_bytes(path: &Path, bytes: &[u8], rows: Option<Rows>) -> Result<Import, String> {
     match format_of(path)? {
         Format::Table(separator) => read_table(bytes, separator, rows),
-        Format::CargoLock => {
-            cargo_lock::read(std::str::from_utf8(bytes).map_err(|_| "the file isn't text")?)
-        }
+        Format::CargoLock => cargo_lock::read(&text_of(bytes)?),
+        Format::GraphMl => graphml::read(&text_of(bytes)?),
+        Format::Gexf => gexf::read(&text_of(bytes)?),
+        Format::Json => graph_json::read(&text_of(bytes)?),
     }
 }
 
@@ -173,6 +210,22 @@ mod tests {
             let import = read_table(text.as_bytes(), b',', None).unwrap();
             assert_eq!(import.rows, Some(expected), "{headings}");
         }
+    }
+
+    #[test]
+    fn reads_text_however_its_stored() {
+        let wide = |write: fn(u16) -> [u8; 2]| -> Vec<u8> {
+            "\u{feff}né".encode_utf16().flat_map(write).collect()
+        };
+        for bytes in [
+            "né".as_bytes().to_vec(),
+            "\u{feff}né".as_bytes().to_vec(),
+            wide(u16::to_le_bytes),
+            wide(u16::to_be_bytes),
+        ] {
+            assert_eq!(text_of(&bytes).unwrap(), "né");
+        }
+        assert!(text_of(b"n\xe9").is_err());
     }
 
     #[test]

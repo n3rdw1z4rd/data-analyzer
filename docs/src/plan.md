@@ -29,7 +29,7 @@ on the same build and data gives the same answer.
 | App and UI | eframe / egui | Mostly panels, tables and filters around one 3D view |
 | 3D | Our own wgpu renderer | A network is a few large buffers, not a scene of objects |
 | Project file | SQLite | One file, safe writes, simple migrations |
-| Import | CSV and TSV tables of links or of nodes with details, plus `Cargo.lock`. Later: Parquet | Covers general data and the first dataset |
+| Import | CSV and TSV tables of links or of nodes with details, GraphML, GEXF and JSON networks, `Cargo.lock` and repositories. Later: Excel, JSON lists, SQLite, Parquet | Covers general data and the first dataset |
 
 Left out until something needs them: DuckDB (if filtering gets slow), GPU layout
 (if the CPU layout misses its target), a web build, live data, multi-user work.
@@ -46,6 +46,7 @@ Left out until something needs them: DuckDB (if filtering gets slow), GPU layout
 | rusqlite | 0.44 | bundled SQLite |
 | csv / parquet | 1.4 / 60.2 | |
 | rayon | 1.12 | parallel loops |
+| quick-xml / serde_json | 0.39 / 1.0 | GraphML and GEXF / JSON networks |
 
 Each crate is added in the milestone that first uses it.
 
@@ -256,7 +257,10 @@ Real data often has no links. Finding them comes before analysing them.
      for files that were never renamed.
    - 18 seconds for Django, with 7,109 files and 34,535 commits; 1 for ripgrep.
    - Mercurial, Subversion and CVS are tested only on small repositories made for that.
-2. Other network formats: GraphML, GEXF, JSON graphs.
+2. **Done:** other network formats: GraphML, GEXF, and six forms of JSON. Files that NetworkX and
+   igraph wrote, with 400 nodes and about 1,500 links, came back with every node, link,
+   strength and detail. Files with 100,000 nodes and 500,000 links take under a second to read on
+   the build machine. Details of links have no place yet, except for strength.
 3. Other tables: Excel, JSON lists, SQLite.
 4. **Done:** menus. The left panel had grown too long, so it shows one tool at a time, and
    every command is in one list that menus and shortcuts share. A menu bar drawn by macOS
@@ -267,7 +271,7 @@ Real data often has no links. Finding them comes before analysing them.
      for 100,000 nodes and 500,000 links, on the build machine, before drawing.
    - **Done:** choosing a folder, a community, a circle or what a node needs is one of those
      boxes, so there's one filter instead of two.
-6. A report to help modernize a codebase.
+6. Later: reports on whatever is selected or passes the node graph, for any kind of data.
 7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 
 ## Milestones

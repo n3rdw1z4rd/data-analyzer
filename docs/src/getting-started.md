@@ -40,8 +40,26 @@ Choose **File > Open…**, drop a file on the window, or give its name on the co
 |---|---|
 | `Cargo.lock` | A Rust project's packages. A link means "depends on". |
 | A folder | A repository or any folder with code. Its files become nodes. See [Look into a codebase](#look-into-a-codebase). |
+| `.graphml`, `.gexf`, `.json` | A network from another program. See [Networks from other programs](#networks-from-other-programs). |
 | `.csv`, `.tsv` | A table where each row is a link, or a node |
 | `.network` | A project you saved |
+
+### Networks from other programs
+
+| File | Written by |
+|---|---|
+| `.graphml` | NetworkX, igraph, Gephi, yEd |
+| `.gexf` | Gephi, NetworkX |
+| `.json` | D3, NetworkX, Cytoscape, vis.js, Sigma and the JSON Graph Format |
+
+- **Names** are the nodes' labels. Where several nodes have the same one, their ids follow it.
+- **Details** of nodes become columns. Those of links aren't read yet, apart from their strength
+  (`weight`, `strength` or `value`), and the app tells you which were left out.
+- **Links without a direction** stay that way. **Dependencies** can't make layers of them. A JSON
+  file that doesn't say is read as going from source to target.
+- **Places** aren't used, because the app lays networks out itself in 3D. From Gephi and Cytoscape they're
+  kept as columns, so **Analyze > Axes and Time** can put nodes back where they were.
+- In a GEXF file that changes over time, only the last value of each detail is read.
 
 ### Tables of links
 
@@ -135,7 +153,7 @@ wrote it.
 
 A network can have several versions, such as a project's dependencies over the years.
 
-- **From Git:** open a `Cargo.lock` or a table that's in a Git repository, then choose
+- **From Git:** open a `Cargo.lock`, a table or a network that's in a Git repository, then choose
   **File > Load Its History**. Every commit that changed the file is a version, and so is the file
   as it is now if that isn't committed. This needs Git on your computer.
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,

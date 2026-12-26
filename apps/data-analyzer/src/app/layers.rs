@@ -59,7 +59,7 @@ impl App {
         let Some(d) = &self.dataset else { return };
         let links = d.file_links();
         if links == 0 {
-            ui.weak("Layers need links with a direction. Those from your own rule have none, nor do files that change together.");
+            ui.weak("Layers need links with a direction. These have none.");
             return;
         }
         let old = d.layering.clone();

@@ -20,6 +20,8 @@ pub struct HistoryImport {
     pub history: History,
     /// What wasn't, or isn't certain.
     pub problems: Problems,
+    /// Whether links go from one end to the other, in any version.
+    pub is_directed: bool,
 }
 
 /// Puts versions together, keeping track of what was wrong with them.
@@ -29,6 +31,7 @@ struct Collector {
     problems: Problems,
     /// What a table's rows are. Whatever the first version says.
     rows: Option<Rows>,
+    is_directed: bool,
     count: usize,
 }
 
@@ -38,6 +41,7 @@ impl Collector {
         match import {
             Ok(import) => {
                 self.rows = self.rows.or(import.rows);
+                self.is_directed |= import.is_directed;
                 let shown = import.problems.messages.len();
                 for message in import.problems.messages {
                     self.problems.add(|| format!("{name}: {message}"));
@@ -59,6 +63,7 @@ impl Collector {
         Ok(HistoryImport {
             history: self.recorder.finish(),
             problems: self.problems,
+            is_directed: self.is_directed,
         })
     }
 }
