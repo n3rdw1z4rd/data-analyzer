@@ -1,16 +1,15 @@
 //! Finding dependency layers, the lists of what was found, and showing what a
 //! node needs or what needs it.
 
-use da_analysis::axes::Part;
 use da_analysis::layers::{Dependencies, Toward};
 use da_core::Graph;
 use eframe::egui;
 
 use super::boxes::Pick;
 use super::finding::{Kind, What};
+use super::looks::layers_along;
 use super::rule::with_commas;
 use super::{App, panel};
-use crate::dataset::Along;
 use crate::dependencies::{Layering, title};
 
 /// Most circles listed.
@@ -205,16 +204,10 @@ impl App {
 
     /// Stack the nodes by layer. Returns whether there were any layers.
     pub(super) fn arrange_in_layers(&mut self, ctx: &egui::Context) -> bool {
-        let layering = self.dataset.as_ref().and_then(|d| d.layering.as_ref());
-        let Some(layering) = layering.filter(|l| !l.outdated) else {
+        let Some(along) = self.dataset.as_ref().and_then(layers_along) else {
             return false;
         };
-        let layer = Along::Column {
-            column: layering.columns[0],
-            part: Part::Whole,
-            log: false,
-        };
-        self.arrange_on_axes(ctx, [Along::Links, layer, Along::Links]);
+        self.arrange_on_axes(ctx, along);
         true
     }
 

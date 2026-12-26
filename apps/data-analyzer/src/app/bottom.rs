@@ -3,14 +3,13 @@
 use eframe::egui;
 
 use super::{App, scroll_both_ways};
-use crate::app::tools::Tool;
 
 /// What the panel at the bottom shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Tab {
     Network,
-    #[default]
     Table,
+    #[default]
     Graph,
     Timeline,
 }
@@ -120,7 +119,8 @@ impl App {
             ui.add_space(4.0);
             ui.label("Time: choose a date or number column for it.");
             if ui.button("Axes and Time").clicked() {
-                self.show_tool(Tool::Axes);
+                self.boxes.add_axes();
+                self.show_tab(Tab::Graph);
             }
         }
     }

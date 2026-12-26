@@ -13,6 +13,8 @@ use crate::layers::{Dependencies, Toward};
 const MOST_BOXES: usize = 500;
 /// Nor are more wires.
 const MOST_WIRES: usize = 5_000;
+/// How much room the usual boxes for settings take in a row.
+const SETTINGS_ROOM: f32 = 610.0;
 
 /// Boxes and the wires between them. Where several wires lead into one input, it gets
 /// the nodes from any of them.
@@ -63,6 +65,13 @@ pub enum Step {
     Combine(Combine),
     /// Everything that didn't come in.
     Invert,
+    /// Where the app shows how nodes are arranged. Nodes just pass through.
+    Arrange,
+    /// Where the app shows what decides the axes and time. Nodes just pass through.
+    Axes,
+    /// Where the app shows colours, sizes and which links it draws. Nodes just pass
+    /// through.
+    Look,
     /// The end: do something with the nodes.
     Show(Show),
 }
@@ -216,6 +225,11 @@ impl Step {
         }
     }
 
+    /// Whether it's only a place for settings, which are the same for every node.
+    pub fn is_settings(&self) -> bool {
+        matches!(self, Self::Arrange | Self::Axes | Self::Look)
+    }
+
     /// How many outputs it has. Any number of wires can leave from one.
     pub fn outputs(&self) -> usize {
         usize::from(!matches!(self, Self::Show(_)))
@@ -247,6 +261,45 @@ impl Filter {
                 to: 1,
                 input: 0,
             }],
+        }
+    }
+
+    /// The usual one to begin with: it filters nothing yet either, but has boxes for
+    /// how nodes are arranged and look.
+    pub fn usual() -> Self {
+        let mut filter = Self::new();
+        filter.add_settings();
+        filter
+    }
+
+    /// Put boxes for settings right after the first start, unless some are there. For
+    /// filters from before there were such boxes, too.
+    pub fn add_settings(&mut self) {
+        let is_start = |b: &Placed| matches!(b.step, Step::Start(_));
+        let Some(start) = self.boxes.iter().position(is_start) else {
+            return;
+        };
+        if self.boxes.iter().any(|b| b.step.is_settings()) {
+            return;
+        }
+        let [x, y] = self.boxes[start].at;
+        for (i, b) in self.boxes.iter_mut().enumerate() {
+            if i != start && b.at[0] >= x {
+                b.at[0] += SETTINGS_ROOM;
+            }
+        }
+        let arrange = self.boxes.len();
+        for (step, right) in [(Step::Arrange, 240.0), (Step::Look, 480.0)] {
+            let at = [x + right, y];
+            self.boxes.push(Placed { at, step });
+        }
+        for wire in self.wires.iter_mut().filter(|w| w.from == start) {
+            wire.from = arrange + 1;
+        }
+        for from in [start, arrange] {
+            let to = if from == start { arrange } else { arrange + 1 };
+            let input = 0;
+            self.wires.push(Wire { from, to, input });
         }
     }
 
@@ -452,6 +505,7 @@ impl Step {
                 let rest = nodes.iter().zip(world.absent);
                 Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
             }
+            Self::Arrange | Self::Axes | Self::Look => Ok(first.unwrap_or_else(everything)),
             Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),
         }
     }
@@ -943,6 +997,41 @@ mod tests {
         assert!(effect(&broken).is_nothing(world.absent));
         assert!(effect(&Filter::new()).is_nothing(world.absent));
         assert!(effect(&Filter::default()).is_nothing(world.absent));
+    }
+
+    #[test]
+    fn settings_let_everyone_through() {
+        let network = network();
+        let world = world(&network);
+        let usual = Filter::usual();
+        assert_eq!(usual.check(), Ok(()));
+        let outcomes = usual.evaluate(&world);
+        assert!(outcomes.iter().all(|o| *o == Ok(vec![true; 5])));
+        assert!(usual.effect(&outcomes).is_nothing(world.absent));
+
+        // An older filter keeps doing what it did, and gets them only once.
+        let mut old = example(Show::FadeRest);
+        let mut startless = old.clone();
+        startless.add_settings();
+        assert_eq!(startless, old);
+        old.boxes.push(Placed {
+            at: [0.0; 2],
+            step: Step::Start(Start::Everything),
+        });
+        old.wires.push(Wire {
+            from: 5,
+            to: 1,
+            input: 0,
+        });
+        let mut new = old.clone();
+        new.add_settings();
+        assert_eq!(new.check(), Ok(()));
+        let effect = |f: &Filter| f.effect(&f.evaluate(&world));
+        assert_eq!(effect(&new), effect(&old));
+        assert_eq!(new.boxes.len(), old.boxes.len() + 2);
+        let again = new.clone();
+        new.add_settings();
+        assert_eq!(new, again);
     }
 
     #[test]

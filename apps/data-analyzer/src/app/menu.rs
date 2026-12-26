@@ -28,10 +28,6 @@ pub(super) enum Command {
     RemoveRuleLinks,
     Fit,
     Toggle(Switch),
-    ByLinks,
-    ByFolder,
-    OnGlobe,
-    InLayers,
     /// Show one of the tabs at the bottom.
     Tab(Tab),
     /// Show one of the tools on the left.
@@ -117,17 +113,6 @@ const MENUS: &[(&str, &[Item])] = &[
         ],
     ),
     (
-        "Arrange",
-        &[
-            Do(C::ByLinks),
-            Do(C::ByFolder),
-            Do(C::OnGlobe),
-            Do(C::InLayers),
-            Line,
-            Do(C::Show(Tool::Axes)),
-        ],
-    ),
-    (
         "Analyze",
         &[
             Do(C::Show(Tool::Files)),
@@ -175,10 +160,6 @@ impl Command {
                 Switch::FrameSelection => "Frame the Selection",
                 Switch::Orbit => "Orbit",
             },
-            C::ByLinks => "By Links",
-            C::ByFolder => "By Folder",
-            C::OnGlobe => "On a Globe",
-            C::InLayers => "In Layers",
             C::Tab(tab) => tab.title(),
             C::Show(tool) => tool.title(),
             C::Guide => "Guide on the Web",
@@ -335,24 +316,10 @@ impl App {
                 need(d.rule.is_some(), "You haven't made any links")?;
                 need(!self.rule.is_busy(), "Links are being worked out")?;
             }
-            C::ByLinks | C::InLayers => {
-                need(!d.draw_links.is_empty(), "There are no links")?;
-            }
-            C::ByFolder => need(d.files.is_some(), "Only for a repository or folder")?,
-            C::OnGlobe => need(d.coordinates.is_some(), "Needs latitude and longitude")?,
             C::Show(tool) => tool.suits(d)?,
             _ => {}
         }
-        let changes = [
-            C::LoadHistory,
-            C::Save,
-            C::SaveAs,
-            C::RemoveRuleLinks,
-            C::ByLinks,
-            C::ByFolder,
-            C::OnGlobe,
-            C::InLayers,
-        ];
+        let changes = [C::LoadHistory, C::Save, C::SaveAs, C::RemoveRuleLinks];
         need(
             !changes.contains(&command) || !self.busy(),
             "Wait until the file is open or saved",
@@ -411,15 +378,6 @@ impl App {
                 *on = !*on;
                 if switch == Switch::Fill && self.bottom.fills {
                     self.bottom.shown = true;
-                }
-            }
-            C::ByLinks => self.arrange_by_links(ctx),
-            C::ByFolder => self.arrange_in_folders(),
-            C::OnGlobe => self.arrange_on_globe(),
-            C::InLayers => {
-                // They have to be found first.
-                if !self.arrange_in_layers(ctx) {
-                    self.show_tool(Tool::Dependencies);
                 }
             }
             C::Show(tool) => self.show_tool(tool),

@@ -577,7 +577,7 @@ impl App {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     // Stay inside the 3D view.
                     ui.set_max_width((rect.width() - 40.0).min(420.0));
-                    ui.horizontal(|ui| self.colour_choice(ui));
+                    ui.horizontal(|ui| self.legend_colour(ui));
                     let entries = self.legend_entries();
                     if self.legend_open {
                         let room = (rect.height() - 110.0).max(40.0);

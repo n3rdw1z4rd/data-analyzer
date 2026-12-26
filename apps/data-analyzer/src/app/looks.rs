@@ -1,0 +1,483 @@
+//! How everything is arranged and looks, as settings that boxes in the node graph
+//! show and change. The app keeps the settings; the boxes are where they're edited.
+//! That way a tool can change them too, and the boxes always say what's going on.
+
+use da_analysis::axes::Part;
+use da_core::Values;
+use da_core::repository::Wires;
+use eframe::egui;
+
+use super::App;
+use super::rule::with_commas;
+use super::tools::Tool;
+use crate::dataset::{Along, Arrangement, Dataset};
+
+/// What decides the nodes' colours.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ColourBy {
+    Nothing,
+    /// What's different from the version it's compared with.
+    Change,
+    Column(String),
+}
+
+/// Every setting that a box shows. Columns go by name, because their numbers change
+/// when results are added or taken out.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Looks {
+    arrangement: Arrangement,
+    /// What decides x, y and z, as project files say it.
+    along: [String; 3],
+    spread: bool,
+    time: Option<String>,
+    colour: ColourBy,
+    /// A column, or the number of links.
+    size: Option<String>,
+    percent: f32,
+    hide_unlinked: bool,
+    wires: Option<Wires>,
+}
+
+/// Something a box asked for that isn't a setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Wish {
+    /// A box for the axes, if there's none yet.
+    AxesBox,
+    /// Layers, which have to be found first.
+    FindLayers,
+}
+
+/// The boxes' controls, and what was changed with them.
+pub(super) struct Controls<'a> {
+    pub dataset: &'a Dataset,
+    pub looks: Looks,
+    pub wish: Option<Wish>,
+    /// Nothing can change while a file is read or written.
+    pub busy: bool,
+}
+
+/// Ways to arrange nodes, as the box lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Links,
+    Folders,
+    Globe,
+    Layers,
+    Axes,
+}
+
+impl Place {
+    const ALL: [Place; 5] = [
+        Place::Links,
+        Place::Folders,
+        Place::Globe,
+        Place::Layers,
+        Place::Axes,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Links => "by links",
+            Self::Folders => "by folder",
+            Self::Globe => "on a globe",
+            Self::Layers => "in layers",
+            Self::Axes => "along axes",
+        }
+    }
+
+    /// Whether a network can be arranged like this, or why not.
+    fn suits(self, d: &Dataset) -> Result<(), &'static str> {
+        let (can, or) = match self {
+            Self::Links | Self::Layers => (!d.draw_links.is_empty(), "There are no links"),
+            Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
+            Self::Globe => (d.coordinates.is_some(), "Needs latitude and longitude"),
+            Self::Axes => (true, ""),
+        };
+        // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`.
+        can.then_some(()).ok_or(or)
+    }
+}
+
+/// What makes height the layer, if layers were found and still hold.
+pub(super) fn layers_along(d: &Dataset) -> Option<[Along; 3]> {
+    let layering = d.layering.as_ref().filter(|l| !l.outdated)?;
+    let layer = Along::Column {
+        column: layering.columns[0],
+        part: Part::Whole,
+        log: false,
+    };
+    Some([Along::Links, layer, Along::Links])
+}
+
+impl Controls<'_> {
+    /// Choosing how nodes are arranged.
+    pub fn arrange(&mut self, ui: &mut egui::Ui) {
+        let d = self.dataset;
+        let layers = layers_along(d).map(|along| along.map(|a| d.write_along(a)));
+        let now = match self.looks.arrangement {
+            Arrangement::Links => Some(Place::Links),
+            Arrangement::Folders => Some(Place::Folders),
+            Arrangement::Globe => Some(Place::Globe),
+            Arrangement::Axes if Some(&self.looks.along) == layers.as_ref() => Some(Place::Layers),
+            Arrangement::Axes => Some(Place::Axes),
+            Arrangement::Scattered => None,
+        };
+        let mut chosen = None;
+        ui.add_enabled_ui(!self.busy, |ui| {
+            egui::ComboBox::from_id_salt("arrange")
+                .selected_text(now.map_or("at random", Place::title))
+                .show_ui(ui, |ui| {
+                    for place in Place::ALL {
+                        let can = place.suits(d);
+                        let line = egui::Button::selectable(now == Some(place), place.title());
+                        let line = ui.add_enabled(can.is_ok(), line);
+                        let line = line.on_disabled_hover_text(can.err().unwrap_or_default());
+                        if line.clicked() {
+                            chosen = Some(place);
+                        }
+                    }
+                });
+        });
+        let looks = &mut self.looks;
+        match chosen {
+            None => {}
+            Some(Place::Links) => looks.arrangement = Arrangement::Links,
+            Some(Place::Folders) => looks.arrangement = Arrangement::Folders,
+            Some(Place::Globe) => looks.arrangement = Arrangement::Globe,
+            Some(Place::Layers) => match layers {
+                Some(along) => (looks.arrangement, looks.along) = (Arrangement::Axes, along),
+                None => self.wish = Some(Wish::FindLayers),
+            },
+            // Which axes is up to the other box.
+            Some(Place::Axes) => self.wish = Some(Wish::AxesBox),
+        }
+    }
+
+    /// Choosing what decides x, y, z and time.
+    pub fn axes(&mut self, ui: &mut egui::Ui) {
+        let d = self.dataset;
+        ui.add_enabled_ui(!self.busy, |ui| {
+            let looks = &mut self.looks;
+            let before = looks.along.clone();
+            for (i, name) in ["x", "y", "z"].iter().enumerate() {
+                let mut along = d.read_along(&looks.along[i]);
+                ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i));
+                looks.along[i] = d.write_along(along);
+            }
+            let mut is_changed = looks.along != before;
+            // With versions, going through those is what time is.
+            if d.several_versions().is_none() {
+                ui.horizontal(|ui| time_choice(ui, d, &mut looks.time));
+            }
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut looks.spread, "pull apart")
+                    .on_hover_text("Moves nodes at the same spot a little away from each other");
+                if let Some((lat, lon)) = d.coordinates
+                    && ui.button("Flat map").clicked()
+                {
+                    let column = |column| Along::Column {
+                        column,
+                        part: Part::Whole,
+                        log: false,
+                    };
+                    let along = [column(lon), column(lat), Along::Flat];
+                    looks.along = along.map(|a| d.write_along(a));
+                    is_changed = true;
+                }
+            });
+            if is_changed {
+                looks.arrangement = Arrangement::Axes;
+            }
+        });
+    }
+
+    /// Choosing colours, sizes and which links to draw.
+    pub fn look(&mut self, ui: &mut egui::Ui) {
+        let d = self.dataset;
+        ui.horizontal(|ui| colour_choice(ui, d, &mut self.looks.colour));
+        ui.horizontal(|ui| size_choice(ui, d, &mut self.looks.size));
+        if let Some(wires) = &mut self.looks.wires {
+            ui.add_enabled_ui(!self.busy, |ui| {
+                ui.horizontal(|ui| wires_choice(ui, d, wires));
+            });
+        }
+        if !d.draw_links.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label("% of links");
+                ui.add(egui::Slider::new(&mut self.looks.percent, 0.0..=100.0).max_decimals(1))
+                    .on_hover_text("The strongest links are kept");
+            });
+        }
+        // Only if there are nodes of both kinds.
+        if d.unlinked > 0 && !d.draw_links.is_empty() {
+            let title = format!("hide {} without links", with_commas(d.unlinked as u64));
+            let hide = egui::Checkbox::new(&mut self.looks.hide_unlinked, title);
+            ui.add_enabled(!self.busy, hide)
+                .on_hover_text("Also keeps them out of the way when arranging by links");
+        }
+    }
+}
+
+impl App {
+    /// The settings as they are now.
+    pub(super) fn looks(&self) -> Option<Looks> {
+        let d = self.dataset.as_ref()?;
+        let name = |column: usize| d.network.columns[column].name.clone();
+        Some(Looks {
+            arrangement: d.arrangement,
+            along: d.along.map(|along| d.write_along(along)),
+            spread: d.spread,
+            time: self.timeline.as_ref().map(|t| name(t.column)),
+            colour: match (self.colouring.by_change, self.colouring.column) {
+                (true, _) => ColourBy::Change,
+                (_, Some(column)) => ColourBy::Column(name(column)),
+                _ => ColourBy::Nothing,
+            },
+            size: d.size_by.map(name),
+            percent: self.links_percent,
+            hide_unlinked: d.hides_unlinked(),
+            wires: d.files.as_ref().map(|f| f.wires),
+        })
+    }
+
+    /// Make the settings like this, doing only what's needed for that. Anything that
+    /// isn't there any more is left alone.
+    pub(super) fn apply_looks(&mut self, ctx: &egui::Context, new: &Looks, undoing: bool) {
+        let Some(now) = self.looks() else { return };
+        self.links_percent = new.percent;
+        if let Some(wires) = new.wires.filter(|_| new.wires != now.wires) {
+            self.set_wires(wires);
+        }
+        if new.hide_unlinked != now.hide_unlinked {
+            self.hide_unlinked(ctx, new.hide_unlinked);
+        }
+        let Some(d) = &mut self.dataset else { return };
+        d.spread = new.spread;
+        let axes = |l: &Looks| (l.along.clone(), l.spread);
+        let is_moved = new.arrangement != now.arrangement
+            || (new.arrangement == Arrangement::Axes && axes(new) != axes(&now));
+        if is_moved {
+            let along = [0, 1, 2].map(|i| d.read_along(&new.along[i]));
+            // Halfway through a layout they'd be no use.
+            if now.arrangement == Arrangement::Links {
+                let is_done = self.layout.is_none();
+                self.link_places = is_done.then(|| d.places.clone());
+            }
+            match new.arrangement {
+                Arrangement::Links if undoing => self.back_to_links(ctx),
+                Arrangement::Links => self.arrange_by_links(ctx),
+                Arrangement::Folders if d.files.is_some() => self.arrange_in_folders(),
+                Arrangement::Folders => {}
+                Arrangement::Globe => self.arrange_on_globe(),
+                Arrangement::Scattered => self.scatter(),
+                Arrangement::Axes => self.arrange_on_axes(ctx, along),
+            }
+        }
+        if new.size != now.size {
+            let column = new.size.as_ref().map(|name| self.column_named(name));
+            // A column that's gone is no reason to size by links instead.
+            if let (Some(d), None | Some(Some(_))) = (&mut self.dataset, column) {
+                d.size_by = column.flatten();
+                d.resize();
+                self.recolour();
+            }
+        }
+        if new.colour != now.colour {
+            self.colour_by(&new.colour);
+        }
+        if new.time != now.time {
+            match &new.time {
+                None => self.set_time(None),
+                Some(name) => {
+                    if let Some(column) = self.column_named(name) {
+                        self.set_time(Some(column));
+                    }
+                }
+            }
+        }
+    }
+
+    fn column_named(&self, name: &str) -> Option<usize> {
+        let columns = &self.dataset.as_ref()?.network.columns;
+        columns.iter().position(|c| c.name == name)
+    }
+
+    /// Colour nodes by something else.
+    fn colour_by(&mut self, by: &ColourBy) {
+        let Some(d) = &self.dataset else { return };
+        let colouring = match by {
+            ColourBy::Nothing => d.colouring(None),
+            ColourBy::Change if d.compared().is_some() => d.colouring_by_change(),
+            ColourBy::Change => return,
+            ColourBy::Column(name) => match self.column_named(name) {
+                Some(column) => d.colouring(Some(column)),
+                None => return,
+            },
+        };
+        self.colouring = colouring;
+        self.recolour();
+    }
+
+    /// The legend's own way to choose colours, the same as in the box.
+    pub(super) fn legend_colour(&mut self, ui: &mut egui::Ui) {
+        let (Some(d), Some(looks)) = (&self.dataset, self.looks()) else {
+            return;
+        };
+        let mut chosen = looks.colour.clone();
+        colour_choice(ui, d, &mut chosen);
+        if chosen != looks.colour {
+            self.colour_by(&chosen);
+        }
+    }
+
+    /// Do what a box asked for.
+    pub(super) fn grant(&mut self, wish: Wish) {
+        match wish {
+            Wish::AxesBox => self.boxes.add_axes(),
+            Wish::FindLayers => self.show_tool(Tool::Dependencies),
+        }
+    }
+}
+
+/// Which detail decides the nodes' colours.
+fn colour_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut ColourBy) {
+    let shown = match chosen {
+        ColourBy::Change => "what's different",
+        ColourBy::Column(name) => name,
+        ColourBy::Nothing => "nothing",
+    };
+    ui.label("Colour by");
+    egui::ComboBox::from_id_salt("colour by")
+        .selected_text(shown.to_string())
+        .show_ui(ui, |ui| {
+            if d.compared().is_some() {
+                ui.selectable_value(chosen, ColourBy::Change, "what's different");
+            }
+            ui.selectable_value(chosen, ColourBy::Nothing, "nothing");
+            for column in &d.network.columns {
+                if matches!(column.values, Values::Text(_)) {
+                    let by = ColourBy::Column(column.name.clone());
+                    ui.selectable_value(chosen, by, &column.name);
+                }
+            }
+        });
+}
+
+/// What decides how large nodes are.
+fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
+    ui.label("Size by");
+    egui::ComboBox::from_id_salt("size by")
+        .selected_text(chosen.clone().unwrap_or("links".into()))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(chosen, None, "links");
+            for column in &d.network.columns {
+                if matches!(column.values, Values::Number(_)) {
+                    ui.selectable_value(chosen, Some(column.name.clone()), &column.name);
+                }
+            }
+        });
+}
+
+/// What links between files stand for.
+fn wires_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Wires) {
+    let has_commits = (d.files.as_ref()).is_some_and(|f| !f.repository.commits.is_empty());
+    let word = |wires| match wires {
+        Wires::Imports => "imports",
+        Wires::Together => "changes together",
+    };
+    ui.label("Links are");
+    egui::ComboBox::from_id_salt("links are")
+        .selected_text(word(*chosen))
+        .width(150.0)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(chosen, Wires::Imports, word(Wires::Imports))
+                .on_hover_text("From each file to the files it imports, includes or uses");
+            ui.add_enabled_ui(has_commits, |ui| {
+                ui.selectable_value(chosen, Wires::Together, word(Wires::Together))
+                    .on_hover_text(
+                        "Between files that the same commits keep changing. That can be \
+                         chance: it doesn't show that one affects the other.",
+                    );
+            });
+        });
+}
+
+/// The column used as time.
+fn time_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
+    egui::ComboBox::from_id_salt("time")
+        .width(170.0)
+        .truncate()
+        .selected_text(chosen.clone().unwrap_or("not used".into()))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(chosen, None, "not used");
+            for column in &d.network.columns {
+                if !matches!(column.values, Values::Text(_)) {
+                    ui.selectable_value(chosen, Some(column.name.clone()), &column.name);
+                }
+            }
+        });
+    ui.label("time");
+}
+
+/// A picker for what decides one axis.
+fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i: usize) {
+    let title = |column: usize, part: Part| {
+        let name = &d.network.columns[column].name;
+        match part {
+            Part::Whole => name.clone(),
+            _ => format!("{name}: {}", part.word()),
+        }
+    };
+    let shown = match *choice {
+        _ if d.arrangement == Arrangement::Globe => "on a globe".into(),
+        _ if d.arrangement == Arrangement::Scattered => "at random".into(),
+        Along::Flat => "flat".into(),
+        Along::Links => "from links".into(),
+        Along::Column { column, part, .. } => title(column, part),
+    };
+    // Going by the column alone, since the scale has its own tick box.
+    let is_chosen = |c: usize, p: Part| matches!(*choice, Along::Column { column, part, .. } if (column, part) == (c, p));
+    let mut picked = None;
+    egui::ComboBox::new(("axis", i), name)
+        .width(170.0)
+        .truncate()
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(*choice == Along::Flat, "flat")
+                .clicked()
+            {
+                picked = Some(Along::Flat);
+            }
+            if !d.draw_links.is_empty()
+                && ui
+                    .selectable_label(*choice == Along::Links, "from links")
+                    .clicked()
+            {
+                picked = Some(Along::Links);
+            }
+            for (column, c) in d.network.columns.iter().enumerate() {
+                let parts = match c.values {
+                    Values::Time(_) => &Part::ALL[..],
+                    _ => &Part::ALL[..1],
+                };
+                for &part in parts {
+                    let chosen = is_chosen(column, part);
+                    if ui.selectable_label(chosen, title(column, part)).clicked() && !chosen {
+                        let log = d.suits_log(column);
+                        picked = Some(Along::Column { column, part, log });
+                    }
+                }
+            }
+        });
+    if let Some(picked) = picked {
+        *choice = picked;
+    }
+    if let Along::Column { column, log, .. } = choice
+        && d.arrangement == Arrangement::Axes
+        && matches!(d.network.columns[*column].values, Values::Number(_))
+    {
+        ui.checkbox(log, "log")
+            .on_hover_text("Makes each power of ten equally long. Only shows values above 0.");
+    }
+}

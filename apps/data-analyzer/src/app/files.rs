@@ -92,42 +92,8 @@ impl App {
         }
     }
 
-    /// For repositories, what a link between files means.
-    pub(super) fn wires_choice(&mut self, ui: &mut egui::Ui) {
-        let Some(files) = self.dataset.as_ref().and_then(|d| d.files.as_ref()) else {
-            return;
-        };
-        let has_commits = !files.repository.commits.is_empty();
-        let now = files.wires;
-        let mut chosen = now;
-        let word = |wires| match wires {
-            Wires::Imports => "imports",
-            Wires::Together => "changes together",
-        };
-        ui.label("Links are");
-        ui.add_enabled_ui(!self.busy(), |ui| {
-            egui::ComboBox::from_id_salt("links are")
-                .selected_text(word(now))
-                .width(150.0)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut chosen, Wires::Imports, word(Wires::Imports))
-                        .on_hover_text("From each file to the files it imports, includes or uses");
-                    ui.add_enabled_ui(has_commits, |ui| {
-                        ui.selectable_value(&mut chosen, Wires::Together, word(Wires::Together))
-                            .on_hover_text(
-                                "Between files that the same commits keep changing. That can be \
-                                 chance: it doesn't show that one affects the other.",
-                            );
-                    });
-                });
-        });
-        if chosen != now {
-            self.set_wires(chosen);
-        }
-    }
-
     /// Link files by something else.
-    fn set_wires(&mut self, wires: Wires) {
+    pub(super) fn set_wires(&mut self, wires: Wires) {
         // Whatever is being looked for is about the links there were.
         self.finding.stop();
         let Some(d) = &mut self.dataset else { return };

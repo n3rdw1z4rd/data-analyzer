@@ -17,15 +17,22 @@ use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::App;
 use super::bottom::Tab;
+use super::looks::{Controls, Looks};
 use super::rule::with_commas;
 use crate::pins::Spot;
 
 /// How far apart boxes in a row are put.
 const APART: f32 = 290.0;
-/// About how much room a box takes.
+/// About how much room most boxes take.
 const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
+/// Those with many settings take more.
+const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
+/// The only sign in a project of boxes for settings, which older ones don't have.
+const HAS_SETTINGS: &str = "node graph has settings";
 /// How small the boxes can get. Too small to read, but then dozens of them still fit.
 const SMALLEST: f32 = 0.1;
+/// Fit the boxes again when their panel becomes this much higher or lower at once.
+const MUCH_HIGHER: f32 = 150.0;
 /// Changes within this time of each other are undone together.
 const TOGETHER: Duration = Duration::from_millis(1_000);
 /// Most changes that can be undone.
@@ -42,9 +49,11 @@ pub(super) struct Boxes {
     outcomes: HashMap<NodeId, Result<usize, String>>,
     /// What the outcomes were worked out from.
     from: Option<Basis>,
-    /// How the boxes were before each change.
-    undo: Vec<Filter>,
+    /// How the boxes were before each change, and the settings in them.
+    undo: Vec<(Filter, Option<Looks>)>,
     last: Filter,
+    /// Unknown until everything has settled, after opening something or undoing.
+    last_looks: Option<Looks>,
     changed: Instant,
     /// From places among the boxes to places on screen.
     to_screen: TSTransform,
@@ -142,7 +151,7 @@ fn same_logic(a: &Filter, b: &Filter) -> bool {
 
 impl Default for Boxes {
     fn default() -> Self {
-        Self::new(Filter::new(), true)
+        Self::new(Filter::usual(), true)
     }
 }
 
@@ -155,6 +164,7 @@ impl Boxes {
             from: None,
             undo: Vec::new(),
             last: filter,
+            last_looks: None,
             changed: Instant::now(),
             to_screen: TSTransform::IDENTITY,
             canvas: egui::Rect::ZERO,
@@ -168,18 +178,25 @@ impl Boxes {
         let filter = view.get("node graph").and_then(read);
         let on = view.get("node graph on").is_none_or(|v| v != "false");
         let filter = filter.filter(|f| f.check().is_ok());
-        filter.map_or_else(Self::default, |f| Self::new(f, on))
+        let Some(mut filter) = filter else {
+            return Self::default();
+        };
+        if !view.contains_key(HAS_SETTINGS) {
+            filter.add_settings();
+        }
+        Self::new(filter, on)
     }
 
     /// Write down the boxes, unless they're as they always start.
     pub fn save(&self, put: &mut impl FnMut(&str, String)) {
         let (filter, _) = to_filter(&self.snarl);
-        if filter == Filter::new() {
+        if filter == Filter::usual() {
             return;
         }
         if let Ok(text) = toml::to_string(&filter) {
             put("node graph", text);
             put("node graph on", self.on.to_string());
+            put(HAS_SETTINGS, "true".into());
         }
     }
 
@@ -276,9 +293,10 @@ impl Boxes {
             return;
         };
         let wires = self.snarl.in_pin(input(end)).remotes;
+        let width = step_width(&step);
         let node = self.snarl.insert_node(at, step);
         if let Some(end) = self.snarl.get_node_info_mut(end) {
-            end.pos.x += APART;
+            end.pos.x += width;
         }
         for wire in wires {
             self.snarl.disconnect(wire, input(end));
@@ -289,14 +307,15 @@ impl Boxes {
     }
 
     /// Notice changes, so they can be undone.
-    fn remember(&mut self, filter: &Filter) {
-        if !same_logic(filter, &self.last) {
+    fn remember(&mut self, filter: &Filter, looks: Option<Looks>) {
+        let same_looks = self.last_looks.is_none() || looks == self.last_looks;
+        if !same_logic(filter, &self.last) || !same_looks {
             // Typing a word is one change, but a new box is always one of its own.
             let is_new = filter.boxes.len() != self.last.boxes.len()
                 || filter.wires != self.last.wires
                 || self.changed.elapsed() > TOGETHER;
             if is_new {
-                self.undo.push(self.last.clone());
+                self.undo.push((self.last.clone(), self.last_looks.clone()));
                 if self.undo.len() > MOST_UNDO {
                     self.undo.remove(0);
                 }
@@ -304,14 +323,26 @@ impl Boxes {
             self.changed = Instant::now();
         }
         self.last.clone_from(filter);
+        self.last_looks = looks;
     }
 
-    /// Take back the last change.
-    fn undo(&mut self) {
-        if let Some(filter) = self.undo.pop() {
-            self.snarl = to_snarl(&filter);
-            self.last = filter;
+    /// Take back the last change. Returns the settings to go back to.
+    fn undo(&mut self) -> Option<Looks> {
+        let (filter, looks) = self.undo.pop()?;
+        self.fit |= filter.boxes.len() != self.last.boxes.len();
+        self.snarl = to_snarl(&filter);
+        self.last = filter;
+        // Going back is no change to undo.
+        self.last_looks = None;
+        looks
+    }
+
+    /// Have a box for the axes, and bring it into view.
+    pub fn add_axes(&mut self) {
+        if !has(&self.snarl, &Step::Axes) {
+            self.add(Step::Axes);
         }
+        self.fit = true;
     }
 
     /// All boxes that a box leads to, directly or through others.
@@ -332,6 +363,7 @@ impl Boxes {
             return;
         };
         let (step, left) = (&taken.value, taken.pos.x);
+        let width = step_width(step);
         if step.inputs() == 1 && step.outputs() == 1 {
             let before = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
             let after = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
@@ -348,7 +380,7 @@ impl Boxes {
                 // What comes after moves up, to close the gap.
                 let next = after.iter().map(|to| self.snarl.get_node_info(to.node));
                 let next = next.flatten().map(|b| b.pos.x).reduce(f32::min);
-                let gap = next.map_or(0.0, |x| (x - left).clamp(0.0, APART));
+                let gap = next.map_or(0.0, |x| (x - left).clamp(0.0, width));
                 for id in self.after(node) {
                     if let Some(b) = self.snarl.get_node_info_mut(id) {
                         b.pos.x -= gap;
@@ -427,11 +459,12 @@ fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
 impl App {
     /// Work out the boxes again if anything they depend on changed.
     pub(super) fn update_boxes(&mut self) {
+        let looks = self.looks();
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
         };
         let (filter, ids) = to_filter(&self.boxes.snarl);
-        self.boxes.remember(&filter);
+        self.boxes.remember(&filter, looks);
         let begins = |start| filter.boxes.iter().any(|b| b.step == Step::Start(start));
         let pins = d.pins.list().iter().filter(|_| begins(Start::Pins));
         // A folder stands for all files in it.
@@ -495,20 +528,24 @@ impl App {
 
     /// The node graph, with buttons above it.
     pub(super) fn graph(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
+        let busy = self.busy();
+        let (Some(looks), Some(d)) = (self.looks(), &self.dataset) else {
+            return;
+        };
+        let mut go_back = None;
         let boxes = &mut self.boxes;
         ui.horizontal(|ui| {
             self.bottom.tabs(ui);
             ui.menu_button("Add", |ui| {
-                if let Some(step) = choose_step(ui, |_| true) {
+                if let Some(step) = choose_step(ui, |s| can_add(&boxes.snarl, s)) {
                     boxes.add(step);
                 }
             });
-            let undo = ui.add_enabled(!boxes.undo.is_empty(), egui::Button::new("Undo"));
+            let undo = ui.add_enabled(!busy && !boxes.undo.is_empty(), egui::Button::new("Undo"));
             let typing = ui.ctx().egui_wants_keyboard_input();
             let keys = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
-            if undo.clicked() || (!typing && ui.input_mut(|i| i.consume_shortcut(&keys))) {
-                boxes.undo();
+            if undo.clicked() || (!busy && !typing && ui.input_mut(|i| i.consume_shortcut(&keys))) {
+                go_back = boxes.undo();
             }
             let hint = "Brings every box into view. Double-clicking the background does too.";
             let fit = ui.add_enabled(
@@ -519,14 +556,24 @@ impl App {
                 boxes.fit = true;
             }
             ui.checkbox(&mut boxes.on, "Use it")
-                .on_hover_text("Untick to see everything again, and keep the boxes");
+                .on_hover_text("Untick to see every node again, and keep the boxes");
             ui.weak("Drag from dot to dot to connect. Right-click to add.");
         });
 
-        boxes.canvas = ui.available_rect_before_wrap();
+        let canvas = ui.available_rect_before_wrap();
+        // Filling the window, or not any more. Dragging the edge goes in smaller steps.
+        let is_resized = (canvas.height() - boxes.canvas.height()).abs() > MUCH_HIGHER;
+        boxes.fit |= is_resized;
+        boxes.canvas = canvas;
         let mut viewer = Viewer {
             network: &d.network,
             summaries: &d.summaries,
+            controls: Controls {
+                dataset: d,
+                looks: looks.clone(),
+                wish: None,
+                busy,
+            },
             outcomes: &boxes.outcomes,
             to_screen: &mut boxes.to_screen,
             canvas: boxes.canvas,
@@ -544,6 +591,7 @@ impl App {
         let canvas = SnarlWidget::new().id(id).style(style);
         canvas.show(&mut boxes.snarl, &mut viewer, ui);
         let mut removed = viewer.removed;
+        let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
 
         let is_over = ui.rect_contains_pointer(boxes.canvas);
         if is_over && !ui.ctx().egui_wants_keyboard_input() {
@@ -554,6 +602,15 @@ impl App {
         }
         for node in removed {
             boxes.take_out(node);
+        }
+        let ctx = ui.ctx().clone();
+        if let Some(before) = go_back {
+            self.apply_looks(&ctx, &before, true);
+        } else if chosen != looks {
+            self.apply_looks(&ctx, &chosen, false);
+        }
+        if let Some(wish) = wish {
+            self.grant(wish);
         }
     }
 
@@ -597,11 +654,35 @@ impl App {
     }
 }
 
+/// About how much room a box takes.
+fn room_for(step: &Step) -> egui::Vec2 {
+    match step {
+        Step::Axes | Step::Look => TALL_BOX,
+        _ => BOX,
+    }
+}
+
+/// How far after this box the next one goes.
+fn step_width(step: &Step) -> f32 {
+    room_for(step).x + APART - BOX.x
+}
+
+/// Whether there's a box that does this already.
+fn has(snarl: &Snarl<Step>, step: &Step) -> bool {
+    snarl.nodes().any(|s| s == step)
+}
+
+/// Whether another box like this makes sense. Settings are the same for every node, so
+/// one box for them is enough.
+fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
+    !step.is_settings() || !has(snarl, step)
+}
+
 /// Puts all boxes in the middle of the canvas, smaller if they need it.
 fn fitting(canvas: egui::Rect, snarl: &Snarl<Step>) -> TSTransform {
     let boxes = snarl
         .nodes_pos()
-        .map(|(at, _)| egui::Rect::from_min_size(at, BOX));
+        .map(|(at, step)| egui::Rect::from_min_size(at, room_for(step)));
     let Some(all) = boxes.reduce(|a, b| a.union(b)) else {
         return TSTransform::from_translation(canvas.center().to_vec2());
     };
@@ -635,6 +716,9 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
             Step::Show(Show::Colour([255, 215, 74])),
             "Fade, hide or colour",
         ),
+        (Step::Arrange, "What decides where nodes go"),
+        (Step::Axes, "Details for x, y and z, and for time"),
+        (Step::Look, "Colours, sizes and links, for all nodes"),
     ];
     let mut chosen = None;
     for (step, hint) in steps.into_iter().filter(|(step, _)| fits(step)) {
@@ -656,6 +740,9 @@ fn title(step: &Step) -> &'static str {
         Step::Grow(_) => "Follow Links",
         Step::Combine(_) => "Combine",
         Step::Invert => "Everything Else",
+        Step::Arrange => "Arrange",
+        Step::Axes => "Axes and Time",
+        Step::Look => "Look",
         Step::Show(_) => "Result",
     }
 }
@@ -664,6 +751,7 @@ fn title(step: &Step) -> &'static str {
 struct Viewer<'a> {
     network: &'a Network,
     summaries: &'a [Summary],
+    controls: Controls<'a>,
     outcomes: &'a HashMap<NodeId, Result<usize, String>>,
     to_screen: &'a mut TSTransform,
     canvas: egui::Rect,
@@ -773,6 +861,9 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "combine", how, &choices);
                 }
                 Step::Invert => {}
+                Step::Arrange => self.controls.arrange(ui),
+                Step::Axes => self.controls.axes(ui),
+                Step::Look => self.controls.look(ui),
                 Step::Show(show) => show_result(ui, show),
             }
             match (self.outcomes.get(&node), &snarl[node]) {
@@ -796,7 +887,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
     }
 
     fn show_graph_menu(&mut self, at: egui::Pos2, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
-        if let Some(step) = choose_step(ui, |_| true) {
+        if let Some(step) = choose_step(ui, |s| can_add(snarl, s)) {
             snarl.insert_node(at, step);
         }
     }
@@ -815,14 +906,14 @@ impl SnarlViewer<Step> for Viewer<'_> {
     ) {
         match from {
             AnyPins::Out(pins) => {
-                if let Some(step) = choose_step(ui, |s| s.inputs() > 0) {
+                if let Some(step) = choose_step(ui, |s| s.inputs() > 0 && can_add(snarl, s)) {
                     let node = snarl.insert_node(at, step);
                     let to = InPinId { node, input: 0 };
                     pins.iter().for_each(|&from| join(snarl, from, to));
                 }
             }
             AnyPins::In(pins) => {
-                if let Some(step) = choose_step(ui, |s| s.outputs() > 0) {
+                if let Some(step) = choose_step(ui, |s| s.outputs() > 0 && can_add(snarl, s)) {
                     let node = snarl.insert_node(at, step);
                     let from = OutPinId { node, output: 0 };
                     pins.iter().for_each(|&to| join(snarl, from, to));
@@ -843,7 +934,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) {
-        if ui.button("Duplicate").clicked() {
+        if !snarl[node].is_settings() && ui.button("Duplicate").clicked() {
             if let Some(old) = snarl.get_node_info(node) {
                 let (at, step) = (old.pos + egui::vec2(30.0, 30.0), old.value.clone());
                 snarl.insert_node(at, step);
@@ -1026,9 +1117,18 @@ fn dot() -> PinInfo {
     PinInfo::circle().with_fill(grey).with_wire_color(grey)
 }
 
-/// Whether a wire comes straight from a box that begins with everything.
+/// Whether a wire comes straight from a box that begins with everything, apart from
+/// boxes for settings on the way.
 fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
-    snarl[from.node] == Step::Start(Start::Everything)
+    let step = &snarl[from.node];
+    let input = InPinId {
+        node: from.node,
+        input: 0,
+    };
+    let before = || snarl.in_pin(input).remotes;
+    // Without wires, a box for settings passes on everything too.
+    *step == Step::Start(Start::Everything)
+        || (step.is_settings() && before().iter().all(|w| is_everything(snarl, *w)))
 }
 
 /// Connect two boxes, unless that would go round in a circle. A result takes any number
@@ -1059,6 +1159,11 @@ fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
 mod tests {
     use super::*;
 
+    /// Boxes with nothing between the start and the end.
+    fn plain() -> Boxes {
+        Boxes::new(Filter::new(), true)
+    }
+
     fn wires(boxes: &Boxes) -> Vec<(usize, usize, usize)> {
         let (filter, _) = to_filter(&boxes.snarl);
         assert_eq!(filter.check(), Ok(()));
@@ -1071,7 +1176,7 @@ mod tests {
 
     #[test]
     fn a_new_box_goes_before_the_end() {
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         assert_eq!(wires(&boxes), [(0, 1, 0)]);
         boxes.add(Step::Where(Where::default()));
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
@@ -1084,7 +1189,7 @@ mod tests {
 
     #[test]
     fn wires_replace_each_other_and_never_loop() {
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         boxes.add(Step::Invert);
         boxes.add(Step::Start(Start::Pins));
         let ids = to_filter(&boxes.snarl).1;
@@ -1104,7 +1209,7 @@ mod tests {
 
     #[test]
     fn results_take_several_wires() {
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         let loose = [Step::Start(Start::Pins), Step::Start(Start::Selection)];
         loose.into_iter().for_each(|step| boxes.add(step));
         let ids = to_filter(&boxes.snarl).1;
@@ -1138,7 +1243,7 @@ mod tests {
 
     #[test]
     fn taking_out_one_branch_leaves_the_other() {
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         boxes.add(Step::Where(Where::default()));
         let start = to_filter(&boxes.snarl).1[0];
         let end = to_filter(&boxes.snarl).1[1];
@@ -1187,12 +1292,49 @@ mod tests {
 
         let nonsense = [("node graph".to_string(), "boxes = 3".to_string())];
         let usual = Boxes::restore(&nonsense.into());
-        assert_eq!(to_filter(&usual.snarl).0, Filter::new());
+        assert_eq!(to_filter(&usual.snarl).0, Filter::usual());
+    }
+
+    #[test]
+    fn older_projects_get_boxes_for_settings() {
+        let mut boxes = plain();
+        boxes.pick(&Pick::Folder("src".into()));
+        let mut view = view_of(&boxes);
+        // Taken out on purpose, they stay out.
+        assert_eq!(wires(&Boxes::restore(&view)).len(), 2);
+        view.remove(HAS_SETTINGS);
+        let boxes = Boxes::restore(&view);
+        assert_eq!(wires(&boxes).len(), 4);
+        assert!(boxes.is_picked(&Pick::Folder("src".into())));
+    }
+
+    #[test]
+    fn everything_gives_way_behind_settings_too() {
+        let mut boxes = Boxes::default();
+        let ids = to_filter(&boxes.snarl).1;
+        let (end, look) = (ids[1], ids[3]);
+        assert_eq!(boxes.snarl[look], Step::Look);
+        let filter = boxes.snarl.insert_node(egui::Pos2::ZERO, Step::Invert);
+        let out = |node| OutPinId { node, output: 0 };
+        let input = |node| InPinId { node, input: 0 };
+        join(&mut boxes.snarl, out(look), input(filter));
+        join(&mut boxes.snarl, out(filter), input(end));
+        assert_eq!(boxes.snarl.in_pin(input(end)).remotes, [out(filter)]);
+    }
+
+    #[test]
+    fn one_box_for_each_kind_of_setting() {
+        let mut boxes = Boxes::default();
+        assert!(!can_add(&boxes.snarl, &Step::Look));
+        assert!(can_add(&boxes.snarl, &Step::Axes) && can_add(&boxes.snarl, &Step::Invert));
+        boxes.add_axes();
+        boxes.add_axes();
+        assert_eq!(to_filter(&boxes.snarl).0.boxes.len(), 5);
     }
 
     #[test]
     fn taking_out_a_box_joins_those_beside_it() {
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         boxes.add(Step::Invert);
         boxes.add(Step::Where(Where::default()));
         let ids = to_filter(&boxes.snarl).1;
@@ -1208,12 +1350,12 @@ mod tests {
 
     #[test]
     fn undo_takes_back_one_change() {
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         boxes.add(Step::Invert);
-        boxes.remember(&to_filter(&boxes.snarl).0);
+        boxes.remember(&to_filter(&boxes.snarl).0, None);
         let node = to_filter(&boxes.snarl).1[0];
         boxes.take_out(node);
-        boxes.remember(&to_filter(&boxes.snarl).0);
+        boxes.remember(&to_filter(&boxes.snarl).0, None);
         assert_eq!(wires(&boxes).len(), 1);
         boxes.undo();
         assert_eq!(wires(&boxes).len(), 2);
@@ -1229,7 +1371,7 @@ mod tests {
 
     #[test]
     fn picks_from_lists_become_boxes() {
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         let folder = |path: &str| Pick::Folder(path.into());
         let community = |name: &str| Pick::Community("found community".into(), name.into());
         boxes.pick(&folder("src"));
@@ -1264,7 +1406,7 @@ mod tests {
     #[test]
     fn picks_leave_earlier_boxes_alone() {
         let folder = |path: &str| Pick::Folder(path.into());
-        let mut boxes = Boxes::default();
+        let mut boxes = plain();
         boxes.pick(&folder("src"));
         boxes.add(Step::Grow(Grow {
             along: Follow::NeededBy,

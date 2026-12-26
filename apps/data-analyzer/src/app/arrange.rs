@@ -3,13 +3,11 @@
 
 use std::time::Instant;
 
-use da_analysis::axes::Part;
-use da_core::Values;
 use eframe::egui;
 use glam::Vec2;
 
 use super::App;
-use crate::dataset::{Along, Arrangement, Dataset};
+use crate::dataset::{Along, Arrangement};
 use crate::jobs::LayoutJob;
 use crate::timeline::Timeline;
 
@@ -39,6 +37,25 @@ impl App {
         // Coordinates don't matter now, so neither does a lack of them.
         d.set_missing(vec![false; d.positions.len()]);
         self.recolour();
+    }
+
+    /// Put nodes back where they were before links stopped deciding that. If those
+    /// places are gone, let the links decide again.
+    pub(super) fn back_to_links(&mut self, ctx: &egui::Context) {
+        let places = self.link_places.take();
+        let Some(d) = &mut self.dataset else { return };
+        match places.filter(|p| p.len() == d.positions.len()) {
+            Some(places) => {
+                let from = d.positions.clone();
+                self.layout = None;
+                d.arrangement = Arrangement::Links;
+                d.along = [Along::Links; 3];
+                d.set_missing(vec![false; places.len()]);
+                d.move_to(places);
+                self.start_moving(from);
+            }
+            None => self.arrange_by_links(ctx),
+        }
     }
 
     /// Leave out nodes without links, or show them again.
@@ -151,60 +168,6 @@ impl App {
         self.nodes_moved = true;
         self.stale = true;
         !done
-    }
-
-    /// Choosing what decides x, y, z and time.
-    pub(super) fn axes_section(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        let is_on_axes = d.arrangement == Arrangement::Axes;
-        let mut along = d.along;
-        let mut spread = d.spread;
-        for (i, (name, choice)) in ["x", "y", "z"].iter().zip(&mut along).enumerate() {
-            ui.horizontal(|ui| {
-                axis_choice(ui, d, name, choice, i);
-            });
-        }
-        ui.checkbox(&mut spread, "Pull apart nodes at the same spot");
-        let mut changed = along != d.along || (is_on_axes && spread != d.spread);
-        if let Some((lat, lon)) = d.coordinates
-            && ui.button("Flat map").clicked()
-        {
-            let column = |column| Along::Column {
-                column,
-                part: Part::Whole,
-                log: false,
-            };
-            along = [column(lon), column(lat), Along::Flat];
-            changed = true;
-        }
-
-        let now = self.timeline.as_ref().map(|t| t.column);
-        let mut chosen = now;
-        // With versions, going through those is what time is.
-        if d.several_versions().is_none() {
-            ui.label("Time");
-            egui::ComboBox::from_id_salt("time")
-                .width(190.0)
-                .selected_text(now.map_or("not used", |c| &d.network.columns[c].name))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut chosen, None, "not used");
-                    for (i, column) in d.network.columns.iter().enumerate() {
-                        if !matches!(column.values, Values::Text(_)) {
-                            ui.selectable_value(&mut chosen, Some(i), &column.name);
-                        }
-                    }
-                });
-        }
-
-        if let Some(d) = &mut self.dataset {
-            d.spread = spread;
-        }
-        if chosen != now {
-            self.set_time(chosen);
-        }
-        if changed {
-            self.arrange_on_axes(&ui.ctx().clone(), along);
-        }
     }
 
     /// Use a column as time, or none.
@@ -360,67 +323,5 @@ impl App {
                 }
             }
         }
-    }
-}
-
-/// A picker for what decides one axis.
-fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i: usize) {
-    let title = |column: usize, part: Part| {
-        let name = &d.network.columns[column].name;
-        match part {
-            Part::Whole => name.clone(),
-            _ => format!("{name}: {}", part.word()),
-        }
-    };
-    let shown = match *choice {
-        _ if d.arrangement == Arrangement::Globe => "on a globe".into(),
-        _ if d.arrangement == Arrangement::Scattered => "at random".into(),
-        Along::Flat => "flat".into(),
-        Along::Links => "from links".into(),
-        Along::Column { column, part, .. } => title(column, part),
-    };
-    // Going by the column alone, since the scale has its own tick box.
-    let is_chosen = |c: usize, p: Part| matches!(*choice, Along::Column { column, part, .. } if (column, part) == (c, p));
-    let mut picked = None;
-    egui::ComboBox::new(("axis", i), name)
-        .width(190.0)
-        .truncate()
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            if ui
-                .selectable_label(*choice == Along::Flat, "flat")
-                .clicked()
-            {
-                picked = Some(Along::Flat);
-            }
-            if !d.draw_links.is_empty()
-                && ui
-                    .selectable_label(*choice == Along::Links, "from links")
-                    .clicked()
-            {
-                picked = Some(Along::Links);
-            }
-            for (column, c) in d.network.columns.iter().enumerate() {
-                let parts = match c.values {
-                    Values::Time(_) => &Part::ALL[..],
-                    _ => &Part::ALL[..1],
-                };
-                for &part in parts {
-                    let chosen = is_chosen(column, part);
-                    if ui.selectable_label(chosen, title(column, part)).clicked() && !chosen {
-                        let log = d.suits_log(column);
-                        picked = Some(Along::Column { column, part, log });
-                    }
-                }
-            }
-        });
-    if let Some(picked) = picked {
-        *choice = picked;
-    }
-    if let Along::Column { column, log, .. } = choice
-        && matches!(d.network.columns[*column].values, Values::Number(_))
-    {
-        ui.checkbox(log, "log")
-            .on_hover_text("Makes each power of ten equally long. Only shows values above 0.");
     }
 }

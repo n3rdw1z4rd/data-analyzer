@@ -926,7 +926,7 @@ impl Dataset {
     }
 
     /// The reverse of [`Self::write_along`]. Anything senseless is flat.
-    fn read_along(&self, text: &str) -> Along {
+    pub fn read_along(&self, text: &str) -> Along {
         if text == "links" {
             return Along::Links;
         }

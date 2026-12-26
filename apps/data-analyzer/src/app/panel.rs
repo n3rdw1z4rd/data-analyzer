@@ -1,11 +1,10 @@
 //! What the panels and the card about a node have in them.
 
-use da_core::{Kind, Values};
+use da_core::Kind;
 use da_io::Rows;
 use eframe::egui;
 
 use super::App;
-use super::rule::with_commas;
 use crate::bench::Bench;
 use crate::dataset::{Arrangement, Source};
 use crate::pins::Spot;
@@ -103,80 +102,6 @@ impl App {
                 .on_hover_text("Keeps movement smooth. All links come back when it stops.");
             ui.checkbox(&mut self.vsync, "Match the display's refresh rate");
         });
-    }
-
-    /// Which number decides the nodes' sizes.
-    pub(super) fn size_choice(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &mut self.dataset else { return };
-        let columns = &d.network.columns;
-        let mut chosen = d.size_by;
-        let shown = chosen.map_or("links", |c| &columns[c].name);
-        ui.label("Size by");
-        egui::ComboBox::from_id_salt("size by")
-            .selected_text(shown)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut chosen, None, "links");
-                for (i, column) in columns.iter().enumerate() {
-                    if matches!(column.values, Values::Number(_)) {
-                        ui.selectable_value(&mut chosen, Some(i), &column.name);
-                    }
-                }
-            });
-        if chosen != d.size_by {
-            d.size_by = chosen;
-            d.resize();
-            self.recolour();
-        }
-    }
-
-    /// Whether to show nodes without links, if there are nodes of both kinds.
-    pub(super) fn unlinked_choice(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        if d.unlinked == 0 || d.draw_links.is_empty() {
-            return;
-        }
-        let mut hide = d.hides_unlinked();
-        let title = format!("Hide {} without links", with_commas(d.unlinked as u64));
-        let hint = "Also keeps them out of the way when laying out by links";
-        let choice = ui.add_enabled(!self.busy(), egui::Checkbox::new(&mut hide, title));
-        if choice.on_hover_text(hint).changed() {
-            self.hide_unlinked(&ui.ctx().clone(), hide);
-        }
-    }
-
-    /// Which detail decides the nodes' colours.
-    pub(super) fn colour_choice(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        let columns = &d.network.columns;
-        // Either what's different between versions, or a column.
-        let now = (self.colouring.by_change, self.colouring.column);
-        let mut chosen = now;
-        let shown = match chosen {
-            (true, _) => "what's different",
-            (_, Some(c)) => &columns[c].name,
-            (_, None) => "nothing",
-        };
-        ui.label("Colour by");
-        egui::ComboBox::from_id_salt("colour by")
-            .selected_text(shown)
-            .show_ui(ui, |ui| {
-                if d.compared().is_some() {
-                    ui.selectable_value(&mut chosen, (true, None), "what's different");
-                }
-                ui.selectable_value(&mut chosen, (false, None), "nothing");
-                for (i, column) in columns.iter().enumerate() {
-                    if matches!(column.values, Values::Text(_)) {
-                        ui.selectable_value(&mut chosen, (false, Some(i)), &column.name);
-                    }
-                }
-            });
-        if chosen != now {
-            self.colouring = match chosen {
-                (true, _) => d.colouring_by_change(),
-                (false, column) => d.colouring(column),
-            };
-            self.recolour();
-        }
     }
 
     /// Say why a node can't be seen, if it can't.

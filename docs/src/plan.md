@@ -284,7 +284,8 @@ Real data often has no links. Finding them comes before analysing them.
        legend that chooses the colours, and names only for nodes that can be seen.
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
        filtered by.
-     - Boxes for arranging, axes and time, and looks, instead of the bar and a menu.
+     - **Done:** boxes for arranging, axes and time, and looks, instead of the bar and a menu. Their
+       settings are for the whole network, not only for what's wired into them.
      - Boxes for the tools, instead of the panel on the left.
    - Plugins: boxes that people write themselves, after the built-in ones, so that both use the
      same interface. A plugin takes in nodes and passes on nodes, or new details for them. Lua
