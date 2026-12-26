@@ -19,6 +19,8 @@ const PICK_REACH: u32 = 6;
 const PICK_SIZE: u32 = PICK_REACH * 2 + 1;
 /// Texture rows are padded to this many bytes when copied to a buffer.
 const PICK_ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+/// The longest side of the picture that tells which nodes can be seen, in pixels.
+const LOOK_SIZE: u32 = 1024;
 const NONE: u32 = u32::MAX;
 
 /// How one node looks. The shader reads this layout directly.
@@ -235,6 +237,28 @@ impl Readback {
     }
 }
 
+/// A picture of which node is where, to tell which can be seen.
+struct Look {
+    size: [u32; 2],
+    ids: wgpu::Texture,
+    depth: wgpu::TextureView,
+    readback: Readback,
+}
+
+impl Look {
+    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+        let none = wgpu::TextureUsages::empty();
+        let copied = wgpu::TextureUsages::COPY_SRC;
+        let bytes = u64::from(row_bytes(size[0])) * u64::from(size[1]);
+        Self {
+            size,
+            ids: texture(device, "look", size, 1, PICK, copied),
+            depth: view_of(&texture(device, "look depth", size, 1, DEPTH, none)),
+            readback: Readback::new(device, "look", bytes),
+        }
+    }
+}
+
 /// Measures how long the GPU takes, on GPUs that can tell.
 struct Timer {
     queries: wgpu::QuerySet,
@@ -272,6 +296,8 @@ pub struct NetworkRenderer {
     pick_readback: Readback,
     /// The network changed since the pick started, so its answer means nothing.
     pick_stale: bool,
+    look: Option<Look>,
+    look_stale: bool,
     timer: Option<Timer>,
     gpu_ms: Option<f32>,
     network: Option<Network>,
@@ -486,6 +512,8 @@ impl NetworkRenderer {
             pick_depth: view_of(&texture(device, "pick depth", pick_size, 1, DEPTH, none)),
             pick_readback: Readback::new(device, "pick", (PICK_ROW * PICK_SIZE) as u64),
             pick_stale: false,
+            look: None,
+            look_stale: false,
             timer,
             gpu_ms: None,
             network: None,
@@ -562,6 +590,7 @@ impl NetworkRenderer {
             styles,
         });
         self.pick_stale = true;
+        self.look_stale = true;
         Ok(())
     }
 
@@ -573,6 +602,7 @@ impl NetworkRenderer {
         {
             queue.write_buffer(&net.positions, 0, bytemuck::cast_slice(positions));
             self.pick_stale = true;
+            self.look_stale = true;
         }
     }
 
@@ -738,9 +768,9 @@ impl NetworkRenderer {
         input: &FrameInput,
         at: [f32; 2],
     ) -> bool {
-        let Some(net) = &self.network else {
+        if self.network.is_none() {
             return false;
-        };
+        }
         if self.pick_readback.pending.is_some() {
             return false;
         }
@@ -752,12 +782,30 @@ impl NetworkRenderer {
         };
         let view = ViewUniform::new(&input).around(at.into());
         queue.write_buffer(&self.pick_view, 0, bytemuck::bytes_of(&view));
+        let buffer = &self.pick_readback.buffer;
+        self.draw_ids(device, queue, &self.pick_ids, &self.pick_depth, buffer);
+        self.pick_readback.start();
+        self.pick_stale = false;
+        true
+    }
+
+    /// Draw every node's id into a texture, and copy that to a buffer. Where from is
+    /// up to what's in `pick_view`.
+    fn draw_ids(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        ids: &wgpu::Texture,
+        depth: &wgpu::TextureView,
+        buffer: &wgpu::Buffer,
+    ) {
+        let Some(net) = &self.network else { return };
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("pick"),
+                label: Some("ids"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view_of(&self.pick_ids),
+                    view: &view_of(ids),
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -766,7 +814,7 @@ impl NetworkRenderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.pick_depth,
+                    view: depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(0.0),
                         store: wgpu::StoreOp::Discard,
@@ -782,21 +830,68 @@ impl NetworkRenderer {
             pass.draw(0..6, 0..net.node_count);
         }
         encoder.copy_texture_to_buffer(
-            self.pick_ids.as_image_copy(),
+            ids.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
-                buffer: &self.pick_readback.buffer,
+                buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(PICK_ROW),
+                    bytes_per_row: Some(row_bytes(ids.width())),
                     rows_per_image: None,
                 },
             },
-            self.pick_ids.size(),
+            ids.size(),
         );
         queue.submit([encoder.finish()]);
-        self.pick_readback.start();
-        self.pick_stale = false;
+    }
+
+    /// Start finding out which nodes can be seen, and aren't behind others. The answer
+    /// comes from [`Self::take_look`]. Does nothing and returns `false` while an
+    /// earlier look is still running.
+    pub fn start_look(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        input: &FrameInput,
+    ) -> bool {
+        if self.network.is_none() || self.is_looking() {
+            return false;
+        }
+        // A smaller picture tells as much, and takes less time to go through.
+        let longest = input.size[0].max(input.size[1]).max(1);
+        let scale = (LOOK_SIZE as f32 / longest as f32).min(1.0);
+        let input = FrameInput {
+            selected: None,
+            size: input
+                .size
+                .map(|v| ((v as f32 * scale) as u32).clamp(1, LOOK_SIZE)),
+            ..*input
+        };
+        let look = match self.look.take() {
+            Some(look) if look.size == input.size => look,
+            _ => Look::new(device, input.size),
+        };
+        let view = ViewUniform::new(&input);
+        queue.write_buffer(&self.pick_view, 0, bytemuck::bytes_of(&view));
+        self.draw_ids(device, queue, &look.ids, &look.depth, &look.readback.buffer);
+        // Rust: `insert` puts it back and lends it out again.
+        self.look.insert(look).readback.start();
+        self.look_stale = false;
         true
+    }
+
+    /// The nodes that were seen, once, with the part of the picture that each takes
+    /// up, from 0 to 1. Largest first.
+    pub fn take_look(&mut self) -> Option<Vec<(u32, f32)>> {
+        let look = self.look.as_mut()?;
+        let bytes = look.readback.take()?;
+        let nodes = self.network.as_ref()?.node_count;
+        (!self.look_stale).then(|| count_ids(&bytes, look.size, nodes))
+    }
+
+    /// Whether a look is running, so the app should keep checking.
+    pub fn is_looking(&self) -> bool {
+        let look = self.look.as_ref();
+        look.is_some_and(|l| l.readback.pending.is_some())
     }
 
     /// The finished pick, once: `Some(None)` means nothing was there. `None`
@@ -832,6 +927,30 @@ impl NetworkRenderer {
     pub fn take_gpu_ms(&mut self) -> Option<f32> {
         self.gpu_ms.take()
     }
+}
+
+/// Bytes in a row of 4-byte pixels, padded as copying to a buffer needs.
+fn row_bytes(width: u32) -> u32 {
+    (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+}
+
+/// How much of a picture each node takes up, largest first.
+fn count_ids(bytes: &[u8], [width, height]: [u32; 2], nodes: u32) -> Vec<(u32, f32)> {
+    let mut counts = vec![0u32; nodes as usize];
+    for row in bytes.chunks(row_bytes(width) as usize) {
+        for pixel in row[..width as usize * 4].as_chunks().0 {
+            // Ids are stored plus one; zero is empty.
+            let id = u32::from_ne_bytes(*pixel) as usize;
+            if let Some(count) = id.checked_sub(1).and_then(|n| counts.get_mut(n)) {
+                *count += 1;
+            }
+        }
+    }
+    let mut seen: Vec<(u32, u32)> = (0..nodes).zip(counts).filter(|(_, c)| *c > 0).collect();
+    seen.sort_unstable_by_key(|&(node, count)| (std::cmp::Reverse(count), node));
+    let all = (width * height) as f32;
+    let share = |(node, count)| (node, count as f32 / all);
+    seen.into_iter().map(share).collect()
 }
 
 /// The id closest to the middle of the picking texture.

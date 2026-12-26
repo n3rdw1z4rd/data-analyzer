@@ -8,7 +8,7 @@ use crate::pins::Spot;
 use crate::rescue;
 
 /// The colour of pins, in the 3D view and beside notes.
-const GOLD: egui::Color32 = egui::Color32::from_rgb(0xff, 0xd7, 0x4a);
+pub(super) const GOLD: egui::Color32 = egui::Color32::from_rgb(0xff, 0xd7, 0x4a);
 
 /// What to do once unsaved pins are dealt with.
 pub(super) enum Leaving {
@@ -73,12 +73,8 @@ impl App {
         d.pins.add(Spot::Node(node), why.unwrap_or_default());
     }
 
-    /// Pin or unpin the selected node, and write notes for it and its links.
+    /// Notes for the selected node and its links, with a way to unpin them.
     pub(super) fn node_pins(&mut self, ui: &mut egui::Ui, node: u32) {
-        let Some(d) = &self.dataset else { return };
-        if d.pins.on(Spot::Node(node)).is_none() && ui.button("Pin").clicked() {
-            self.pin(node);
-        }
         let Some(d) = &mut self.dataset else { return };
         let spots: Vec<Spot> = d.pins.list().iter().map(|p| p.spot).collect();
         for spot in spots.into_iter().filter(|s| s.touches(node)) {

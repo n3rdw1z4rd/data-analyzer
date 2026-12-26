@@ -393,6 +393,49 @@ fn refuses_bad_networks_and_draws_empty_ones() {
 }
 
 #[test]
+fn sees_only_nodes_that_nothing_covers() {
+    let Some(mut g) = gpu() else { return };
+    let nodes = [
+        [-20.0, 0.0, 0.0, 0.0],
+        // Right behind the first, and smaller on screen.
+        [-22.0, 0.0, -10.0, 0.0],
+        [20.0, 0.0, 0.0, 0.0],
+        // Nowhere near the view.
+        [900.0, 0.0, 0.0, 0.0],
+        // Hidden by having no opacity.
+        [0.0, 15.0, 0.0, 0.0],
+    ];
+    let mut styles = [RED; 5];
+    styles[1].radius = 1.0;
+    styles[2].radius = 2.0;
+    styles[4].color[3] = 0;
+    g.load(&nodes, &styles, &[]);
+    let mut look = |input: &FrameInput| {
+        assert!(g.renderer.start_look(&g.device, &g.queue, input));
+        assert!(g.renderer.is_looking());
+        g.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        g.renderer.take_look().expect("finished")
+    };
+    // A selected node is drawn in front, but doesn't cover others here.
+    let selected = FrameInput {
+        selected: Some(2),
+        ..input()
+    };
+    let seen = look(&selected);
+    assert_eq!(seen.iter().map(|s| s.0).collect::<Vec<_>>(), [0, 2]);
+    // Shares are of the whole picture, so they don't change with its size.
+    let large = FrameInput {
+        size: SIZE.map(|v| v * 10),
+        ..input()
+    };
+    let scaled = look(&large);
+    assert_eq!(scaled.len(), 2);
+    for (a, b) in seen.iter().zip(&scaled) {
+        assert!((a.1 / b.1 - 1.0).abs() < 0.15, "{a:?} {b:?}");
+    }
+}
+
+#[test]
 fn a_new_network_cancels_the_running_pick() {
     let Some(mut g) = gpu() else { return };
     g.load(&[[0.0; 4]], &[RED], &[]);

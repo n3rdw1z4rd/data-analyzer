@@ -4,7 +4,7 @@
 use eframe::egui::{self, AtomExt, Key, KeyboardShortcut, Modifiers};
 
 use super::App;
-use super::boxes::Tab;
+use super::bottom::Tab;
 use super::tools::Tool;
 use crate::dataset::Source;
 
@@ -32,8 +32,8 @@ pub(super) enum Command {
     ByFolder,
     OnGlobe,
     InLayers,
-    /// Show the node graph at the bottom.
-    NodeGraph,
+    /// Show one of the tabs at the bottom.
+    Tab(Tab),
     /// Show one of the tools on the left.
     Show(Tool),
     Guide,
@@ -44,7 +44,8 @@ pub(super) enum Command {
 pub(super) enum Switch {
     Tools,
     Selection,
-    Table,
+    Bottom,
+    Fill,
     Legend,
     Names,
     FrameSelection,
@@ -102,9 +103,15 @@ const MENUS: &[(&str, &[Item])] = &[
             Line,
             Do(C::Toggle(Switch::Tools)),
             Do(C::Toggle(Switch::Selection)),
-            Do(C::Toggle(Switch::Table)),
+            Do(C::Toggle(Switch::Bottom)),
+            Do(C::Toggle(Switch::Fill)),
             Do(C::Toggle(Switch::Legend)),
             Do(C::Toggle(Switch::Names)),
+            Line,
+            Do(C::Tab(Tab::Network)),
+            Do(C::Tab(Tab::Table)),
+            Do(C::Tab(Tab::Graph)),
+            Do(C::Tab(Tab::Timeline)),
             Line,
             Do(C::Show(Tool::Drawing)),
         ],
@@ -123,17 +130,12 @@ const MENUS: &[(&str, &[Item])] = &[
     (
         "Analyze",
         &[
-            Do(C::Show(Tool::Network)),
             Do(C::Show(Tool::Files)),
             Line,
-            Do(C::NodeGraph),
             Do(C::Show(Tool::Communities)),
             Do(C::Show(Tool::KeyNodes)),
             Do(C::Show(Tool::Odd)),
             Do(C::Show(Tool::Dependencies)),
-            Do(C::Show(Tool::Compare)),
-            Line,
-            Do(C::Show(Tool::Pins)),
         ],
     ),
     (
@@ -165,8 +167,9 @@ impl Command {
             C::Fit => "Fit",
             C::Toggle(switch) => match switch {
                 Switch::Tools => "Tool Panel",
-                Switch::Selection => "Selection Panel",
-                Switch::Table => "Table and Node Graph",
+                Switch::Selection => "Selection Card",
+                Switch::Bottom => "Bottom Panel",
+                Switch::Fill => "Fill the Window With It",
                 Switch::Legend => "Legend",
                 Switch::Names => "Names",
                 Switch::FrameSelection => "Frame the Selection",
@@ -176,7 +179,7 @@ impl Command {
             C::ByFolder => "By Folder",
             C::OnGlobe => "On a Globe",
             C::InLayers => "In Layers",
-            C::NodeGraph => "Node Graph",
+            C::Tab(tab) => tab.title(),
             C::Show(tool) => tool.title(),
             C::Guide => "Guide on the Web",
         }
@@ -196,7 +199,7 @@ impl Command {
             C::SaveAs => shift(Key::S),
             C::Quit => command(Key::Q),
             C::Find => command(Key::F),
-            C::NodeGraph => command(Key::G),
+            C::Tab(Tab::Graph) => command(Key::G),
             C::Toggle(Switch::Tools) => command(Key::B),
             _ => None,
         }
@@ -292,8 +295,9 @@ impl App {
     fn is_on(&self, switch: Switch) -> bool {
         match switch {
             Switch::Tools => self.show_tools,
-            Switch::Selection => self.show_selection,
-            Switch::Table => self.show_table,
+            Switch::Selection => self.card.shown,
+            Switch::Bottom => self.bottom.shown,
+            Switch::Fill => self.bottom.fills,
             Switch::Legend => self.show_legend,
             Switch::Names => self.show_names,
             Switch::FrameSelection => self.auto_frame,
@@ -310,6 +314,7 @@ impl App {
             C::Quit
             | C::Guide
             | C::Toggle(_)
+            | C::Tab(_)
             | C::Show(Tool::Controls | Tool::Speed | Tool::Drawing) => return Ok(()),
             C::Open | C::OpenFolder | C::Show(Tool::Sample) => {
                 return need(!self.busy(), "Wait until the file is open or saved");
@@ -364,13 +369,9 @@ impl App {
             C::SaveAs => self.save(ctx, true),
             // Asks about unsaved pins first.
             C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            C::NodeGraph => {
-                self.show_table = true;
-                self.tab = Tab::Graph;
-            }
+            C::Tab(tab) => self.show_tab(tab),
             C::Find => {
-                self.show_table = true;
-                self.tab = Tab::Table;
+                self.show_tab(Tab::Table);
                 if let Some(table) = &mut self.table {
                     table.focus_search = true;
                 }
@@ -380,14 +381,14 @@ impl App {
                 if let Some(node) = self.selected {
                     self.pin(node);
                     // That's where its note is.
-                    self.show_selection = true;
+                    (self.card.shown, self.card.open) = (true, true);
                 }
             }
             C::BringBackPin => {
                 if let Some(d) = &mut self.dataset {
                     d.pins.undo();
                 }
-                self.show_tool(Tool::Pins);
+                self.show_tab(Tab::Network);
             }
             C::CopyPins => {
                 if let Some(d) = &self.dataset {
@@ -399,14 +400,18 @@ impl App {
             C::Toggle(switch) => {
                 let on = match switch {
                     Switch::Tools => &mut self.show_tools,
-                    Switch::Selection => &mut self.show_selection,
-                    Switch::Table => &mut self.show_table,
+                    Switch::Selection => &mut self.card.shown,
+                    Switch::Bottom => &mut self.bottom.shown,
+                    Switch::Fill => &mut self.bottom.fills,
                     Switch::Legend => &mut self.show_legend,
                     Switch::Names => &mut self.show_names,
                     Switch::FrameSelection => &mut self.auto_frame,
                     Switch::Orbit => &mut self.turning,
                 };
                 *on = !*on;
+                if switch == Switch::Fill && self.bottom.fills {
+                    self.bottom.shown = true;
+                }
             }
             C::ByLinks => self.arrange_by_links(ctx),
             C::ByFolder => self.arrange_in_folders(),
@@ -482,6 +487,17 @@ mod tests {
         let at = |command| all.iter().position(|(c, _)| *c == command);
         assert!(at(C::OpenFolder) < at(C::Open));
         assert!(at(C::SaveAs) < at(C::Save));
+    }
+
+    #[test]
+    fn every_tab_is_in_a_menu() {
+        for tab in Tab::ALL {
+            let mut items = MENUS.iter().flat_map(|(_, items)| items.iter());
+            assert!(
+                items.any(|i| matches!(i, Do(Command::Tab(t)) if *t == tab)),
+                "{tab:?}"
+            );
+        }
     }
 
     #[test]

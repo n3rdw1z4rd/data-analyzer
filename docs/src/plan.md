@@ -271,6 +271,12 @@ Real data often has no links. Finding them comes before analysing them.
      for 100,000 nodes and 500,000 links, on the build machine, before drawing.
    - **Done:** choosing a folder, a community, a circle or what a node needs is one of those
      boxes, so there's one filter instead of two.
+   - Nearly everything about the data moves in there: tools, colours and arranging become boxes, so a
+     tool works on whatever is wired into it, and a project keeps how it got its results.
+     - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
+       legend that chooses the colours, and names only for nodes that can be seen.
+     - Boxes for arranging, axes and time, and looks, instead of the bar and a menu.
+     - Boxes for the tools, instead of the panel on the left.
 6. Later: reports on whatever is selected or passes the node graph, for any kind of data.
 7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 

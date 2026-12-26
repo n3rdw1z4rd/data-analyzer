@@ -18,19 +18,27 @@ Downloading it needs a GitHub account.
 ## Find your way around
 
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
-- **The bar below them** decides how the network looks: colours, sizes, and which links show.
-- **The panel on the left** shows one tool at a time. Choose another from the **Analyze** menu, or
+- **The bar below them** decides how large nodes are, and which links show.
+- **The legend** in the corner tells what the colours mean. Choose what decides them there too.
+  It shows the main colours until you open it.
+- **The panel on the left** opens when you choose a tool, and shows one at a time. Choose another from the **Analyze** menu, or
   from the tool's name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
   brings it back.
-- **The panel on the right** is about the selected node.
-- **The panel at the bottom** has two tabs: the table, and the
-  [node graph](#filter-with-the-node-graph).
+- **The card** is about the selected node, with a line to it. Drag it wherever it's out of the way.
+  **More** shows everything there is to know.
+- **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
+  pins. **Table** lists the nodes. **Node Graph** is for [filtering](#filter-with-the-node-graph).
+  **Timeline** is for [versions](#go-through-a-networks-history) and
+  [time](#move-through-time). **Larger** fills the window with it.
 - **The line at the bottom** says what's going on, and what's hidden.
 
-The table and the strips for time and versions run the full width of the window. Drag the
-table's upper edge to give it more or less room; the panels at the sides follow.
+Drag the upper edge of the panel at the bottom to give it more or less room. With something to
+play, a slim row above it does that whichever tab you're in.
 
-The **View** menu shows or hides each of these panels, the table, the names and the legend.
+Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
+when the view stops moving. Click a name to select its node.
+
+The **View** menu shows or hides the panels, the card, the names and the legend.
 
 ## Open your own data
 
@@ -126,8 +134,8 @@ Nothing in a repository is run or changed.
 - **Hidden pairs** change together although neither imports the other. Click one to see
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
-- **Selection** lists what a file imports, what imports it, and its commits.
-- **The strip** below the 3D view replays the history by day, week, month or longer,
+- **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
+- **Play**, below the 3D view, replays the history by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -159,13 +167,13 @@ A network can have several versions, such as a project's dependencies over the y
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
-A strip under the 3D view then shows how much each version changed. **Play** goes through
-them. Click or drag on the strip to go to any, or press the left and right arrow keys to go
+The row under the 3D view then shows how much each version changed. **Play** goes through
+them. Click or drag on the row to go to any, or press the left and right arrow keys to go
 one at a time. Nodes stay in the same place, so you can see what comes and goes.
 
 Everything else is about the version you're looking at: the table, the links and what you
 find. When you go to another one, what you found is marked as out of date; find it again
-to see how it differs. **Selection** tells in which versions a node was.
+to see how it differs. **More** on a node's card tells in which versions a node was.
 
 - From Git it follows the branch you're on. What came in with a merge is one version.
 - A file that was renamed has its history only since then.
@@ -175,13 +183,13 @@ to see how it differs. **Selection** tells in which versions a node was.
 
 ### Compare two versions
 
-Tick **Compare with** to see what's different between the version you're looking at and
+In the **Timeline** tab, tick **Compare with** to see what's different between the version you're looking at and
 another. Type that one's number, choose **The one before**, or hold Shift and click on the
-strip. It stays the same while you go to other versions or play them.
+row under the 3D view. It stays the same while you go to other versions or play them.
 
 Colours show what appeared, what's gone and what was updated; what's gone is still drawn, in
-its old place. Links that came or went stand out in the same colours. **Compare Versions**
-on the left lists it all, always from the earlier version to the later. Click a line to go there.
+its old place. Links that came or went stand out in the same colours. The **Timeline** tab
+lists it all, always from the earlier version to the later. Click a line to go there.
 
 **Compare communities** finds the groups in both versions, and lists the nodes that went to
 another. When a group splits, its largest part counts as the old one. The search is
@@ -193,7 +201,7 @@ What you find elsewhere is still about the version you're looking at, without wh
 
 ## Find connections
 
-Select a node to see everything known about it on the right. Behind each detail is the
+Select a node and press **More** on its card to see everything known about it. Behind each detail is the
 number of other nodes that share it. Tick one, and lines go to all of them, in the colour
 of that detail's name.
 
@@ -280,7 +288,7 @@ from a random sample of nodes, and the list says so.
   listed under Asia that flies almost only to Europe.
 
 Choose the **groups** to compare with: communities you found, or any category in your data.
-Click a line to go there; the reason is in the **Selection** panel. The table gets two
+Click a line to go there; the reason is on the node's card, under **More**. The table gets two
 columns, *odd links* and *oddness*, blank for everything that's normal.
 
 These are leads to check, not verdicts: there may be a good reason for them. The app only
@@ -293,7 +301,7 @@ Select a node and press **Pin** to keep it, with a note on why it matters. Odd l
 their own **Pin** button. If the app knows why something is odd, the note starts with that
 reason, so you keep the evidence even if you later compare other groups.
 
-- **Analyze > Pins and Notes** lists them all. Click one to go there.
+- The **Network** tab lists them all. Click one to go there.
 - In the 3D view they're gold and named, as far as there's room for names.
 - **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
@@ -384,14 +392,15 @@ a timeline. Two choices set all three at once: **Arrange > On a Globe**, and the
 
 ## Move through time
 
-Under **Arrange > Axes and Time**, choose a date or number column as **time**. A strip appears under the
+Under **Arrange > Axes and Time**, choose a date or number column as **time**. A row appears under the
 picture; its bars show how much there is at each moment, with quiet times drawn a
-little taller than they really are. Press **Play**, or drag along it.
+little taller than they really are. Press **Play**, or drag along it. The **Timeline** tab has the
+rest:
 
 - **Build up** shows everything up to that moment.
 - **Moving window** shows only the latest stretch, as long as you choose.
 
-A link shows only while both its nodes do. Nodes without a time never show, and the strip
+A link shows only while both its nodes do. Nodes without a time never show, and the tab
 counts them. Time doesn't move anything, so any arrangement can be played.
 
 ## Move around
@@ -401,7 +410,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Drag | Orbit |
 | Right-drag, or Shift-drag | Pan |
 | Scroll or pinch | Zoom |
-| Click a node, or a row in the table | Select it and highlight its links |
+| Click a node, its name, or a row in the table | Select it and highlight its links |
 | Click a column's name | Sort by it; again to reverse |
 | `F` | Fit the selected node and its connections, or the whole network, in view |
 | `Esc` | Clear the selection |

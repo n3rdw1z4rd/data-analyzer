@@ -16,6 +16,7 @@ use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlW
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::App;
+use super::bottom::Tab;
 use super::rule::with_commas;
 use crate::pins::Spot;
 
@@ -31,14 +32,6 @@ const TOGETHER: Duration = Duration::from_millis(1_000);
 const MOST_UNDO: usize = 100;
 /// Most values to choose from in a list.
 const MOST_VALUES: usize = 40;
-
-/// What the panel at the bottom shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Tab {
-    #[default]
-    Table,
-    Graph,
-}
 
 /// The boxes, and what came of them.
 pub(super) struct Boxes {
@@ -483,19 +476,12 @@ impl App {
         self.recolour();
     }
 
-    /// Choose between the table and the node graph.
-    pub(super) fn tabs(ui: &mut egui::Ui, tab: &mut Tab) {
-        ui.selectable_value(tab, Tab::Table, "Table");
-        ui.selectable_value(tab, Tab::Graph, "Node Graph");
-        ui.separator();
-    }
-
     /// The node graph, with buttons above it.
     pub(super) fn graph(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let boxes = &mut self.boxes;
         ui.horizontal(|ui| {
-            Self::tabs(ui, &mut self.tab);
+            self.bottom.tabs(ui);
             ui.menu_button("Add", |ui| {
                 if let Some(step) = choose_step(ui, |_| true) {
                     boxes.add(step);
@@ -553,7 +539,7 @@ impl App {
         let Some(d) = &self.dataset else { return };
         // A box that can't work would otherwise go unnoticed while the table shows.
         let has_problem = self.boxes.on && self.boxes.outcomes.values().any(Result::is_err);
-        if has_problem && self.tab == Tab::Table {
+        if has_problem && self.bottom.tab != Tab::Graph {
             ui.weak("·");
             let warning = egui::RichText::new("A box can't work").color(ui.visuals().warn_fg_color);
             if ui
@@ -561,7 +547,8 @@ impl App {
                 .on_hover_text("Show the node graph")
                 .clicked()
             {
-                (self.show_table, self.tab) = (true, Tab::Graph);
+                self.show_tab(Tab::Graph);
+                return;
             }
         }
         if d.effect == Effect::default() {
@@ -579,7 +566,7 @@ impl App {
             .on_hover_text("Show it")
             .clicked()
         {
-            (self.show_table, self.tab) = (true, Tab::Graph);
+            self.show_tab(Tab::Graph);
         }
         if ui.small_button("Turn it off").clicked() {
             self.boxes.on = false;

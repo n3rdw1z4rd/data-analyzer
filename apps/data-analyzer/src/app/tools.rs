@@ -8,14 +8,11 @@ use crate::dataset::Dataset;
 /// What the panel on the left can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tool {
-    Network,
     Files,
     Communities,
     KeyNodes,
     Odd,
     Dependencies,
-    Compare,
-    Pins,
     Axes,
     Drawing,
     Sample,
@@ -25,15 +22,12 @@ pub(super) enum Tool {
 
 impl Tool {
     /// All of them, in the order they're listed.
-    pub const ALL: [Tool; 13] = [
-        Tool::Network,
+    pub const ALL: [Tool; 10] = [
         Tool::Files,
         Tool::Communities,
         Tool::KeyNodes,
         Tool::Odd,
         Tool::Dependencies,
-        Tool::Compare,
-        Tool::Pins,
         Tool::Axes,
         Tool::Drawing,
         Tool::Sample,
@@ -43,14 +37,11 @@ impl Tool {
 
     pub fn title(self) -> &'static str {
         match self {
-            Tool::Network => "This Network",
             Tool::Files => "Files and Folders",
             Tool::Communities => "Communities",
             Tool::KeyNodes => "Key Nodes",
             Tool::Odd => "Odd Ones Out",
             Tool::Dependencies => "Dependencies",
-            Tool::Compare => "Compare Versions",
-            Tool::Pins => "Pins and Notes",
             Tool::Axes => "Axes and Time",
             Tool::Drawing => "Drawing Options",
             Tool::Sample => "Generate a Sample",
@@ -63,7 +54,6 @@ impl Tool {
     pub fn suits(self, d: &Dataset) -> Result<(), &'static str> {
         match self {
             Tool::Files if d.files.is_none() => Err("Only for a repository or folder"),
-            Tool::Compare if d.versions.is_none() => Err("Only for networks with versions"),
             _ => Ok(()),
         }
     }
@@ -79,11 +69,11 @@ impl App {
     /// Choose a tool that suits the network that was just opened.
     pub(super) fn settle_tool(&mut self) {
         let Some(d) = &self.dataset else { return };
-        if self.tool.suits(d).is_err() {
-            self.tool = Tool::Network;
-        }
-        if self.tool == Tool::Network && d.files.is_some() {
-            self.tool = Tool::Files;
+        if d.files.is_some() {
+            self.show_tool(Tool::Files);
+        } else if self.tool.suits(d).is_err() {
+            self.tool = Tool::Communities;
+            self.show_tools = false;
         }
     }
 
@@ -115,14 +105,11 @@ impl App {
     /// What's in the tool that's showing.
     pub(super) fn tool_contents(&mut self, ui: &mut egui::Ui) {
         match self.tool {
-            Tool::Network => self.network_section(ui),
             Tool::Files => self.files_section(ui),
             Tool::Communities => self.communities_section(ui),
             Tool::KeyNodes => self.keys_section(ui),
             Tool::Odd => self.odd_section(ui),
             Tool::Dependencies => self.layers_section(ui),
-            Tool::Compare => self.compare_section(ui),
-            Tool::Pins => self.pins_section(ui),
             Tool::Axes => {
                 ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
             }
@@ -140,12 +127,12 @@ fn controls(ui: &mut egui::Ui) {
         ("Drag", "orbit"),
         ("Right-drag or Shift-drag", "pan"),
         ("Scroll or pinch", "zoom"),
-        ("Click a node", "select it"),
+        ("Click a node or its name", "select it"),
         ("F", "fit the selection, or everything"),
         ("Esc", "clear the selection"),
         ("Left and right arrow", "go to another version"),
         (
-            "Shift-click on the versions",
+            "Shift-click on the timeline",
             "choose which to compare with",
         ),
     ];

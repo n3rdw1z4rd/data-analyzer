@@ -123,6 +123,7 @@ impl App {
             started: Instant::now(),
         });
         self.hovered = None;
+        self.sight.forget();
         self.picked_at = None;
         self.recolour();
         self.fit();
@@ -213,18 +214,25 @@ impl App {
         self.recolour();
     }
 
-    /// The strip under the 3D view for playing and moving through time.
-    pub(super) fn time_strip(&mut self, ui: &mut egui::Ui) {
-        let (Some(t), Some(d)) = (&mut self.timeline, &self.dataset) else {
-            return;
-        };
-        let before = (t.at, t.width, t.building);
+    /// The button to play or pause.
+    pub(super) fn time_play(&mut self, ui: &mut egui::Ui) {
+        let Some(t) = &mut self.timeline else { return };
+        // As wide either way, so the rest doesn't shift.
+        let word = if t.playing { "Pause" } else { "Play " };
+        if ui.button(word).clicked() {
+            t.toggle();
+        }
+    }
+
+    /// Everything to go through time with.
+    pub(super) fn time_controls(&mut self, ui: &mut egui::Ui) {
+        let window = |t: &Timeline| (t.at, t.width, t.building);
+        let before = self.timeline.as_ref().map(window);
         ui.horizontal(|ui| {
-            // As wide either way, so the rest doesn't shift.
-            let word = if t.playing { "Pause" } else { "Play " };
-            if ui.button(word).clicked() {
-                t.toggle();
-            }
+            self.time_play(ui);
+            let (Some(t), Some(d)) = (&mut self.timeline, &self.dataset) else {
+                return;
+            };
             ui.selectable_value(&mut t.building, true, "Build up");
             ui.selectable_value(&mut t.building, false, "Moving window");
             if !t.building {
@@ -241,8 +249,17 @@ impl App {
                 _ => format!("nodes shown: {count}, without a time: {missing}"),
             });
         });
+        if self.timeline.as_ref().map(window) != before {
+            self.recolour();
+        }
+        self.time_track(ui, TRACK_HEIGHT);
+    }
 
-        let size = egui::vec2(ui.available_width(), TRACK_HEIGHT);
+    /// How much there is at each time, to click or drag on to go there.
+    pub(super) fn time_track(&mut self, ui: &mut egui::Ui, height: f32) {
+        let Some(t) = &mut self.timeline else { return };
+        let before = t.at;
+        let size = egui::vec2(ui.available_width(), height);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
         if let Some(p) = response.interact_pointer_pos() {
             t.go_to_share((p.x - rect.left()) / rect.width());
@@ -271,7 +288,7 @@ impl App {
         let line = egui::Stroke::new(2.0, egui::Color32::WHITE);
         painter.vline(x(end).min(rect.right() - 1.0), rect.y_range(), line);
 
-        if (t.at, t.width, t.building) != before {
+        if t.at != before {
             self.recolour();
         }
     }
