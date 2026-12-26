@@ -119,6 +119,35 @@ jobs:
           name: data-analyzer-${{ matrix.system.name }}
           path: data-analyzer-${{ matrix.system.name }}.tar.gz
           retention-days: 14
+      # Making these takes a while, so only when somebody asks for them.
+      - name: Make packages
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          cargo install cargo-packager --version 0.11.8 --locked
+          case "$RUNNER_OS" in
+            macOS) formats=app,dmg ;;
+            Windows) formats=nsis ;;
+            *) formats=deb ;;
+          esac
+          cargo packager --release -p data-analyzer --formats "$formats"
+          ls -l target/packages
+          # A tar keeps the Mac app runnable; artifacts alone don't.
+          if [ "$RUNNER_OS" = macOS ]; then
+            plutil -p "target/packages/Data Analyzer.app/Contents/Info.plist"
+            "target/packages/Data Analyzer.app/Contents/MacOS/data-analyzer" --help
+            tar -czf target/packages/app.tar.gz -C target/packages "Data Analyzer.app"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: packages-${{ matrix.system.name }}
+          path: |
+            target/packages/*.dmg
+            target/packages/*.tar.gz
+            target/packages/*.exe
+            target/packages/*.deb
+          retention-days: 14
 
   docs:
     name: Docs
