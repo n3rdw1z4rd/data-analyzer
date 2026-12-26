@@ -29,7 +29,7 @@ const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
 /// Those with many settings take more.
 const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
 /// Tools list a few results.
-const TOOL_BOX: egui::Vec2 = egui::vec2(310.0, 200.0);
+const TOOL_BOX: egui::Vec2 = egui::vec2(345.0, 200.0);
 /// The only sign in a project of boxes for settings, which older ones don't have.
 const HAS_SETTINGS: &str = "node graph has settings";
 /// The same for tools.
