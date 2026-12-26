@@ -80,6 +80,32 @@ impl App {
         if self.bench.is_none() && self.show_legend {
             self.legend(ui, rect);
         }
+        if self.dataset.is_none() && !self.busy() {
+            self.welcome(ui, rect);
+        }
+    }
+
+    /// What to do first, while nothing is open.
+    fn welcome(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        let area = egui::Rect::from_center_size(rect.center(), egui::vec2(320.0, 110.0));
+        let ctx = ui.ctx().clone();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            ui.vertical_centered(|ui| {
+                let what = match self.about.code {
+                    Some(_) => "Open a folder with code to begin,\nor drop one here.",
+                    None => "Open a file to begin,\nor drop one here.",
+                };
+                ui.label(what);
+                ui.add_space(8.0);
+                if self.about.code.is_some() {
+                    if ui.button("Open Folder…").clicked() {
+                        self.choose_folder(&ctx);
+                    }
+                } else if ui.button("Open…").clicked() {
+                    self.choose_file(&ctx);
+                }
+            });
+        });
     }
 
     /// While the view moves, lower the number of links to what stays smooth.
@@ -309,7 +335,8 @@ impl App {
         };
         let size = Vec2::new(rect.width(), rect.height());
         let font = egui::FontId::monospace(12.0);
-        let mut taken = self.folder_names(painter, rect);
+        let own = self.product.as_ref();
+        let mut taken = own.map_or(Vec::new(), |own| own.draw(self, painter, rect));
         for node in self.nodes_to_name() {
             let Some((at, scale)) = self.camera.to_screen(d.place(node), size) else {
                 continue;

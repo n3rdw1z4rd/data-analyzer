@@ -67,7 +67,7 @@ fn refusal(why: TooMany) -> String {
 }
 
 /// 1234567 as "1,234,567".
-pub(super) fn with_commas(number: u64) -> String {
+pub fn with_commas(number: u64) -> String {
     let digits = number.to_string();
     let mut text = String::new();
     for (i, digit) in digits.chars().enumerate() {

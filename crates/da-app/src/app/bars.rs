@@ -14,7 +14,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             self.colour_choice(ui);
             self.size_choice(ui);
-            self.wires_choice(ui);
+            self.with_product(|own, app| own.bar(app, ui));
             ui.label("% of links");
             ui.add(egui::Slider::new(&mut self.links_percent, 0.0..=100.0))
                 .on_hover_text("The strongest links are kept");

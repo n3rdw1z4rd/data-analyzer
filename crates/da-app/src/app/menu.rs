@@ -7,6 +7,7 @@ use super::App;
 use super::boxes::Tab;
 use super::tools::Tool;
 use crate::dataset::Source;
+use crate::product::About;
 
 /// Where the guide is.
 const GUIDE: &str = "https://n3rdw1z4rd.github.io/data-analyzer/";
@@ -182,6 +183,16 @@ impl Command {
         }
     }
 
+    /// Whether an app has it at all.
+    fn is_in(self, about: &About) -> bool {
+        match self {
+            C::OpenFolder | C::ByFolder => about.code.is_some(),
+            C::OnGlobe | C::RemoveRuleLinks => about.tables,
+            C::Show(tool) => tool.is_in(about),
+            _ => true,
+        }
+    }
+
     /// The keys for it, with Command on a Mac and Control elsewhere.
     fn shortcut(self) -> Option<KeyboardShortcut> {
         let command = |key| Some(KeyboardShortcut::new(Modifiers::COMMAND, key));
@@ -226,11 +237,23 @@ impl App {
                 ui.menu_button(*title, |ui| {
                     ui.set_min_width(230.0);
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    // Lines wait until something comes after them, since an app
+                    // may lack what would.
+                    let (mut any, mut line) = (false, false);
                     for item in *items {
+                        if matches!(item, Do(command) if !command.is_in(self.about)) {
+                            continue;
+                        }
+                        if matches!(item, Line) {
+                            line = any;
+                            continue;
+                        }
+                        any = true;
+                        if std::mem::take(&mut line) {
+                            ui.separator();
+                        }
                         match item {
-                            Line => {
-                                ui.separator();
-                            }
+                            Line => {}
                             Recent => self.recent_menu(ui, &mut reopen),
                             Do(command) => {
                                 if self.menu_line(ui, *command) {
@@ -306,6 +329,7 @@ impl App {
         // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`, which `?`
         // can then return early from.
         let need = |yes: bool, or: &'static str| yes.then_some(()).ok_or(or);
+        need(command.is_in(self.about), "This app doesn't have it")?;
         match command {
             C::Quit
             | C::Guide
@@ -320,10 +344,11 @@ impl App {
         match command {
             C::LoadHistory => {
                 let can_load = d.in_git.is_some() && d.versions.is_none();
-                need(
-                    can_load,
-                    "Only for a Cargo.lock or table in a Git repository",
-                )?;
+                let only = match self.about.code {
+                    Some(_) => "Only for a Cargo.lock in a Git repository",
+                    None => "Only for a table in a Git repository",
+                };
+                need(can_load, only)?;
             }
             C::ClearSelection => need(self.selected.is_some(), "Nothing is selected")?,
             C::PinSelection => need(self.selected.is_some(), "Select a node first")?,
@@ -336,7 +361,7 @@ impl App {
             C::ByLinks | C::InLayers => {
                 need(!d.draw_links.is_empty(), "There are no links")?;
             }
-            C::ByFolder => need(d.files.is_some(), "Only for a repository or folder")?,
+            C::ByFolder => need(d.extra.is_some(), "Only for a repository or folder")?,
             C::OnGlobe => need(d.coordinates.is_some(), "Needs latitude and longitude")?,
             C::Show(tool) => tool.suits(d)?,
             _ => {}

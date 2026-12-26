@@ -57,9 +57,9 @@ impl App {
     pub(super) fn layers_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let Some(d) = &self.dataset else { return };
-        let links = d.file_links();
+        let links = d.directed_links();
         if links == 0 {
-            ui.weak("Layers need links with a direction. Those from your own rule have none, nor do files that change together.");
+            ui.weak("Layers need links with a direction. There are none here.");
             return;
         }
         let old = d.layering.clone();

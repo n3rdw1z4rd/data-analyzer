@@ -4,11 +4,13 @@ use eframe::egui;
 
 use super::App;
 use crate::dataset::Dataset;
+use crate::product::About;
 
 /// What the panel on the left can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tool {
     Network,
+    /// The one that only an app for code has.
     Files,
     Communities,
     KeyNodes,
@@ -59,10 +61,19 @@ impl Tool {
         }
     }
 
+    /// Whether an app has it at all.
+    pub fn is_in(self, about: &About) -> bool {
+        match self {
+            Tool::Files => about.code.is_some(),
+            Tool::Axes | Tool::Sample => about.tables,
+            _ => true,
+        }
+    }
+
     /// Whether there's anything in it for a network, or why not.
     pub fn suits(self, d: &Dataset) -> Result<(), &'static str> {
         match self {
-            Tool::Files if d.files.is_none() => Err("Only for a repository or folder"),
+            Tool::Files if d.extra.is_none() => Err("Only for a repository or folder"),
             Tool::Compare if d.versions.is_none() => Err("Only for networks with versions"),
             _ => Ok(()),
         }
@@ -82,7 +93,7 @@ impl App {
         if self.tool.suits(d).is_err() {
             self.tool = Tool::Network;
         }
-        if self.tool == Tool::Network && d.files.is_some() {
+        if self.tool == Tool::Network && d.extra.is_some() {
             self.tool = Tool::Files;
         }
     }
@@ -97,7 +108,7 @@ impl App {
                 .width(ui.available_width() - 40.0)
                 .height(400.0)
                 .show_ui(ui, |ui| {
-                    for tool in Tool::ALL {
+                    for tool in Tool::ALL.into_iter().filter(|t| t.is_in(self.about)) {
                         let can = self.dataset.as_ref().map_or(Ok(()), |d| tool.suits(d));
                         ui.add_enabled_ui(can.is_ok(), |ui| {
                             ui.selectable_value(&mut self.tool, tool, tool.title())
@@ -116,7 +127,7 @@ impl App {
     pub(super) fn tool_contents(&mut self, ui: &mut egui::Ui) {
         match self.tool {
             Tool::Network => self.network_section(ui),
-            Tool::Files => self.files_section(ui),
+            Tool::Files => self.with_product(|own, app| own.tool(app, ui)),
             Tool::Communities => self.communities_section(ui),
             Tool::KeyNodes => self.keys_section(ui),
             Tool::Odd => self.odd_section(ui),

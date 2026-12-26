@@ -1,5 +1,6 @@
 //! A network made ready to show, from a file or generated.
 
+use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -8,11 +9,11 @@ use std::sync::Arc;
 use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::filter::Effect;
-use da_analysis::folders::{self, Folder};
+use da_analysis::folders;
 use da_analysis::place::{self, Places};
 use da_core::History;
 use da_core::generate::Planted;
-use da_core::repository::{Repository, Wires};
+use da_core::history::LinkSpan;
 use da_core::{Network, Summary, Values};
 use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, title_of};
@@ -25,7 +26,7 @@ use crate::groups::Groups;
 use crate::key_nodes::{KeyNodes, top};
 use crate::oddities::Oddities;
 use crate::pins::Pins;
-use crate::repository::FileInfo;
+use crate::product::{About, Extra};
 use crate::rescue;
 use crate::versions::Versions;
 
@@ -33,6 +34,11 @@ use crate::versions::Versions;
 pub const PROJECT: &str = "network";
 /// The busiest nodes, which get their names shown.
 const LANDMARKS: usize = 40;
+
+/// Why an app without a way to read code can't open some of it.
+const NOT_CODE: &str = "this is about a codebase, so open it with repo-analyzer";
+/// Why an app for code can't open tables.
+const NOT_TABLES: &str = "tables of data are for data-analyzer, so open it with that";
 
 /// Where to get a network.
 #[derive(Clone, Debug)]
@@ -119,6 +125,15 @@ pub struct RuleLinks {
     pub text: String,
 }
 
+/// Whether a file is a table, going by its name.
+fn is_table(path: &Path) -> bool {
+    let is = |kind| {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(kind))
+    };
+    is("csv") || is("tsv")
+}
+
 /// How large a node is by its links.
 fn radius(network: &Network, node: u32) -> f32 {
     0.12 + 0.07 * (network.degree(node) as f32).sqrt()
@@ -164,89 +179,89 @@ pub struct Dataset {
     /// Shared with background threads, which only read it.
     // Rust: `Arc` is a counted reference that can cross threads. Cloning it
     // copies the pointer, not the network.
-    pub network: Arc<Network>,
+    pub(crate) network: Arc<Network>,
     /// What to call it.
-    pub title: String,
+    pub(crate) title: String,
     /// The project file it's saved in, if any.
-    pub saved_at: Option<PathBuf>,
+    pub(crate) saved_at: Option<PathBuf>,
     /// Parts of the file that couldn't be read.
-    pub problems: Problems,
+    pub(crate) problems: Problems,
     /// How it was being looked at when it was saved.
-    pub view: BTreeMap<String, String>,
+    pub(crate) view: BTreeMap<String, String>,
     /// The table it's from and how its rows were read, if it's from one.
-    pub table: Option<(PathBuf, Rows)>,
+    pub(crate) table: Option<(PathBuf, Rows)>,
     /// The file it's from, if that's in a Git repository.
-    pub in_git: Option<PathBuf>,
+    pub(crate) in_git: Option<PathBuf>,
     /// What the node graph does to the picture.
-    pub effect: Effect,
+    pub(crate) effect: Effect,
     /// Its versions, if there are several.
-    pub versions: Option<Versions>,
-    /// What's known about a repository's files, if that's what the nodes are.
-    pub files: Option<FileInfo>,
+    pub(crate) versions: Option<Versions>,
+    /// What only this app knows about it, if anything.
+    pub(crate) extra: Option<Box<dyn Extra>>,
     /// Whether each node isn't in the version being looked at.
-    pub absent: Vec<bool>,
+    pub(crate) absent: Vec<bool>,
     /// What each column holds.
-    pub summaries: Vec<Summary>,
+    pub(crate) summaries: Vec<Summary>,
     /// The details nodes can have in common.
-    pub fields: Vec<Field>,
+    pub(crate) fields: Vec<Field>,
     /// The columns with latitude and longitude, if any.
-    pub coordinates: Option<(usize, usize)>,
+    pub(crate) coordinates: Option<(usize, usize)>,
     /// The links that a rule made, if any.
-    pub rule: Option<RuleLinks>,
+    pub(crate) rule: Option<RuleLinks>,
     /// The communities that were found, if any.
-    pub groups: Option<Groups>,
+    pub(crate) groups: Option<Groups>,
     /// The key nodes that were found, if any.
-    pub keys: Option<KeyNodes>,
+    pub(crate) keys: Option<KeyNodes>,
     /// What's worth keeping, with notes.
-    pub pins: Pins,
+    pub(crate) pins: Pins,
     /// It was put aside when the app closed, and isn't saved yet.
-    pub rescued: bool,
+    pub(crate) rescued: bool,
     /// What doesn't fit, if that was looked for.
-    pub oddities: Option<Oddities>,
+    pub(crate) oddities: Option<Oddities>,
     /// The dependency layers that were found, if any.
-    pub layering: Option<Layering>,
+    pub(crate) layering: Option<Layering>,
     /// What decided the nodes' places.
-    pub arrangement: Arrangement,
+    pub(crate) arrangement: Arrangement,
     /// What decides x, y and z, used when arranged along axes.
-    pub along: [Along; 3],
+    pub(crate) along: [Along; 3],
     /// The columns along x, y and z. `None` where it isn't a column.
-    pub lanes: [Option<Lane>; 3],
+    pub(crate) lanes: [Option<Lane>; 3],
     /// The lowest x, y and z of any node.
     lowest: Vec3,
     /// Pull apart nodes that would share a spot on the axes.
-    pub spread: bool,
+    pub(crate) spread: bool,
     /// Whether each node has nothing to place it by.
-    pub missing: Vec<bool>,
+    pub(crate) missing: Vec<bool>,
     /// Leave out nodes without links, unless no node has any.
     hide_unlinked: bool,
     /// How many nodes have no links.
-    pub unlinked: usize,
+    pub(crate) unlinked: usize,
     /// Whether each node is left out of the picture, for either reason.
-    pub hidden: Vec<bool>,
+    pub(crate) hidden: Vec<bool>,
     /// Whether the nodes still need proper places.
-    pub needs_layout: bool,
+    pub(crate) needs_layout: bool,
     /// Where nodes are drawn. Hidden ones are in the middle.
-    pub positions: Vec<[f32; 4]>,
+    pub(crate) positions: Vec<[f32; 4]>,
     /// The nodes' own places, for when hidden ones show again.
-    pub places: Vec<[f32; 4]>,
+    pub(crate) places: Vec<[f32; 4]>,
     /// The column that decides the nodes' sizes, instead of their links.
-    pub size_by: Option<usize>,
+    pub(crate) size_by: Option<usize>,
     /// The sizes and the largest nodes going by links.
     by_links: (Vec<f32>, Vec<u32>),
     /// Each node's size.
-    pub radii: Vec<f32>,
+    pub(crate) radii: Vec<f32>,
     /// Links strongest first, so drawing only the first ones keeps those.
-    pub draw_links: Vec<[u32; 2]>,
+    pub(crate) draw_links: Vec<[u32; 2]>,
     /// The largest nodes, largest first.
-    pub landmarks: Vec<u32>,
+    pub(crate) landmarks: Vec<u32>,
     /// The nodes' average place, and a radius around it that holds nearly all.
-    pub centre: Vec3,
-    pub radius: f32,
+    pub(crate) centre: Vec3,
+    pub(crate) radius: f32,
 }
 
 impl Dataset {
     /// Read or make the network. Can take a while, so not for the UI thread.
-    pub fn load(source: &Source) -> Result<Self, String> {
+    pub(crate) fn load(source: &Source, about: &About) -> Result<Self, String> {
         match source {
             Source::Generate(planted) => {
                 let made = planted.generate()?;
@@ -267,13 +282,9 @@ impl Dataset {
                     dataset.set_versions(history, now);
                 }
                 if let Some(repository) = repository {
-                    dataset.set_files(repository);
-                    let wires = view.get("wires").map(String::as_str);
-                    if let Some(files) =
-                        dataset.files.as_mut().filter(|_| wires == Some("together"))
-                    {
-                        files.wires = Wires::Together;
-                    }
+                    let code = about.code.ok_or(NOT_CODE)?;
+                    let extra = (code.restore)(repository, &dataset.network, &view);
+                    dataset.set_extra(extra);
                 }
                 dataset.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
                 match view.get("arrangement").map(String::as_str) {
@@ -290,7 +301,7 @@ impl Dataset {
                         let places = dataset.places.clone();
                         dataset.place_on_axes(along, places);
                     }
-                    Some("folders") if dataset.files.is_some() => dataset.place_in_folders(),
+                    Some("folders") if dataset.extra.is_some() => dataset.place_in_folders(),
                     other => {
                         if other == Some("scattered") {
                             dataset.arrangement = Arrangement::Scattered;
@@ -308,7 +319,8 @@ impl Dataset {
                 dataset.keys = KeyNodes::restore(&dataset.network, &view);
                 dataset.pins = Pins::restore(&dataset.network, &view);
                 dataset.oddities = Oddities::restore(&dataset.network, &view);
-                dataset.layering = Layering::restore(&dataset.network, dataset.file_links(), &view);
+                dataset.layering =
+                    Layering::restore(&dataset.network, dataset.directed_links(), &view);
                 dataset.size_by = view.get("size by").and_then(|name| {
                     let mut columns = dataset.network.columns.iter();
                     columns.position(|c| c.name == *name)
@@ -321,11 +333,14 @@ impl Dataset {
                 dataset.view = view;
                 Ok(dataset)
             }
-            Source::File(path) if path.is_dir() => Self::repository(path),
-            Source::Repository(path) => Self::repository(path),
-            Source::File(path) => Self::import(path, None),
-            Source::Table(path, rows) => Self::import(path, Some(*rows)),
+            Source::File(path) if path.is_dir() => Self::folder(path, about),
+            Source::Repository(path) => Self::folder(path, about),
+            Source::File(path) => Self::import(path, None, about),
+            Source::Table(path, rows) => Self::import(path, Some(*rows), about),
             Source::Versions(paths) => {
+                if !about.tables && paths.iter().any(|p| is_table(p)) {
+                    return Err(NOT_TABLES.into());
+                }
                 let title = match paths.first() {
                     Some(path) => format!("{} and others", title_of(path)),
                     None => return Err("there are no files".into()),
@@ -336,7 +351,7 @@ impl Dataset {
                 Self::with_history(title_of(path), da_io::versions::from_git(path, *rows)?)
             }
             Source::Rescued(path) => {
-                let mut dataset = Self::load(&Source::File(path.clone()))?;
+                let mut dataset = Self::load(&Source::File(path.clone()), about)?;
                 // As if it had never been closed.
                 dataset.saved_at = dataset.view.get(rescue::FROM).map(PathBuf::from);
                 if let Some(title) = dataset.view.get(rescue::TITLE) {
@@ -350,7 +365,13 @@ impl Dataset {
     }
 
     /// Import a file and find places for its nodes.
-    fn import(path: &Path, rows: Option<Rows>) -> Result<Self, String> {
+    fn import(path: &Path, rows: Option<Rows>, about: &About) -> Result<Self, String> {
+        let is_table = is_table(path);
+        if is_table && !about.tables {
+            return Err(NOT_TABLES.into());
+        }
+        // How a project's packages changed is for the app that's about code.
+        let has_history = (is_table || about.code.is_some()) && is_in_git(path);
         let import = da_io::import(path, rows)?;
         let (count, links) = (
             import.network.names.len(),
@@ -359,7 +380,7 @@ impl Dataset {
         let positions = vec![[0.0; 4]; count];
         let mut dataset = Self {
             problems: import.problems,
-            in_git: is_in_git(path).then(|| path.to_path_buf()),
+            in_git: has_history.then(|| path.to_path_buf()),
             table: import.rows.map(|rows| (path.to_path_buf(), rows)),
             ..Self::new(title_of(path), import.network, positions)
         };
@@ -371,9 +392,10 @@ impl Dataset {
         Ok(dataset)
     }
 
-    /// Read a repository and place its files by their folders.
-    fn repository(path: &Path) -> Result<Self, String> {
-        let found = da_repo::read(path)?;
+    /// Read a folder of code and place its files by their folders.
+    fn folder(path: &Path, about: &About) -> Result<Self, String> {
+        let code = about.code.ok_or(NOT_CODE)?;
+        let found = (code.read)(path)?;
         let problems = Problems {
             count: found.notes.len(),
             messages: found.notes,
@@ -382,46 +404,34 @@ impl Dataset {
         let import = HistoryImport { history, problems };
         let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
         let mut dataset = Self::with_history(title_of(&path), import)?;
-        dataset.set_files(found.repository);
+        dataset.set_extra(found.extra);
         dataset.place_in_folders();
         dataset.needs_layout = false;
         Ok(dataset)
     }
 
-    fn set_files(&mut self, repository: Repository) {
-        let mut files = FileInfo::new(repository, &self.network.names);
-        files.count(&self.absent);
-        self.files = Some(files);
+    fn set_extra(&mut self, mut extra: Box<dyn Extra>) {
+        extra.version_shown(&self.absent);
+        self.extra = Some(extra);
     }
 
     /// Put files with others from the same folder.
-    pub fn place_in_folders(&mut self) {
-        let Some(files) = &mut self.files else { return };
-        let (folders, places) = folders::arrange(&self.network.names);
-        files.folders = folders;
+    pub(crate) fn place_in_folders(&mut self) {
+        let (_, places) = folders::arrange(&self.network.names);
         self.arrangement = Arrangement::Folders;
         self.set_missing(vec![false; places.len()]);
         self.move_to(places);
     }
 
-    /// The folders with their places, if that's how files are arranged.
-    pub fn shown_folders(&self) -> &[Folder] {
-        match &self.files {
-            Some(files) if self.arrangement == Arrangement::Folders => &files.folders,
-            _ => &[],
-        }
-    }
-
-    /// Link files by something else. What was found about the links before is out of
-    /// date.
-    pub fn set_wires(&mut self, wires: Wires) {
-        let (Some(files), Some(versions)) = (&mut self.files, &mut self.versions) else {
+    /// Give the nodes other links in every version. What was found about the links
+    /// before is out of date.
+    pub fn replace_links(&mut self, links: Vec<LinkSpan>) {
+        let Some(versions) = &mut self.versions else {
             return;
         };
-        files.wires = wires;
         let base = versions.compared.as_ref().map(|c| c.base);
         let mut history = (*versions.history).clone();
-        history.links = files.repository.wires(wires).to_vec();
+        history.links = links;
         let mut changed = Versions::new(history);
         (changed.now, changed.duration) = (versions.now, versions.duration);
         *versions = changed;
@@ -432,9 +442,69 @@ impl Dataset {
     }
 
     /// Whether links go from one end to the other, rather than just between them.
-    pub fn has_direction(&self) -> bool {
-        let files = self.files.as_ref();
-        files.is_none_or(|f| f.wires == Wires::Imports)
+    pub(crate) fn has_direction(&self) -> bool {
+        self.extra.as_ref().is_none_or(|e| e.has_direction())
+    }
+
+    /// Open a file, a project or a folder. Can take a while.
+    pub fn open(path: &Path, about: &About) -> Result<Self, String> {
+        Self::load(&Source::File(path.to_path_buf()), about)
+    }
+
+    /// Save it as a project, with how it looks.
+    pub fn save(&self, path: &Path, view: &BTreeMap<String, String>) -> Result<(), String> {
+        let history = self.versions.as_ref().map(|v| &*v.history);
+        let repository = self.extra.as_ref().map(|e| &**e.repository());
+        let (network, places) = (&self.network, &self.places);
+        da_io::project::save(path, network, places, view, history, repository)
+    }
+
+    /// Add to how it looks what only the app itself knows.
+    pub fn describe_extra(&self, view: &mut BTreeMap<String, String>) {
+        if let Some(extra) = &self.extra {
+            extra.save(&mut |name, value| {
+                view.insert(name.into(), value);
+            });
+        }
+    }
+
+    /// What to call it.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The network, as it is in the version being looked at.
+    pub fn network(&self) -> &Network {
+        &self.network
+    }
+
+    /// The version being looked at, if there are several.
+    pub fn version(&self) -> Option<usize> {
+        self.versions.as_ref().map(|v| v.now)
+    }
+
+    /// Where the nodes are: x, y, z and a fourth number that isn't used yet.
+    pub fn places(&self) -> &[[f32; 4]] {
+        &self.places
+    }
+
+    /// Whether files are with others from the same folder.
+    pub fn is_by_folder(&self) -> bool {
+        self.arrangement == Arrangement::Folders
+    }
+
+    /// What the app itself knows about it, if that's of this type.
+    pub fn extra<T: Extra>(&self) -> Option<&T> {
+        // Rust: the inner `&**` gets past the box, or it would be asked what type
+        // the box is.
+        let extra: &dyn Any = &**self.extra.as_ref()?;
+        extra.downcast_ref()
+    }
+
+    /// The same, to change it.
+    pub fn extra_mut<T: Extra>(&mut self) -> Option<&mut T> {
+        let extra: &mut dyn Any = &mut **self.extra.as_mut()?;
+        extra.downcast_mut()
     }
 
     /// Show the latest version of a network, and find places for its nodes.
@@ -477,7 +547,7 @@ impl Dataset {
 
     /// Look at another version. Nodes keep their places, unless an axis says
     /// otherwise.
-    pub fn go_to_version(&mut self, version: usize) {
+    pub(crate) fn go_to_version(&mut self, version: usize) {
         let Some(versions) = &mut self.versions else {
             return;
         };
@@ -491,7 +561,7 @@ impl Dataset {
 
     /// Compare with another version, or stop comparing. What was found stays valid,
     /// since it's still the same version that's being looked at.
-    pub fn compare_with(&mut self, base: Option<usize>) {
+    pub(crate) fn compare_with(&mut self, base: Option<usize>) {
         let Some(versions) = &self.versions else {
             return;
         };
@@ -515,19 +585,19 @@ impl Dataset {
     }
 
     /// The comparison with another version, if there is one.
-    pub fn compared(&self) -> Option<&Compared> {
+    pub(crate) fn compared(&self) -> Option<&Compared> {
         self.versions.as_ref()?.compared.as_ref()
     }
 
     /// Colours for what's different between two versions.
-    pub fn colouring_by_change(&self) -> Colouring {
+    pub(crate) fn colouring_by_change(&self) -> Colouring {
         self.compared()
             .map_or_else(Colouring::default, Colouring::by_change)
     }
 
     /// The links to draw, strongest first. When comparing, those that only the other
     /// version has come last.
-    pub fn links_to_draw(&self) -> Cow<'_, [[u32; 2]]> {
+    pub(crate) fn links_to_draw(&self) -> Cow<'_, [[u32; 2]]> {
         // Rust: `Cow` is either borrowed or owned, so nothing is copied without need.
         match self.compared() {
             Some(c) if !c.ghost_links.is_empty() => {
@@ -580,21 +650,21 @@ impl Dataset {
             Arrangement::Axes => self.place_on_axes(self.along, self.places.clone()),
             Arrangement::Links | Arrangement::Scattered | Arrangement::Folders => {}
         }
-        if let Some(files) = &mut self.files {
-            files.count(&self.absent);
+        if let Some(extra) = &mut self.extra {
+            extra.version_shown(&self.absent);
         }
     }
 
     /// The network that decides where nodes go: all versions at once, so that nodes
     /// stay put from one to the next.
-    pub fn network_for_places(&self) -> Arc<Network> {
+    pub(crate) fn network_for_places(&self) -> Arc<Network> {
         let versions = self.versions.as_ref();
         versions.map_or(&self.network, |v| &v.whole).clone()
     }
 
     /// Colours by a column. With versions they stand for the same in each, as far as
     /// the column isn't from an analysis.
-    pub fn colouring(&self, column: Option<usize>) -> Colouring {
+    pub(crate) fn colouring(&self, column: Option<usize>) -> Colouring {
         let mut network = &self.network;
         if let (Some(v), Some(c)) = (&self.versions, column)
             && c < v.whole.columns.len()
@@ -607,7 +677,7 @@ impl Dataset {
     }
 
     /// How many nodes there are, not counting those that other versions have.
-    pub fn node_count(&self) -> usize {
+    pub(crate) fn node_count(&self) -> usize {
         self.absent.iter().filter(|absent| !**absent).count()
     }
 
@@ -617,7 +687,7 @@ impl Dataset {
     }
 
     /// Make a network ready to show, with its nodes at `positions`.
-    pub fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
+    pub(crate) fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
         let looks = Looks::new(&network);
 
         let summaries: Vec<Summary> = network.columns.iter().map(|c| c.values.summary()).collect();
@@ -629,7 +699,7 @@ impl Dataset {
             table: None,
             in_git: None,
             versions: None,
-            files: None,
+            extra: None,
             absent: vec![false; network.names.len()],
             effect: Effect::default(),
             fields: alike::fields(&network, &summaries),
@@ -672,7 +742,7 @@ impl Dataset {
     }
 
     /// Give the same nodes other links. They stay where they are.
-    pub fn relink(&mut self, network: Network, looks: Looks, rule: Option<RuleLinks>) {
+    pub(crate) fn relink(&mut self, network: Network, looks: Looks, rule: Option<RuleLinks>) {
         self.network = Arc::new(network);
         self.by_links = (looks.radii, looks.landmarks);
         self.draw_links = looks.draw_links;
@@ -695,7 +765,7 @@ impl Dataset {
 
     /// How many links are from the file and have a direction. Those that a rule made
     /// come after them, and have none.
-    pub fn file_links(&self) -> usize {
+    pub fn directed_links(&self) -> usize {
         if !self.has_direction() {
             return 0;
         }
@@ -703,7 +773,7 @@ impl Dataset {
     }
 
     /// Give the nodes the sizes that `size_by` says.
-    pub fn resize(&mut self) {
+    pub(crate) fn resize(&mut self) {
         (self.radii, self.landmarks) = self.by_links.clone();
         let Some(column) = self.size_by else { return };
         let Values::Number(values) = &self.network.columns[column].values else {
@@ -723,7 +793,7 @@ impl Dataset {
     }
 
     /// Scatter the nodes at random, for lack of anything better.
-    pub fn scatter(&mut self) {
+    pub(crate) fn scatter(&mut self) {
         self.arrangement = Arrangement::Scattered;
         self.along = [Along::Flat; 3];
         self.set_missing(vec![false; self.positions.len()]);
@@ -732,7 +802,7 @@ impl Dataset {
 
     /// Put the nodes on a globe by their coordinates, hiding any without.
     /// Returns whether there are coordinates to go by.
-    pub fn place_on_globe(&mut self) -> bool {
+    pub(crate) fn place_on_globe(&mut self) -> bool {
         let Some((lat, lon)) = self.coordinates else {
             return false;
         };
@@ -751,7 +821,7 @@ impl Dataset {
 
     /// Put nodes along x, y and z as `along` says, hiding any without a value for
     /// one of them. Directions that come from links are taken from `places`.
-    pub fn place_on_axes(&mut self, along: [Along; 3], places: Vec<[f32; 4]>) {
+    pub(crate) fn place_on_axes(&mut self, along: [Along; 3], places: Vec<[f32; 4]>) {
         let count = self.network.names.len();
         let mut missing = vec![false; count];
         let half = self.half_size();
@@ -829,7 +899,7 @@ impl Dataset {
 
     /// Put nodes in line with the axes, keeping `places` only in the directions
     /// that come from links.
-    pub fn along_axes(&self, mut places: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+    pub(crate) fn along_axes(&self, mut places: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
         for (node, place) in places.iter_mut().enumerate() {
             for i in 0..3 {
                 match (&self.lanes[i], self.along[i]) {
@@ -857,7 +927,7 @@ impl Dataset {
     }
 
     /// Where the axes meet: the low end of each.
-    pub fn corner(&self) -> [f32; 3] {
+    pub(crate) fn corner(&self) -> [f32; 3] {
         std::array::from_fn(|i| match (&self.lanes[i], self.along[i]) {
             (Some(lane), _) => -lane.half,
             (None, Along::Links) => self.lowest[i],
@@ -866,7 +936,7 @@ impl Dataset {
     }
 
     /// Whether a column's numbers are so uneven that a log scale shows them best.
-    pub fn suits_log(&self, column: usize) -> bool {
+    pub(crate) fn suits_log(&self, column: usize) -> bool {
         let Values::Number(values) = &self.network.columns[column].values else {
             return false;
         };
@@ -881,7 +951,7 @@ impl Dataset {
     }
 
     /// Write down what decides one direction, for project files.
-    pub fn write_along(&self, along: Along) -> String {
+    pub(crate) fn write_along(&self, along: Along) -> String {
         match along {
             Along::Flat => "flat".into(),
             Along::Links => "links".into(),
@@ -920,19 +990,19 @@ impl Dataset {
     }
 
     /// Say which nodes have nothing to place them by.
-    pub fn set_missing(&mut self, missing: Vec<bool>) {
+    pub(crate) fn set_missing(&mut self, missing: Vec<bool>) {
         self.missing = missing;
         self.update_hidden();
     }
 
     /// Whether nodes without links are left out.
-    pub fn hides_unlinked(&self) -> bool {
+    pub(crate) fn hides_unlinked(&self) -> bool {
         self.hide_unlinked && !self.draw_links.is_empty()
     }
 
     /// Leave out nodes without links, or show them. Everyone needs new places
     /// afterwards: hidden nodes don't keep theirs.
-    pub fn set_hide_unlinked(&mut self, hide: bool) {
+    pub(crate) fn set_hide_unlinked(&mut self, hide: bool) {
         self.hide_unlinked = hide;
         self.update_hidden();
     }
@@ -951,7 +1021,7 @@ impl Dataset {
 
     /// Whether each node isn't in the version being looked at. Those that are gone
     /// since the version it's compared with still count, because they're drawn.
-    pub fn not_drawn(&self) -> Vec<bool> {
+    pub(crate) fn not_drawn(&self) -> Vec<bool> {
         let mut nodes = self.absent.clone();
         let compared = self.versions.as_ref().and_then(|v| v.compared.as_ref());
         if let Some(c) = compared {
@@ -962,7 +1032,7 @@ impl Dataset {
     }
 
     /// How many nodes have nothing to place them by.
-    pub fn missing_count(&self) -> usize {
+    pub(crate) fn missing_count(&self) -> usize {
         let nodes = self.missing.iter().zip(&self.absent);
         nodes
             .filter(|(missing, absent)| **missing && !**absent)
@@ -971,7 +1041,7 @@ impl Dataset {
 
     /// Give the nodes new places. Hidden ones go to the middle, out of the way of
     /// anything that asks where they are.
-    pub fn move_to(&mut self, positions: Vec<[f32; 4]>) {
+    pub(crate) fn move_to(&mut self, positions: Vec<[f32; 4]>) {
         self.places.clone_from(&positions);
         self.positions = positions;
         let at = |p: &[f32; 4]| Vec3::new(p[0], p[1], p[2]);
@@ -1003,7 +1073,7 @@ impl Dataset {
     /// The share of nodes that has to be in view when looking at everything. The
     /// farthest few would make the rest look tiny; on a globe that's more, or the
     /// far side would decide.
-    pub fn nearly_all(&self) -> f32 {
+    pub(crate) fn nearly_all(&self) -> f32 {
         match self.arrangement {
             Arrangement::Globe => 0.95,
             // Folders far from the rest are still folders.
@@ -1013,19 +1083,19 @@ impl Dataset {
     }
 
     /// Where all nodes are that aren't hidden.
-    pub fn shown_places(&self) -> impl Iterator<Item = Vec3> {
+    pub(crate) fn shown_places(&self) -> impl Iterator<Item = Vec3> {
         let shown = (0u32..).zip(&self.positions);
         let shown = shown.filter(|(n, _)| self.is_shown(*n));
         shown.map(|(_, [x, y, z, _])| Vec3::new(*x, *y, *z))
     }
 
     /// Whether a node is shown, whatever the time.
-    pub fn is_shown(&self, node: u32) -> bool {
+    pub(crate) fn is_shown(&self, node: u32) -> bool {
         !self.hidden[node as usize] && self.effect.shows(node)
     }
 
     /// Both ends of every axis, if there are any.
-    pub fn axis_ends(&self) -> Vec<Vec3> {
+    pub(crate) fn axis_ends(&self) -> Vec<Vec3> {
         if self.arrangement != Arrangement::Axes {
             return Vec::new();
         }
@@ -1040,14 +1110,14 @@ impl Dataset {
     }
 
     /// Where a node is, in the three dimensions that are shown.
-    pub fn place(&self, node: u32) -> Vec3 {
+    pub(crate) fn place(&self, node: u32) -> Vec3 {
         let [x, y, z, _] = self.positions[node as usize];
         Vec3::new(x, y, z)
     }
 
     /// How see-through links should start out: solid enough to see when there
     /// are few, faint enough to see past when there are many.
-    pub fn link_opacity(&self) -> f32 {
+    pub(crate) fn link_opacity(&self) -> f32 {
         let links = self.draw_links.len().max(1) as f32;
         (0.06 * (500_000.0 / links).sqrt()).clamp(0.03, 0.4)
     }
@@ -1057,6 +1127,13 @@ impl Dataset {
 mod tests {
     use super::*;
 
+    const TABLES: About = About {
+        name: "data-analyzer",
+        summary: "",
+        tables: true,
+        code: None,
+    };
+
     fn sample(nodes: u32, links: u32, communities: u32) -> Dataset {
         let planted = Planted {
             nodes,
@@ -1064,7 +1141,7 @@ mod tests {
             communities,
             ..Planted::default()
         };
-        Dataset::load(&Source::Generate(planted)).unwrap()
+        Dataset::load(&Source::Generate(planted), &TABLES).unwrap()
     }
 
     #[test]
@@ -1094,13 +1171,13 @@ mod tests {
     fn tables_with_coordinates_go_on_a_globe() {
         let path = std::env::temp_dir().join(format!("da-app-{}.csv", std::process::id()));
         std::fs::write(&path, "town,lat,lon\nx,10,20\ny,NA,5\nz,11,21\n").unwrap();
-        let d = Dataset::load(&Source::File(path.clone())).unwrap();
+        let d = Dataset::load(&Source::File(path.clone()), &TABLES).unwrap();
         assert_eq!(d.arrangement, Arrangement::Globe);
         assert_eq!((d.missing_count(), d.hidden[1]), (1, true));
         assert!(!d.needs_layout && d.table.is_some());
         // The hidden one doesn't pull the centre toward the middle of the globe.
         assert!(d.centre.length() > 29.0 && d.place(1).distance(d.centre) < 1e-3);
-        let d = Dataset::load(&Source::Table(path.clone(), Rows::Links)).unwrap();
+        let d = Dataset::load(&Source::Table(path.clone(), Rows::Links), &TABLES).unwrap();
         assert!(d.needs_layout && d.arrangement == Arrangement::Links);
         std::fs::remove_file(path).unwrap();
     }
@@ -1115,7 +1192,7 @@ mod tests {
             .replace(':', "-");
         let path = folder.join(format!("da-{}-{unique}.csv", std::process::id()));
         std::fs::write(&path, text).unwrap();
-        let d = Dataset::load(&Source::File(path.clone())).unwrap();
+        let d = Dataset::load(&Source::File(path.clone()), &TABLES).unwrap();
         std::fs::remove_file(path).unwrap();
         d
     }
@@ -1257,7 +1334,9 @@ mod tests {
             let view = [("rule links from", from), ("rule", "kind")];
             let view = view.map(|(k, v)| (k.to_string(), v.to_string())).into();
             da_io::project::save(&path, &d.network, &d.places, &view, None, None).unwrap();
-            Dataset::load(&Source::File(path.clone())).unwrap().rule
+            Dataset::load(&Source::File(path.clone()), &TABLES)
+                .unwrap()
+                .rule
         };
         assert_eq!(save("1"), Some(rule));
         // Nonsense is ignored.
@@ -1270,11 +1349,11 @@ mod tests {
     fn a_saved_globe_still_hides_the_same_nodes() {
         let path = std::env::temp_dir().join(format!("da-globe-{}.csv", std::process::id()));
         std::fs::write(&path, "town,lat,lon\nx,10,20\ny,NA,5\nz,11,21\n").unwrap();
-        let before = Dataset::load(&Source::File(path.clone())).unwrap();
+        let before = Dataset::load(&Source::File(path.clone()), &TABLES).unwrap();
         let saved = path.with_extension(PROJECT);
         let view = BTreeMap::from([("arrangement".into(), before.arrangement.word().into())]);
         da_io::project::save(&saved, &before.network, &before.places, &view, None, None).unwrap();
-        let after = Dataset::load(&Source::File(saved.clone())).unwrap();
+        let after = Dataset::load(&Source::File(saved.clone()), &TABLES).unwrap();
         assert_eq!(after.arrangement, Arrangement::Globe);
         assert_eq!(after.hidden, before.hidden);
         assert_eq!(after.positions, before.positions);
@@ -1291,7 +1370,7 @@ mod tests {
     #[test]
     fn opens_this_repositorys_lock_file() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock");
-        let d = Dataset::load(&Source::File(path)).unwrap();
+        let d = Dataset::load(&Source::File(path), &TABLES).unwrap();
         assert!(d.needs_layout && d.saved_at.is_none());
         assert!(d.network.names.len() > 100);
     }
@@ -1305,7 +1384,7 @@ mod tests {
         let paths = [folder.join("v1.csv"), folder.join("v2.csv")];
         std::fs::write(&paths[0], "source,target\na,b\nb,c\n").unwrap();
         std::fs::write(&paths[1], "source,target\na,b\na,d\n").unwrap();
-        let d = Dataset::load(&Source::Versions(paths.to_vec())).unwrap();
+        let d = Dataset::load(&Source::Versions(paths.to_vec()), &TABLES).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         d
     }
@@ -1344,7 +1423,7 @@ mod tests {
         let view = BTreeMap::from([("version".to_string(), "0".to_string())]);
         let history = d.versions.as_ref().map(|v| &*v.history);
         da_io::project::save(&path, &d.network, &d.places, &view, history, None).unwrap();
-        let mut opened = Dataset::load(&Source::File(path)).unwrap();
+        let mut opened = Dataset::load(&Source::File(path), &TABLES).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(opened.network, d.network);
         assert_eq!(opened.hidden, d.hidden);
@@ -1385,47 +1464,5 @@ mod tests {
         d.compare_with(None);
         assert_eq!(d.links_to_draw().len(), 2);
         assert_eq!(d.hidden, [false, false, false, true]);
-    }
-
-    #[test]
-    fn a_folder_opens_with_its_files_and_comes_back() {
-        let folder = std::env::temp_dir().join(format!("da-files-{}", std::process::id()));
-        std::fs::create_dir_all(folder.join("code/src")).unwrap();
-        let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
-        write(
-            "code/src/main.c",
-            "#include \"util.h\"\n#include \"more.h\"\n",
-        );
-        write("code/src/util.h", "");
-        write("code/more.h", "");
-        let mut d = Dataset::load(&Source::File(folder.join("code"))).unwrap();
-        assert_eq!(
-            (d.title.as_str(), d.node_count(), d.draw_links.len()),
-            ("code", 3, 2)
-        );
-        assert_eq!(d.arrangement, Arrangement::Folders);
-        assert_eq!(d.files.as_ref().unwrap().counts, [3, 2]);
-        assert_eq!(d.file_links(), 2);
-        assert!(!d.needs_layout);
-
-        // Without commits nothing changed together.
-        d.set_wires(Wires::Together);
-        assert_eq!((d.draw_links.len(), d.file_links()), (0, 0));
-        d.set_wires(Wires::Imports);
-        assert_eq!(d.file_links(), 2);
-
-        let path = folder.join("saved.network");
-        let view = BTreeMap::from([
-            ("arrangement".to_string(), "folders".to_string()),
-            ("wires".into(), "imports".into()),
-        ]);
-        let history = d.versions.as_ref().map(|v| &*v.history);
-        let repository = d.files.as_ref().map(|f| &*f.repository);
-        da_io::project::save(&path, &d.network, &d.places, &view, history, repository).unwrap();
-        let again = Dataset::load(&Source::File(path)).unwrap();
-        std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(again.shown_folders(), d.shown_folders());
-        assert_eq!(again.places, d.places);
-        assert_eq!(again.draw_links, d.draw_links);
     }
 }

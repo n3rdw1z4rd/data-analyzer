@@ -1,4 +1,4 @@
-# Tests and builds the app on Linux for every push, on GitHub's own runners (free for
+# Tests and builds both apps on Linux for every push, on GitHub's own runners (free for
 # a public repository). To include macOS or Windows, start it by hand: Actions tab,
 # CI, Run workflow, and tick them. The builds are attached to the run.
 name: CI
@@ -82,12 +82,18 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
-      - name: Only the renderer and the app may depend on wgpu or egui
+      - name: Only the renderer and the apps may depend on wgpu or egui
         if: runner.os == 'Linux'
         run: |
           for crate in da-core da-io da-analysis da-repo; do
             if cargo tree -p "$crate" -e normal --prefix none | grep -qE '^(wgpu|egui|eframe)'; then
               echo "::error::$crate depends on the GPU or UI (docs/src/plan.md, rule 1)"
+              exit 1
+            fi
+          done
+          for crate in da-app data-analyzer; do
+            if cargo tree -p "$crate" -e normal --prefix none | grep -q '^da-repo'; then
+              echo "::error::$crate depends on da-repo, which is for repo-analyzer (docs/src/plan.md, rule 2)"
               exit 1
             fi
           done
@@ -104,20 +110,29 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p data-analyzer
-      - name: Check that it starts
-        run: target/release/data-analyzer --help
+      - run: cargo build --release --locked -p data-analyzer -p repo-analyzer
+      - name: Check that they start
+        shell: bash
+        run: |
+          target/release/data-analyzer --help
+          target/release/repo-analyzer --help
       - name: Pack
         # A tar keeps the file runnable; artifacts alone don't.
         shell: bash
         run: |
-          app=data-analyzer
-          if [ "$RUNNER_OS" = Windows ]; then app+=.exe; fi
-          tar -czf data-analyzer-${{ matrix.system.name }}.tar.gz LICENSE README.md -C target/release "$app"
+          if [ "$RUNNER_OS" = Windows ]; then end=.exe; else end=; fi
+          for app in data-analyzer repo-analyzer; do
+            tar -czf "$app-${{ matrix.system.name }}.tar.gz" LICENSE README.md -C target/release "$app$end"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: data-analyzer-${{ matrix.system.name }}
           path: data-analyzer-${{ matrix.system.name }}.tar.gz
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: repo-analyzer-${{ matrix.system.name }}
+          path: repo-analyzer-${{ matrix.system.name }}.tar.gz
           retention-days: 14
 
   docs:

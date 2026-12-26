@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo", "apps/data-analyzer"]
-# Plain `cargo test` skips the app, so everyday work never compiles egui.
+members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo", "crates/da-app", "apps/data-analyzer", "apps/repo-analyzer"]
+# Plain `cargo test` skips the apps, so everyday work never compiles egui.
 default-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo"]
 
 [workspace.package]
@@ -21,6 +21,7 @@ todo = "warn"
 
 [workspace.dependencies]
 da-analysis = { path = "crates/da-analysis" }
+da-app = { path = "crates/da-app" }
 da-core = { path = "crates/da-core" }
 da-io = { path = "crates/da-io" }
 da-render = { path = "crates/da-render" }

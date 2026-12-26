@@ -1,6 +1,6 @@
 [package]
 name = "data-analyzer"
-description = "Desktop app for investigating large networks."
+description = "Desktop app for investigating large networks and tables of data."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,18 +8,8 @@ publish.workspace = true
 license-file = "../../LICENSE"
 
 [dependencies]
-da-analysis.workspace = true
-da-core.workspace = true
-da-io.workspace = true
-da-render.workspace = true
-da-repo.workspace = true
+da-app.workspace = true
 eframe.workspace = true
-egui-snarl.workspace = true
-egui_extras.workspace = true
-glam.workspace = true
-rayon.workspace = true
-rfd.workspace = true
-toml.workspace = true
 
 [lints]
 workspace = true

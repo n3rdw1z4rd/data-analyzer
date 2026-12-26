@@ -217,7 +217,11 @@ impl App {
         self.node_layer(ui, node);
         self.node_odd(ui, node);
         self.details(ui, node);
-        // Clicking a match may have selected another.
+        if self.selected == Some(node) && self.with_product(|own, app| own.selection(app, ui, node))
+        {
+            return;
+        }
+        // A click on something above may have selected another.
         let Some(d) = self
             .dataset
             .as_ref()
@@ -225,10 +229,6 @@ impl App {
         else {
             return;
         };
-        if d.files.is_some() {
-            self.file_links(ui, node);
-            return;
-        }
         let (g, names) = (&d.network.graph, &d.network.names);
         if g.links().is_empty() {
             return;
@@ -339,14 +339,14 @@ impl App {
 }
 
 /// The main list of a tool, as tall as there's room for.
-pub(super) fn tall_list(ui: &mut egui::Ui, id: &str, lines: impl FnOnce(&mut egui::Ui)) {
+pub fn tall_list(ui: &mut egui::Ui, id: &str, lines: impl FnOnce(&mut egui::Ui)) {
     // What can be seen of the panel below here, less room for a button.
     let room = ui.clip_rect().bottom() - ui.cursor().top() - 60.0;
     list(ui, id, room.max(200.0), lines);
 }
 
 /// A list in a panel that scrolls both ways, so that long names can be read.
-pub(super) fn list(ui: &mut egui::Ui, id: &str, height: f32, lines: impl FnOnce(&mut egui::Ui)) {
+pub fn list(ui: &mut egui::Ui, id: &str, height: f32, lines: impl FnOnce(&mut egui::Ui)) {
     egui::ScrollArea::both()
         .id_salt(id)
         .max_height(height)

@@ -11,15 +11,15 @@ pub const FROM: &str = "rescued from";
 pub const TITLE: &str = "rescued title";
 
 /// The file with what was put aside, whether it's there or not. `None` if the
-/// system doesn't say where such things go.
-pub fn file() -> Option<PathBuf> {
-    kept("unsaved.network")
+/// system doesn't say where such things go. Each app has its own.
+pub fn file(app: &str) -> Option<PathBuf> {
+    kept(app, "unsaved.network")
 }
 
-/// Where a file of the app's own goes, by its name.
-pub fn kept(name: &str) -> Option<PathBuf> {
+/// Where a file of an app's own goes, by the names of both.
+pub fn kept(app: &str, name: &str) -> Option<PathBuf> {
     let folder = folder(|name| std::env::var_os(name))?;
-    Some(folder.join("data-analyzer").join(name))
+    Some(folder.join(app).join(name))
 }
 
 /// Where each system wants apps to keep files of their own.
@@ -45,8 +45,8 @@ pub fn describe(view: &mut BTreeMap<String, String>, title: &str, saved_at: Opti
 }
 
 /// Forget what was put aside.
-pub fn discard() {
-    if let Some(file) = file() {
+pub fn discard(app: &str) {
+    if let Some(file) = file(app) {
         // Nothing there is fine too.
         let _ = std::fs::remove_file(file);
     }

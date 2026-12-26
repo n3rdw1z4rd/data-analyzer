@@ -1,9 +1,10 @@
-//! What the app knows about a repository's files, beyond their network.
+//! What's known about a repository's files, beyond their network.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use da_analysis::folders::{self, Folder};
+use da_app::Extra;
 use da_core::Repository;
 use da_core::repository::{Commit, Wires};
 
@@ -56,7 +57,7 @@ impl FileInfo {
     }
 
     /// Count the files that are there in each folder.
-    pub fn count(&mut self, absent: &[bool]) {
+    fn count(&mut self, absent: &[bool]) {
         let there = |f: &Folder| f.files.iter().filter(|&&n| !absent[n as usize]).count() as u32;
         self.counts = self.folders.iter().map(there).collect();
         // Folders come after those they're in, so go backwards to add them up.
@@ -125,6 +126,28 @@ impl FileInfo {
         found.sort_by(|a, b| weight(b).total_cmp(&weight(a)).then(a.ends.cmp(&b.ends)));
         found.truncate(MAX_PAIRS);
         found
+    }
+}
+
+impl Extra for FileInfo {
+    fn version_shown(&mut self, absent: &[bool]) {
+        self.count(absent);
+    }
+
+    fn has_direction(&self) -> bool {
+        self.wires == Wires::Imports
+    }
+
+    fn repository(&self) -> &Arc<Repository> {
+        &self.repository
+    }
+
+    fn save(&self, put: &mut dyn FnMut(&str, String)) {
+        let wires = match self.wires {
+            Wires::Imports => "imports",
+            Wires::Together => "together",
+        };
+        put("wires", wires.into());
     }
 }
 

@@ -443,7 +443,7 @@ impl App {
             selected: self.selected.filter(|_| uses_selection),
             network: d.network.clone(),
             absent: d.not_drawn(),
-            directed: d.file_links(),
+            directed: d.directed_links(),
             reversed: d
                 .layering
                 .as_ref()

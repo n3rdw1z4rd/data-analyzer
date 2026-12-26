@@ -15,9 +15,9 @@ pub struct Recent {
 }
 
 impl Recent {
-    /// The list as it was left.
-    pub fn load() -> Self {
-        Self::kept_in(rescue::kept("recent.txt"))
+    /// An app's list as it was left.
+    pub fn load(app: &str) -> Self {
+        Self::kept_in(rescue::kept(app, "recent.txt"))
     }
 
     fn kept_in(file: Option<PathBuf>) -> Self {

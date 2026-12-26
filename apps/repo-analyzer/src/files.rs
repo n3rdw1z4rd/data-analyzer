@@ -1,26 +1,23 @@
 //! A repository's files: what links them, their folders and their commits.
 
+use da_app::{App, Dataset, list, tall_list, with_commas};
+use da_core::history::LinkSpan;
 use da_core::repository::Wires;
 use da_core::time;
 use eframe::egui;
-use glam::{Vec2, Vec3};
 
-use super::App;
-use super::boxes::Pick;
-use super::panel;
-use super::rule::with_commas;
-use crate::repository::FileInfo;
+use crate::RepoAnalyzer;
+use crate::info::FileInfo;
 
 /// Commits listed for a file.
 const MAX_COMMITS: usize = 200;
 /// Folders that get their name in the 3D view.
 const MAX_FOLDERS: usize = 30;
 
-impl App {
+impl RepoAnalyzer {
     /// What links the files, and the folders they're in.
-    pub(super) fn files_section(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        let (Some(files), Some(versions)) = (&d.files, &d.versions) else {
+    pub fn files_section(&mut self, app: &mut App, ui: &mut egui::Ui) {
+        let Some((d, files, version)) = files_of(app) else {
             return;
         };
         let system = match files.repository.system.as_str() {
@@ -32,13 +29,9 @@ impl App {
         let has_commits = commits > 0;
 
         // Worked out once for each version.
-        if self
-            .hidden_pairs
-            .as_ref()
-            .is_none_or(|h| h.0 != versions.now)
-        {
-            let pairs = files.hidden(versions.now, &d.network.names);
-            self.hidden_pairs = Some((versions.now, pairs));
+        if self.hidden_pairs.as_ref().is_none_or(|h| h.0 != version) {
+            let pairs = files.hidden(version, &d.network().names);
+            self.hidden_pairs = Some((version, pairs));
         }
         let mut pair = None;
         let pairs = self.hidden_pairs.as_ref().map_or(&[][..], |h| &h.1);
@@ -48,14 +41,14 @@ impl App {
                 .id_salt("hidden pairs")
                 .show(ui, |ui| {
                     ui.weak("Neither imports the other, yet commits keep changing both. Click to see them.");
-                    panel::list(ui, "hidden pairs", 180.0, |ui| {
+                    list(ui, "hidden pairs", 180.0, |ui| {
                         for hidden in pairs {
-                            let [a, b] = hidden.ends.map(|n| &d.network.names[n as usize]);
+                            let [a, b] = hidden.ends.map(|n| &d.network().names[n as usize]);
                             ui.horizontal(|ui| {
                                 ui.weak(format!("{:>3}", hidden.times));
                                 let [x, y] = hidden.ends;
                                 let is_shown = [(x, y), (y, x)].iter().any(|p| {
-                                    (self.selected, self.commits_with) == (Some(p.0), Some(p.1))
+                                    app.selected() == Some(p.0) && self.commits_with == Some(*p)
                                 });
                                 if ui
                                     .selectable_label(is_shown, format!("{a} - {b}"))
@@ -69,80 +62,36 @@ impl App {
                 });
         }
 
-        let shown = self.boxes.picked_folder().map(String::from);
+        let shown = app.picked_folder().map(String::from);
         let mut clicked = None;
         ui.label("Folders");
-        panel::tall_list(ui, "folders", |ui| {
+        tall_list(ui, "folders", |ui| {
             folder_tree(ui, files, 0, shown.as_deref(), &mut clicked);
         });
 
         let path = clicked.map(|folder| files.folders[folder].path.clone());
         if let Some([a, b]) = pair {
-            self.go_to(a);
-            self.commits_with = Some(b);
+            app.show_node(a);
+            self.commits_with = Some((a, b));
         }
         match path {
             // The first folder is everything.
-            Some(_) if clicked == Some(0) => self.boxes.unpick(&Pick::Folder(String::new())),
-            Some(path) => self.boxes.pick(&Pick::Folder(path)),
+            Some(_) if clicked == Some(0) => app.pick_folder(None),
+            Some(path) => app.pick_folder(Some(&path)),
             None => {}
         }
     }
 
-    /// For repositories, what a link between files means.
-    pub(super) fn wires_choice(&mut self, ui: &mut egui::Ui) {
-        let Some(files) = self.dataset.as_ref().and_then(|d| d.files.as_ref()) else {
-            return;
-        };
-        let has_commits = !files.repository.commits.is_empty();
-        let now = files.wires;
-        let mut chosen = now;
-        let word = |wires| match wires {
-            Wires::Imports => "imports",
-            Wires::Together => "changes together",
-        };
-        ui.label("Links are");
-        ui.add_enabled_ui(!self.busy(), |ui| {
-            egui::ComboBox::from_id_salt("links are")
-                .selected_text(word(now))
-                .width(150.0)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut chosen, Wires::Imports, word(Wires::Imports))
-                        .on_hover_text("From each file to the files it imports, includes or uses");
-                    ui.add_enabled_ui(has_commits, |ui| {
-                        ui.selectable_value(&mut chosen, Wires::Together, word(Wires::Together))
-                            .on_hover_text(
-                                "Between files that the same commits keep changing. That can be \
-                                 chance: it doesn't show that one affects the other.",
-                            );
-                    });
-                });
-        });
-        if chosen != now {
-            self.set_wires(chosen);
-        }
-    }
-
-    /// Link files by something else.
-    fn set_wires(&mut self, wires: Wires) {
-        // Whatever is being looked for is about the links there were.
-        self.finding.stop();
-        let Some(d) = &mut self.dataset else { return };
-        d.set_wires(wires);
-        self.settings.link_opacity = d.link_opacity();
-        self.version_changed();
-    }
-
     /// For a selected file: what it imports, what imports it, what changes together
-    /// with it, and its commits.
-    pub(super) fn file_links(&mut self, ui: &mut egui::Ui, file: u32) {
-        let Some(d) = &self.dataset else { return };
-        let (Some(files), Some(versions)) = (&d.files, &d.versions) else {
-            return;
+    /// with it, and its commits. Returns whether it is a file.
+    pub fn file_links(&mut self, app: &mut App, ui: &mut egui::Ui, file: u32) -> bool {
+        let Some((d, files, now)) = files_of(app) else {
+            return false;
         };
-        let names = &d.network.names;
-        let now = versions.now;
-        let (mut go, mut with) = (None, self.commits_with);
+        let names = &d.network().names;
+        // What was chosen for another file doesn't count.
+        let with = self.commits_with.filter(|w| w.0 == file);
+        let (mut go, mut with) = (None, with.map(|w| w.1));
         let imports = files
             .repository
             .imports
@@ -164,7 +113,7 @@ impl App {
                 .id_salt(title)
                 .default_open(true)
                 .show(ui, |ui| {
-                    panel::list(ui, title, 130.0, |ui| {
+                    list(ui, title, 130.0, |ui| {
                         for other in others {
                             if ui.link(&names[other as usize]).clicked() {
                                 go = Some(other);
@@ -180,7 +129,7 @@ impl App {
                 .default_open(true)
                 .show(ui, |ui| {
                     ui.weak("The number is how often. Click it to see those commits.");
-                    panel::list(ui, "together", 150.0, |ui| {
+                    list(ui, "together", 150.0, |ui| {
                         for (other, times) in together {
                             ui.horizontal(|ui| {
                                 let is_chosen = with == Some(other);
@@ -210,7 +159,7 @@ impl App {
                             with = None;
                         }
                     }
-                    panel::list(ui, "commits", 260.0, |ui| {
+                    list(ui, "commits", 260.0, |ui| {
                         for commit in commits.iter().take(MAX_COMMITS) {
                             let date = time::format(commit.time);
                             let day = date.split(' ').next().unwrap_or_default();
@@ -225,60 +174,105 @@ impl App {
                     });
                 });
         }
-        self.commits_with = with;
+        self.commits_with = with.map(|other| (file, other));
         if let Some(node) = go {
-            self.go_to(node);
-            if let Some(table) = &mut self.table {
-                table.scroll_to(node);
-            }
+            app.show_node(node);
         }
+        true
     }
+}
 
-    /// Draw folders as circles with their names, those that are neither too small nor
-    /// too large to make sense of. Gives the areas that names took.
-    pub(super) fn folder_names(
-        &self,
-        painter: &egui::Painter,
-        rect: egui::Rect,
-    ) -> Vec<egui::Rect> {
-        let mut taken: Vec<egui::Rect> = Vec::new();
-        let Some(d) = &self.dataset else { return taken };
-        let Some(files) = &d.files else { return taken };
-        let size = Vec2::new(rect.width(), rect.height());
-        let mut seen = Vec::new();
-        for (folder, &count) in d.shown_folders().iter().zip(&files.counts).skip(1) {
-            // With only one folder in it and nothing else, that one says more.
-            let is_shell = folder.files.is_empty() && folder.folders.len() == 1;
-            if count == 0 || is_shell {
-                continue;
-            }
-            let place = self.camera.to_screen(Vec3::from(folder.centre), size);
-            let Some((at, scale)) = place else { continue };
-            let radius = folder.radius * scale;
-            if radius > 28.0 && radius < size.min_element() * 0.75 {
-                seen.push((radius, rect.min + egui::vec2(at.x, at.y), folder));
-            }
-        }
-        // Rust: floats have no plain order, because of "not a number".
-        seen.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let font = egui::FontId::monospace(13.0);
-        let colour = egui::Color32::from_rgb(170, 190, 220);
-        for (radius, centre, folder) in seen.into_iter().take(MAX_FOLDERS) {
-            let ring = egui::Stroke::new(1.0, colour.gamma_multiply(0.25));
-            painter.circle_stroke(centre, radius, ring);
-            let text = painter.layout_no_wrap(format!("{}/", folder.name()), font.clone(), colour);
-            let top = centre - egui::vec2(0.0, radius);
-            let area = egui::Align2::CENTER_BOTTOM.anchor_size(top, text.size());
-            if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
-                continue;
-            }
-            let backing = egui::Color32::from_black_alpha(130);
-            painter.rect_filled(area.expand2(egui::vec2(3.0, 0.0)), 3.0, backing);
-            painter.galley(area.min, text, colour);
-            taken.push(area);
-        }
-        taken
+/// For repositories, what a link between files means.
+pub fn wires_choice(app: &mut App, ui: &mut egui::Ui) {
+    let Some((_, files, _)) = files_of(app) else {
+        return;
+    };
+    let has_commits = !files.repository.commits.is_empty();
+    let now = files.wires;
+    let mut chosen = now;
+    let word = |wires| match wires {
+        Wires::Imports => "imports",
+        Wires::Together => "changes together",
+    };
+    ui.label("Links are");
+    ui.add_enabled_ui(!app.busy(), |ui| {
+        egui::ComboBox::from_id_salt("links are")
+            .selected_text(word(now))
+            .width(150.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen, Wires::Imports, word(Wires::Imports))
+                    .on_hover_text("From each file to the files it imports, includes or uses");
+                ui.add_enabled_ui(has_commits, |ui| {
+                    ui.selectable_value(&mut chosen, Wires::Together, word(Wires::Together))
+                        .on_hover_text(
+                            "Between files that the same commits keep changing. That can be \
+                             chance: it doesn't show that one affects the other.",
+                        );
+                });
+            });
+    });
+    if chosen != now {
+        let links = app.dataset_mut().map(|d| use_wires(d, chosen));
+        app.replace_links(links.unwrap_or_default());
     }
+}
+
+/// Have links stand for something else, and give those links.
+pub fn use_wires(d: &mut Dataset, wires: Wires) -> Vec<LinkSpan> {
+    let Some(files) = d.extra_mut::<FileInfo>() else {
+        return Vec::new();
+    };
+    files.wires = wires;
+    files.repository.wires(wires).to_vec()
+}
+
+/// The open network, its files and the version being looked at, if it's a repository.
+fn files_of(app: &App) -> Option<(&Dataset, &FileInfo, usize)> {
+    let d = app.dataset()?;
+    Some((d, d.extra::<FileInfo>()?, d.version()?))
+}
+
+/// Draw folders as circles with their names, those that are neither too small nor
+/// too large to make sense of. Gives the areas that names took.
+pub fn folder_names(app: &App, painter: &egui::Painter, rect: egui::Rect) -> Vec<egui::Rect> {
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    let Some((_, files, _)) = files_of(app).filter(|f| f.0.is_by_folder()) else {
+        return taken;
+    };
+    let mut seen = Vec::new();
+    for (folder, &count) in files.folders.iter().zip(&files.counts).skip(1) {
+        // With only one folder in it and nothing else, that one says more.
+        let is_shell = folder.files.is_empty() && folder.folders.len() == 1;
+        if count == 0 || is_shell {
+            continue;
+        }
+        let Some((at, scale)) = app.on_screen(folder.centre, rect) else {
+            continue;
+        };
+        let radius = folder.radius * scale;
+        if radius > 28.0 && radius < rect.size().min_elem() * 0.75 {
+            seen.push((radius, at, folder));
+        }
+    }
+    // Rust: floats have no plain order, because of "not a number".
+    seen.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let font = egui::FontId::monospace(13.0);
+    let colour = egui::Color32::from_rgb(170, 190, 220);
+    for (radius, centre, folder) in seen.into_iter().take(MAX_FOLDERS) {
+        let ring = egui::Stroke::new(1.0, colour.gamma_multiply(0.25));
+        painter.circle_stroke(centre, radius, ring);
+        let text = painter.layout_no_wrap(format!("{}/", folder.name()), font.clone(), colour);
+        let top = centre - egui::vec2(0.0, radius);
+        let area = egui::Align2::CENTER_BOTTOM.anchor_size(top, text.size());
+        if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
+            continue;
+        }
+        let backing = egui::Color32::from_black_alpha(130);
+        painter.rect_filled(area.expand2(egui::vec2(3.0, 0.0)), 3.0, backing);
+        painter.galley(area.min, text, colour);
+        taken.push(area);
+    }
+    taken
 }
 
 /// A folder and those in it, which can be folded away. A click on a name shows only

@@ -204,7 +204,7 @@ impl App {
                 d.pins.saved(d.pins.edits());
                 if d.rescued {
                     d.rescued = false;
-                    rescue::discard();
+                    rescue::discard(self.about.name);
                 }
             }
             self.leave(ctx);
@@ -232,9 +232,9 @@ impl App {
             self.offering = false;
         }
         if drop {
-            rescue::discard();
+            rescue::discard(self.about.name);
         }
-        if let Some(file) = rescue::file().filter(|_| open) {
+        if let Some(file) = rescue::file(self.about.name).filter(|_| open) {
             self.start_loading(ctx, Source::Rescued(file));
         }
     }
@@ -244,19 +244,16 @@ impl App {
         let Some(d) = self.dataset.as_ref().filter(|d| d.pins.is_unsaved()) else {
             return;
         };
-        let Some(file) = rescue::file() else {
+        let Some(file) = rescue::file(self.about.name) else {
             eprintln!("can't keep unsaved pins: no folder for them");
             return;
         };
         let mut view = self.view_to_save();
         rescue::describe(&mut view, &d.title, d.saved_at.as_deref());
-        let history = d.versions.as_ref().map(|v| &*v.history);
-        let repository = d.files.as_ref().map(|f| &*f.repository);
         let folder = file.parent().map_or(Ok(()), std::fs::create_dir_all);
-        let result = folder.map_err(|e| e.to_string()).and_then(|()| {
-            let places = &d.places;
-            da_io::project::save(&file, &d.network, places, &view, history, repository)
-        });
+        let result = folder
+            .map_err(|e| e.to_string())
+            .and_then(|()| d.save(&file, &view));
         if let Err(e) = result {
             eprintln!("can't keep unsaved pins in {}: {e}", file.display());
         }

@@ -17,7 +17,6 @@ mod bars;
 mod boxes;
 mod communities;
 mod compare;
-mod files;
 mod finding;
 mod keys;
 mod layers;
@@ -25,9 +24,9 @@ mod matching;
 mod menu;
 mod navigate;
 mod odd;
-mod panel;
+pub(crate) mod panel;
 mod pins;
-mod rule;
+pub(crate) mod rule;
 mod tools;
 mod versions;
 mod view;
@@ -37,7 +36,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use da_core::generate::Planted;
-use da_core::repository::Wires;
+use da_core::history::LinkSpan;
 use da_render::{FrameInput, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
@@ -48,8 +47,8 @@ use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
+use crate::product::{About, Product};
 use crate::recent::Recent;
-use crate::repository::Hidden;
 use crate::rescue;
 use crate::table::Table;
 use crate::timeline::Timeline;
@@ -59,6 +58,9 @@ const TURN_SPEED: f32 = 0.35;
 
 /// Everything the window remembers between frames.
 pub struct App {
+    about: &'static About,
+    /// What this app adds. Only away while it's being asked for something.
+    product: Option<Box<dyn Product>>,
     gpu: egui_wgpu::RenderState,
     renderer: NetworkRenderer,
     machine: String,
@@ -109,11 +111,6 @@ pub struct App {
     links_reversed: bool,
     /// Which list of dependencies is showing.
     layer_list: layers::List,
-    /// Show only the commits that changed this file as well as the selected one.
-    commits_with: Option<u32>,
-    /// Pairs of files that change together without an import, and the version and
-    /// wires they're for.
-    hidden_pairs: Option<(usize, Vec<Hidden>)>,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -175,8 +172,9 @@ pub struct App {
 impl App {
     /// Open with a file or a generated network, and measure drawing speed if
     /// asked.
-    pub fn new(
+    pub(crate) fn new(
         cc: &eframe::CreationContext<'_>,
+        product: Box<dyn Product>,
         mut files: Vec<PathBuf>,
         planted: Planted,
         bench: bool,
@@ -195,7 +193,10 @@ impl App {
             scroll.dormant_handle_opacity = 0.35;
             scroll.dormant_background_opacity = 0.0;
         });
+        let about = product.about();
         let mut app = Self {
+            about,
+            product: Some(product),
             machine: format!(
                 "{} ({:?}), {}",
                 info.name,
@@ -207,12 +208,12 @@ impl App {
             planted: planted.clone(),
             loading: None,
             opening: None,
-            recent: Recent::load(),
+            recent: Recent::load(about.name),
             saving: None,
             saving_pins: 0,
             leaving: None,
             // A measurement has nobody to answer.
-            offering: !bench && rescue::file().is_some_and(|f| f.exists()),
+            offering: !bench && rescue::file(about.name).is_some_and(|f| f.exists()),
             layout: None,
             error: None,
             message: None,
@@ -231,8 +232,6 @@ impl App {
             odd_list: odd::List::Links,
             links_reversed: false,
             layer_list: layers::List::NeededBy,
-            commits_with: None,
-            hidden_pairs: None,
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -271,16 +270,88 @@ impl App {
             report: None,
         };
         let source = match files.len() {
-            0 => Source::Generate(planted),
-            1 => Source::File(files.remove(0)),
-            _ => Source::Versions(files),
+            0 => about.tables.then_some(Source::Generate(planted)),
+            1 => Some(Source::File(files.remove(0))),
+            _ => Some(Source::Versions(files)),
         };
-        app.start_loading(&cc.egui_ctx, source);
+        if let Some(source) = source {
+            app.start_loading(&cc.egui_ctx, source);
+        }
         Ok(app)
     }
 
+    /// Ask the app itself for something. It can change everything here meanwhile.
+    // Rust: that would borrow `self` twice if the app were still in it, so it's taken
+    // out first and put back after.
+    fn with_product<T: Default>(
+        &mut self,
+        ask: impl FnOnce(&mut dyn Product, &mut Self) -> T,
+    ) -> T {
+        let Some(mut product) = self.product.take() else {
+            return T::default();
+        };
+        let answer = ask(&mut *product, self);
+        self.product = Some(product);
+        answer
+    }
+
+    /// The network that's open, if one is.
+    pub fn dataset(&self) -> Option<&Dataset> {
+        self.dataset.as_ref()
+    }
+
+    /// The same, to change what the app itself knows about it.
+    pub fn dataset_mut(&mut self) -> Option<&mut Dataset> {
+        self.dataset.as_mut()
+    }
+
+    /// The node that's selected.
+    pub fn selected(&self) -> Option<u32> {
+        self.selected
+    }
+
+    /// Select a node, and bring it into view here and in the table.
+    pub fn show_node(&mut self, node: u32) {
+        self.go_to(node);
+        if let Some(table) = &mut self.table {
+            table.scroll_to(node);
+        }
+    }
+
+    /// The folder that the node graph was told to show, if it was.
+    pub fn picked_folder(&self) -> Option<&str> {
+        self.boxes.picked_folder()
+    }
+
+    /// Show only what's in a folder, or in all of them. Picking the same one again
+    /// also shows all.
+    pub fn pick_folder(&mut self, folder: Option<&str>) {
+        match folder {
+            Some(path) => self.boxes.pick(&boxes::Pick::Folder(path.into())),
+            None => self.boxes.unpick(&boxes::Pick::Folder(String::new())),
+        }
+    }
+
+    /// Give the nodes other links, in every version.
+    pub fn replace_links(&mut self, links: Vec<LinkSpan>) {
+        // Whatever is being looked for is about the links there were.
+        self.finding.stop();
+        let Some(d) = &mut self.dataset else { return };
+        d.replace_links(links);
+        self.settings.link_opacity = d.link_opacity();
+        self.version_changed();
+    }
+
+    /// Where a place is in the 3D view, and how many points long something of
+    /// length 1 is there. `None` if it's behind.
+    pub fn on_screen(&self, place: [f32; 3], view: egui::Rect) -> Option<(egui::Pos2, f32)> {
+        let size = glam::Vec2::new(view.width(), view.height());
+        let (at, scale) = self.camera.to_screen(place.into(), size)?;
+        Some((view.min + egui::vec2(at.x, at.y), scale))
+    }
+
     /// Whether to hold off starting anything new.
-    fn busy(&self) -> bool {
+    pub fn busy(&self) -> bool {
         self.loading.is_some() || self.saving.is_some() || self.bench.is_some()
     }
 
@@ -294,8 +365,9 @@ impl App {
             }
             _ => None,
         };
+        let about = self.about;
         self.loading = Some(Job::start(ctx, move || {
-            Dataset::load(&source).map_err(|e| match &source {
+            Dataset::load(&source, about).map_err(|e| match &source {
                 Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
                     format!("Can't open {}: {e}", path.display())
                 }
@@ -322,8 +394,10 @@ impl App {
 
     /// Ask for files to open.
     fn choose_file(&mut self, ctx: &egui::Context) {
+        let all = [PROJECT, "lock", "csv", "tsv"];
+        let kinds = if self.about.tables { &all } else { &all[..2] };
         let chosen = rfd::FileDialog::new()
-            .add_filter("Networks", &[PROJECT, "lock", "csv", "tsv"])
+            .add_filter("Networks", kinds)
             .pick_files();
         if let Some(paths) = chosen {
             self.open(ctx, paths);
@@ -354,7 +428,7 @@ impl App {
         };
         let (network, positions) = (d.network.clone(), d.places.clone());
         let history = d.versions.as_ref().map(|v| v.history.clone());
-        let repository = d.files.as_ref().map(|f| f.repository.clone());
+        let repository = d.extra.as_ref().map(|e| e.repository().clone());
         let view = self.view_to_save();
         self.saving_pins = d.pins.edits();
         self.error = None;
@@ -420,12 +494,8 @@ impl App {
             }
             self.matching.save(&mut put);
             put("hide unlinked", d.hides_unlinked().to_string());
-            if let Some(files) = &d.files {
-                let wires = match files.wires {
-                    Wires::Imports => "imports",
-                    Wires::Together => "together",
-                };
-                put("wires", wires.into());
+            if let Some(extra) = &d.extra {
+                extra.save(&mut put);
             }
             put("arrangement", d.arrangement.word().into());
             if d.arrangement == Arrangement::Axes {
@@ -529,7 +599,7 @@ impl App {
                         d.pins.saved(self.saving_pins);
                         if d.rescued {
                             d.rescued = false;
-                            rescue::discard();
+                            rescue::discard(self.about.name);
                         }
                     }
                     self.leave(ctx);
@@ -595,15 +665,14 @@ impl App {
         self.stale = true;
         let view = dataset.view.clone();
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
-            "{} - data-analyzer",
-            dataset.title
+            "{} - {}",
+            dataset.title, self.about.name
         )));
         self.matching = matching::Matching::new(&dataset);
         self.boxes = boxes::Boxes::restore(&view);
         self.forget_rule();
         self.finding.stop();
-        self.commits_with = None;
-        self.hidden_pairs = None;
+        self.with_product(|own, _| own.opened());
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
@@ -638,7 +707,6 @@ impl App {
             return;
         }
         self.selected = node;
-        self.commits_with = None;
         self.scan();
     }
 

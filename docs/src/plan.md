@@ -6,6 +6,19 @@ runs at 60 FPS on the reference machine, by drawing fewer links until it stops.
 A desktop app for investigating large networks: load entities and their links,
 see their structure in 3D, find what isn't obvious, and keep the evidence.
 
+## Two apps
+
+| | What goes in it |
+|---|---|
+| **Shared** (`da-app` and the crates below it) | 3D view, table, node graph, communities, key nodes, layers, odd ones, versions and comparison, pins, project files |
+| **data-analyzer** | Tables and science formats, globe, axes and time, links by a rule, statistics, then 4D, quantum and VR |
+| **repo-analyzer** | Git, Mercurial, Subversion and CVS, imports, changes together, hidden pairs, commits, then the modernization report |
+
+They live in one repository, since the shared part still changes a lot. An app is a
+`Product` in `da-app`: it says what it can open, and may add a tool, choices in the top bar,
+more about the selected node, and drawings over the 3D view. **Whatever is only about
+codebases goes in repo-analyzer.** Its name is a placeholder.
+
 ## What it must answer
 
 | Question | Tools |
@@ -58,19 +71,22 @@ crates/da-analysis   layout, structure, communities, anomalies, change
 crates/da-quantum    quantum walk simulation, small QAOA experiments
 crates/da-repo       repositories: Git, Mercurial, Subversion, CVS; imports
 crates/da-render     wgpu: nodes, edges, picking, camera
-apps/data-analyzer   egui app: panels, selection, jobs
+crates/da-app        the egui window both apps share: panels, selection, jobs
+apps/data-analyzer   for tables of data
+apps/repo-analyzer   for codebases
 ```
 
 `da-` is a placeholder prefix.
 
 **Rules**
 
-1. Only `da-render` and the app may depend on wgpu or egui. Everything else builds
+1. Only `da-render`, `da-app` and the apps may depend on wgpu or egui. Everything else builds
    and tests without a GPU. CI checks this.
-2. Randomness comes from one seeded generator, with a named stream per purpose.
-3. No iterating over a `HashMap` where the order can reach a result.
-4. Imported files are untrusted: check sizes and ranges, and report bad rows.
-5. Non-obvious Rust gets a short `// Rust:` comment.
+2. Only `repo-analyzer` may depend on `da-repo`. CI checks this too.
+3. Randomness comes from one seeded generator, with a named stream per purpose.
+4. No iterating over a `HashMap` where the order can reach a result.
+5. Imported files are untrusted: check sizes and ranges, and report bad rows.
+6. Non-obvious Rust gets a short `// Rust:` comment.
 
 ## Data model
 
@@ -244,7 +260,7 @@ Real data often has no links. Finding them comes before analysing them.
 5. **Done:** what's ticked can become links between all nodes, with a count first and a
    limit.
 
-## Before milestone 6: codebases
+## Before milestone 6
 
 1. **Done:** a repository opens with its files as nodes, in folders, linked by imports or
    by changing together, over its whole history. Git, Mercurial, Subversion and CVS.
@@ -267,8 +283,14 @@ Real data often has no links. Finding them comes before analysing them.
      for 100,000 nodes and 500,000 links, on the build machine, before drawing.
    - **Done:** choosing a folder, a community, a circle or what a node needs is one of those
      boxes, so there's one filter instead of two.
-6. A report to help modernize a codebase.
-7. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
+6. **Done:** two apps instead of one, on a shared window.
+
+## repo-analyzer
+
+1. A report to help modernize a codebase, to export as Markdown: which parts could be split
+   off, which circles of imports block that, which files nobody has touched in years, and
+   which only one person has worked on.
+2. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 
 ## Milestones
 

@@ -3,13 +3,17 @@
 A desktop app for investigating large networks: load entities and their links, see
 their structure in 3D, find what isn't obvious, and keep the evidence.
 
-It's early. Today it opens a `Cargo.lock`, any table or a whole repository, shows it in 3D, and
+It's early. Today it opens a `Cargo.lock` or any table, shows it in 3D, and
 lets you explore, search and save it, up to about 100,000 nodes and 500,000 links.
 It also finds communities, key nodes, dependency layers and odd ones out, and
 keeps what you pin, with your notes. It can replay how a network changed, from Git or from
 several files, and compare any two versions. Next come 4D and simulated quantum analytics. The
 [plan](plan.md) has the details.
 
+**repo-analyzer** is its sister app for codebases. It shares the window and the analyses, and
+adds repositories: files, imports, folders and commits.
+
 - [Getting started](getting-started.md): run it and find your way around
+- [Look into a codebase](codebases.md): what repo-analyzer does
 - [API reference](api-reference.md): the code, crate by crate
 - [Source on GitHub](https://github.com/n3rdw1z4rd/data-analyzer)
