@@ -1,9 +1,10 @@
 //! Finding what doesn't fit, and the lists of what was found.
 
-use da_core::{Kind as Holds, Values};
+use da_analysis::filter::Analysis;
 use eframe::egui;
 
-use super::finding::{Kind, What};
+use super::analyses::Nodes;
+use super::finding::{Kind, Task, What};
 use super::rule::with_commas;
 use super::{App, panel};
 use crate::oddities::{Oddities, search};
@@ -22,81 +23,36 @@ pub(super) enum List {
 }
 
 impl App {
-    /// The column whose groups to compare with: what was chosen, or else the
-    /// communities, or else the first with groups.
-    fn odd_groups(&self) -> Option<usize> {
-        let d = self.dataset.as_ref()?;
-        let communities = d.groups.as_ref().map(|g| g.column);
-        let first = d.summaries.iter().position(|s| s.kind == Holds::Category);
-        self.odd_by.or(communities).or(first)
-    }
-
-    /// Controls to find what doesn't fit, and what was found.
-    pub(super) fn odd_section(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        let by = self.odd_groups();
-        let Some(d) = &self.dataset else { return };
-        if d.draw_links.is_empty() {
-            ui.weak("This compares links, and there are none yet.");
-            return;
-        }
-        let Some(by) = by else {
-            ui.weak("This compares groups. Find communities first.");
-            return;
+    /// Start looking for what doesn't fit the groups in a column, among some nodes.
+    pub(super) fn find_odd(
+        &mut self,
+        ctx: &egui::Context,
+        within: Nodes,
+        by_itself: bool,
+        by: usize,
+    ) {
+        let old = self.dataset.as_ref().and_then(|d| d.oddities.clone());
+        let task = Task {
+            kind: Kind::Tool(Analysis::Odd),
+            steps: 1,
+            within,
+            by_itself,
         };
-        let columns = &d.network.columns;
-        let communities = d.groups.as_ref().map(|g| g.column);
-        let old = d.oddities.clone();
-        let mut chosen = by;
-        ui.add_enabled_ui(self.can_find(), |ui| {
-            ui.label("Groups");
-            egui::ComboBox::from_id_salt("groups")
-                .selected_text(&columns[by].name)
-                .show_ui(ui, |ui| {
-                    for (i, column) in columns.iter().enumerate() {
-                        let is_groups = d.summaries[i].kind == Holds::Category;
-                        let is_text = matches!(column.values, Values::Text(_));
-                        if is_text && (is_groups || communities == Some(i)) {
-                            ui.selectable_value(&mut chosen, i, &column.name);
-                        }
-                    }
-                });
-        });
-        if !self.finding.progress(ui, Kind::Odd) {
-            let button = egui::Button::new("Find odd ones");
-            let hint = "Links between groups that otherwise hardly touch, and nodes that don't \
-                        behave like the rest of their group";
-            if ui
-                .add_enabled(self.can_find(), button)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                self.find(
-                    &ctx,
-                    Kind::Odd,
-                    1,
-                    move |network, _| Some(search(network, by)),
-                    move |network, odd| What::Odd(Oddities::add(network, old.as_ref(), odd, by)),
-                );
-            }
-        }
-        if chosen != by {
-            self.odd_by = Some(chosen);
-        }
-        self.odd_found(ui);
+        self.find(
+            ctx,
+            task,
+            move |network, _| Some(search(network, by)),
+            move |network, odd| What::Odd(Oddities::add(network, old.as_ref(), odd, by)),
+        );
     }
 
     /// The lists, and a click to go to a node.
-    fn odd_found(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn odd_found(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let Some(found) = &d.oddities else { return };
         let network = &d.network;
+        // These would be about links that may be gone.
         if found.outdated {
-            let warning = ui.visuals().warn_fg_color;
-            ui.colored_label(
-                warning,
-                "Links or groups have changed since. Find them again.",
-            );
             return;
         }
         let (links, nodes) = (&found.odd.links, &found.odd.nodes);

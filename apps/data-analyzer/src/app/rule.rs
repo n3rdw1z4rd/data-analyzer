@@ -4,10 +4,12 @@
 use std::collections::HashSet;
 
 use da_analysis::alike::{Field, Unit};
+use da_analysis::filter::Analysis;
 use da_analysis::rule::{Linked, MOST_LINKS, TooMany, link_everyone};
 use da_core::Network;
 use eframe::egui;
 
+use super::analyses::Nodes;
 use super::{App, styles};
 use crate::dataset::{Along, Arrangement, Looks, RuleLinks};
 use crate::jobs::Job;
@@ -42,8 +44,19 @@ fn propose(
     fields: &[Field],
     all: bool,
     text: String,
+    within: Nodes,
 ) -> Result<Proposal, String> {
-    let linked = link_everyone(network, keep, fields, all).map_err(refusal)?;
+    let mut linked = match within {
+        None => link_everyone(network, keep, fields, all),
+        Some(nodes) => {
+            // Nodes without details match nobody.
+            let mut part = network.clone();
+            part.columns.iter_mut().for_each(|c| c.values.keep(&nodes));
+            link_everyone(&part, keep, fields, all)
+        }
+    }
+    .map_err(refusal)?;
+    linked.network.columns.clone_from(&network.columns);
     let rule = (!fields.is_empty()).then_some(RuleLinks { from: keep, text });
     Ok(Proposal {
         looks: Looks::new(&linked.network),
@@ -100,9 +113,12 @@ impl App {
             true => (Vec::new(), false, String::new()),
             false => self.matching.rule(),
         };
+        // Only those wired into the box, if there is one.
+        let within = self.analyses.wired.get(&Analysis::Connect);
+        let within = within.cloned().flatten();
         self.rule.answer = None;
         self.rule.job = Some(Job::start(ctx, move || {
-            propose(&network, keep, &fields, all, text)
+            propose(&network, keep, &fields, all, text, within)
         }));
     }
 
@@ -138,10 +154,19 @@ impl App {
         let mut cancel = false;
         match &self.rule.answer {
             None => {
-                let button = egui::Button::new("Apply to everyone…");
+                let part = self.analyses.wired.get(&Analysis::Connect);
+                let title = match part.and_then(Option::as_ref) {
+                    None => "Apply to everyone…".into(),
+                    Some(nodes) => {
+                        let count = nodes.iter().filter(|n| **n).count() as u64;
+                        format!("Apply to the {} wired in…", with_commas(count))
+                    }
+                };
                 let hint = "Turns what's ticked into links between all nodes that match, \
                             not only this one. Shows how many first.";
-                let button = ui.add_enabled(!self.busy(), button).on_hover_text(hint);
+                let can = !self.busy() && !self.matching.rule().0.is_empty();
+                let button = ui.add_enabled(can, egui::Button::new(title));
+                let button = button.on_hover_text(hint);
                 if button.clicked() {
                     self.start_rule(&ctx, false);
                 }
@@ -267,6 +292,8 @@ pub(super) fn describe(title: &str, field: &Field, gaps: &[(f64, &str)]) -> Stri
 
 #[cfg(test)]
 mod tests {
+    use da_core::{Column, Graph, Values};
+
     use super::*;
 
     #[test]
@@ -275,6 +302,28 @@ mod tests {
         assert_eq!(shown, ["0", "999", "1,000", "65,113", "2,120,000,000"]);
         assert_eq!(count_of(1, "link"), "1 link");
         assert_eq!(count_of(2_000, "node"), "2,000 nodes");
+    }
+
+    #[test]
+    fn links_only_nodes_that_are_wired_in() {
+        let kinds = Values::Text(["x", "x", "y", "x"].map(String::from).to_vec());
+        let network = Network {
+            graph: Graph::new(4, vec![[2, 3]]).unwrap(),
+            names: ["a", "b", "c", "d"].map(String::from).to_vec(),
+            strength: vec![1.0],
+            columns: vec![Column {
+                name: "kind".into(),
+                values: kinds,
+            }],
+        };
+        let summaries = [network.columns[0].values.summary()];
+        let fields = da_analysis::alike::fields(&network, &summaries);
+        let made = |within| propose(&network, 1, &fields, false, String::new(), within).unwrap();
+        assert_eq!(made(None).linked.made, 3);
+        let some = made(Some(vec![true, false, true, true])).linked;
+        assert_eq!(some.network.graph.links(), [[2, 3], [0, 3]]);
+        // The rest keep their details all the same.
+        assert_eq!(some.network.columns, network.columns);
     }
 
     #[test]

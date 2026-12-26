@@ -1,16 +1,18 @@
 //! Finding dependency layers, the lists of what was found, and showing what a
 //! node needs or what needs it.
 
+use da_analysis::filter::Analysis;
 use da_analysis::layers::{Dependencies, Toward};
 use da_core::Graph;
 use eframe::egui;
 
+use super::analyses::Nodes;
 use super::boxes::Pick;
-use super::finding::{Kind, What};
+use super::finding::{Kind, Task, What};
 use super::looks::layers_along;
 use super::rule::with_commas;
 use super::{App, panel};
-use crate::dependencies::{Layering, title};
+use crate::dependencies::{Layering, links_among, title};
 
 /// Most circles listed.
 const MAX_CYCLES: usize = 50;
@@ -52,68 +54,44 @@ enum Click {
 }
 
 impl App {
-    /// Controls to find layers, and what was found.
-    pub(super) fn layers_section(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
+    /// Start looking for layers among some nodes.
+    pub(super) fn find_layers(&mut self, ctx: &egui::Context, within: Nodes, by_itself: bool) {
         let Some(d) = &self.dataset else { return };
-        let links = d.file_links();
-        if links == 0 {
-            ui.weak("Layers need links with a direction. These have none.");
-            return;
-        }
-        let old = d.layering.clone();
-        ui.add_enabled_ui(self.can_find(), |ui| {
-            ui.label("A link leads to");
-            egui::ComboBox::from_id_salt("a link leads to")
-                .selected_text(points_to(self.links_reversed))
-                .show_ui(ui, |ui| {
-                    for reversed in [false, true] {
-                        let text = points_to(reversed);
-                        ui.selectable_value(&mut self.links_reversed, reversed, text);
-                    }
-                });
-        });
-        if !self.finding.progress(ui, Kind::Layers) {
-            let button = egui::Button::new("Find layers");
-            let hint = "What depends on what, from the ground up";
-            if ui
-                .add_enabled(self.can_find(), button)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                let reversed = self.links_reversed;
-                // Rust: a function, because a closure would settle on one lifetime for
-                // `graph`, and this is used with two.
-                fn all(graph: &Graph, links: usize, reversed: bool) -> Dependencies<'_> {
-                    Dependencies {
-                        graph,
-                        links,
-                        reversed,
-                    }
-                }
-                let steps = all(&d.network.graph, links, reversed).steps();
-                self.find(
-                    &ctx,
-                    Kind::Layers,
-                    steps,
-                    move |network, step| all(&network.graph, links, reversed).layers(step),
-                    move |network, found| {
-                        What::Layers(Layering::add(network, old.as_ref(), found, reversed))
-                    },
-                );
+        let all_links = d.file_links();
+        let links = match &within {
+            None => all_links,
+            Some(nodes) => links_among(&d.network, all_links, nodes),
+        };
+        let (old, reversed) = (d.layering.clone(), self.links_reversed);
+        // Rust: a function, because a closure would settle on one lifetime for
+        // `graph`, and this is used with two.
+        fn all(graph: &Graph, links: usize, reversed: bool) -> Dependencies<'_> {
+            Dependencies {
+                graph,
+                links,
+                reversed,
             }
         }
-        self.layers_found(ui, &ctx);
+        let task = Task {
+            kind: Kind::Tool(Analysis::Dependencies),
+            steps: all(&d.network.graph, all_links, reversed).steps(),
+            within,
+            by_itself,
+        };
+        self.find(
+            ctx,
+            task,
+            move |network, step| all(&network.graph, links, reversed).layers(step),
+            move |network, found| {
+                What::Layers(Layering::add(network, old.as_ref(), found, reversed))
+            },
+        );
     }
 
     /// The lists, with a click to go to a node or show a circle.
-    fn layers_found(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub(super) fn layers_found(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let Some(layering) = &d.layering else { return };
-        if layering.outdated {
-            let text = "These are for another version. Find layers again for this one.";
-            ui.colored_label(ui.visuals().warn_fg_color, text);
-        }
         let network = &d.network;
         let (count, nodes) = (layering.count, with_commas(layering.nodes as u64));
         let plural = if count == 1 { "" } else { "s" };
@@ -198,7 +176,7 @@ impl App {
             None => {}
         }
         if arrange {
-            self.arrange_in_layers(ctx);
+            self.arrange_in_layers(&ui.ctx().clone());
         }
     }
 
@@ -256,6 +234,20 @@ impl App {
             self.boxes.pick(&pick);
         }
     }
+}
+
+/// Choosing which way links point.
+pub(super) fn direction(ui: &mut egui::Ui, reversed: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.label("Links lead to");
+        egui::ComboBox::from_id_salt("links lead to")
+            .selected_text(points_to(*reversed))
+            .show_ui(ui, |ui| {
+                for way in [false, true] {
+                    ui.selectable_value(reversed, way, points_to(way));
+                }
+            });
+    });
 }
 
 /// Which way links point, in words.

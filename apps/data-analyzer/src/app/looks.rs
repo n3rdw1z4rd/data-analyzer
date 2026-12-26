@@ -2,14 +2,18 @@
 //! show and change. The app keeps the settings; the boxes are where they're edited.
 //! That way a tool can change them too, and the boxes always say what's going on.
 
+use std::collections::HashMap;
+
 use da_analysis::axes::Part;
+use da_analysis::filter::Analysis;
 use da_core::Values;
 use da_core::repository::Wires;
 use eframe::egui;
 
 use super::App;
+use super::analyses::{Choices, Summary};
+use super::boxes::Pick;
 use super::rule::with_commas;
-use super::tools::Tool;
 use crate::dataset::{Along, Arrangement, Dataset};
 
 /// What decides the nodes' colours.
@@ -39,12 +43,22 @@ pub(super) struct Looks {
 }
 
 /// Something a box asked for that isn't a setting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(super) enum Wish {
     /// A box for the axes, if there's none yet.
     AxesBox,
     /// Layers, which have to be found first.
     FindLayers,
+    /// Use a tool.
+    Run(Analysis),
+    /// Stop the tool that's at work.
+    Stop,
+    /// Show everything a tool found, beside the graph.
+    List(Analysis),
+    /// Select a node and go there.
+    GoTo(u32),
+    /// See only this, or everything again.
+    Pick(Pick),
 }
 
 /// The boxes' controls, and what was changed with them.
@@ -52,6 +66,11 @@ pub(super) struct Controls<'a> {
     pub dataset: &'a Dataset,
     pub looks: Looks,
     pub wish: Option<Wish>,
+    /// The tools' settings, and what they have to say.
+    pub choices: Choices,
+    pub summaries: HashMap<Analysis, Summary>,
+    /// Whether a tool can start.
+    pub can_run: bool,
     /// Nothing can change while a file is read or written.
     pub busy: bool,
 }
@@ -88,7 +107,8 @@ impl Place {
     /// Whether a network can be arranged like this, or why not.
     fn suits(self, d: &Dataset) -> Result<(), &'static str> {
         let (can, or) = match self {
-            Self::Links | Self::Layers => (!d.draw_links.is_empty(), "There are no links"),
+            Self::Links => (!d.draw_links.is_empty(), "There are no links"),
+            Self::Layers => (d.file_links() > 0, "Needs links with a direction"),
             Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
             Self::Globe => (d.coordinates.is_some(), "Needs latitude and longitude"),
             Self::Axes => (true, ""),
@@ -334,7 +354,18 @@ impl App {
     pub(super) fn grant(&mut self, wish: Wish) {
         match wish {
             Wish::AxesBox => self.boxes.add_axes(),
-            Wish::FindLayers => self.show_tool(Tool::Dependencies),
+            Wish::FindLayers => {
+                self.analyses.wants_layers = true;
+                self.ask_for(Analysis::Dependencies);
+            }
+            Wish::Run(analysis) => self.ask_for(analysis),
+            Wish::Stop => self.stop_analysis(),
+            Wish::List(analysis) => {
+                let is_open = self.analyses.listed == Some(analysis);
+                self.analyses.listed = (!is_open).then_some(analysis);
+            }
+            Wish::GoTo(node) => self.go_to(node),
+            Wish::Pick(pick) => self.boxes.pick(&pick),
         }
     }
 }

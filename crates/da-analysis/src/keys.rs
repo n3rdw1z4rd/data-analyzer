@@ -133,9 +133,7 @@ impl Search {
             between.iter_mut().zip(batch).for_each(|(sum, b)| *sum += b);
         }
         // Every pair of other nodes, seen from both ends.
-        let others = near.len() as f64 - 1.0;
-        let pairs = (others * (others - 1.0)).max(1.0);
-        let scale = linked as f64 / starts.len().max(1) as f64 / pairs;
+        let scale = linked as f64 / starts.len().max(1) as f64 / pairs(near.len());
         between.iter_mut().for_each(|b| *b *= scale);
         Some(Keys {
             between,
@@ -145,6 +143,36 @@ impl Search {
             cuts,
         })
     }
+}
+
+impl Keys {
+    /// Make shares go by some nodes only, for when only links between those counted. The
+    /// numbers become what they'd be if there were no other nodes.
+    pub fn share_among(&mut self, some: &[bool]) {
+        let count = some.iter().filter(|s| **s).count();
+        let scale = pairs(some.len()) / pairs(count);
+        self.between.iter_mut().for_each(|b| *b *= scale);
+        // The others got some influence, though nothing links to them. It would have
+        // been spread over these in the same proportions.
+        let inside = self.influence.iter_mut().zip(some);
+        let mut sum = 0.0;
+        for (influence, is_in) in inside {
+            if *is_in {
+                sum += *influence;
+            } else {
+                *influence = 0.0;
+            }
+        }
+        if sum > 0.0 {
+            self.influence.iter_mut().for_each(|i| *i /= sum);
+        }
+    }
+}
+
+/// How many paths there can be between the other nodes, for each of `count` nodes.
+fn pairs(count: usize) -> f64 {
+    let others = count as f64 - 1.0;
+    (others * (others - 1.0)).max(1.0)
 }
 
 /// What would come apart if a node or a connection were lost.
@@ -434,6 +462,26 @@ mod tests {
     }
 
     // The expected numbers in these three come from NetworkX 3.7.
+    #[test]
+    fn shares_can_go_by_some_nodes_only() {
+        let links = vec![[0, 1], [1, 2], [2, 0], [2, 3], [3, 4]];
+        let strength = vec![1.0, 2.0, 1.0, 1.0, 3.0];
+        let network = |count: u32| Network {
+            graph: Graph::new(count, links.clone()).unwrap(),
+            names: (0..count).map(|n| n.to_string()).collect(),
+            strength: strength.clone(),
+            columns: Vec::new(),
+        };
+        let alone = Search::default().run(&network(5), || true).unwrap();
+        // Seven more nodes that have nothing to do with it.
+        let mut among = Search::default().run(&network(12), || true).unwrap();
+        among.share_among(&std::array::from_fn::<bool, 12, _>(|n| n < 5));
+        for n in 0..5 {
+            assert!((alone.between[n] - among.between[n]).abs() < 1e-9);
+            assert!((alone.influence[n] - among.influence[n]).abs() < 1e-7);
+        }
+    }
+
     #[test]
     #[rustfmt::skip]
     fn paths_match_networkx() {

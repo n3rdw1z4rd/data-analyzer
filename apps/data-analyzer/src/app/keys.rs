@@ -1,9 +1,11 @@
 //! Finding key nodes, and the lists of what was found.
 
+use da_analysis::filter::Analysis;
 use da_analysis::keys::Search;
 use eframe::egui;
 
-use super::finding::{Kind, What};
+use super::analyses::Nodes;
+use super::finding::{Kind, Task, What};
 use super::rule::with_commas;
 use super::{App, panel};
 use crate::key_nodes::{KeyNodes, Measure};
@@ -49,54 +51,43 @@ impl List {
 }
 
 impl App {
-    /// Controls to find key nodes, and what was found.
-    pub(super) fn keys_section(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
+    /// Start looking for key nodes among some nodes.
+    pub(super) fn find_key_nodes(&mut self, ctx: &egui::Context, within: Nodes, by_itself: bool) {
         let Some(d) = &self.dataset else { return };
-        if d.draw_links.is_empty() {
-            ui.weak("Key nodes come from links, and there are none yet.");
-            return;
-        }
         // The links a rule made have no direction. Only when there are no others
         // can direction be left out altogether.
         let two_way = !d.has_direction() || d.rule.as_ref().is_some_and(|r| r.from == 0);
         let old = d.keys.clone();
-        if !self.finding.progress(ui, Kind::KeyNodes) {
-            let button = egui::Button::new("Find key nodes");
-            let hint = "Nodes that much runs through, that others depend on, or that hold \
-                        parts of the network together";
-            if ui
-                .add_enabled(self.can_find(), button)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                let search = Search {
-                    two_way,
-                    ..Search::default()
-                };
-                self.find(
-                    &ctx,
-                    Kind::KeyNodes,
-                    search.steps(),
-                    move |network, step| search.run(network, step),
-                    move |network, keys| {
-                        What::Keys(KeyNodes::add(network, old.as_ref(), keys, search))
-                    },
-                );
-            }
-        }
-        self.keys_found(ui);
+        let search = Search {
+            two_way,
+            ..Search::default()
+        };
+        let among = within.clone();
+        let task = Task {
+            kind: Kind::Tool(Analysis::KeyNodes),
+            steps: search.steps(),
+            within,
+            by_itself,
+        };
+        self.find(
+            ctx,
+            task,
+            move |network, step| {
+                let mut keys = search.run(network, step)?;
+                if let Some(nodes) = &among {
+                    keys.share_among(nodes);
+                }
+                Some(keys)
+            },
+            move |network, keys| What::Keys(KeyNodes::add(network, old.as_ref(), keys, search)),
+        );
     }
 
     /// The lists, and a click to go to a node.
-    fn keys_found(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn keys_found(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let Some(keys) = &d.keys else { return };
         let network = &d.network;
-        if keys.outdated {
-            let warning = ui.visuals().warn_fg_color;
-            ui.colored_label(warning, "The links have changed since. Find them again.");
-        }
         ui.horizontal(|ui| {
             for list in List::ALL {
                 ui.selectable_value(&mut self.key_list, list, list.title());

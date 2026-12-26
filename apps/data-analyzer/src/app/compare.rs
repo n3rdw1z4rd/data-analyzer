@@ -4,7 +4,7 @@ use da_analysis::communities::Search;
 use da_core::compare::Fate;
 use eframe::egui;
 
-use super::finding::{Kind, What};
+use super::finding::{Kind, Task, What};
 use super::rule::with_commas;
 use super::{App, panel};
 use crate::colour::{Colouring, swatch};
@@ -211,8 +211,12 @@ impl App {
         };
         self.find(
             ctx,
-            Kind::Moves,
-            search.steps() * 2,
+            Task {
+                kind: Kind::Moves,
+                steps: search.steps() * 2,
+                within: None,
+                by_itself: false,
+            },
             move |_, step| Regrouped::find(&diff, search, step),
             |_, regrouped| What::Moves(regrouped),
         );

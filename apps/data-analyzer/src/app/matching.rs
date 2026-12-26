@@ -351,18 +351,10 @@ impl App {
                 moved = Some(i);
             }
         }
-        let mut all = self.matching.all;
-        if self.matching.ticked().count() > 1 {
-            ui.horizontal(|ui| {
-                ui.label("Match");
-                ui.selectable_value(&mut all, false, "any");
-                ui.selectable_value(&mut all, true, "all")
-                    .on_hover_text("Only nodes that match on everything ticked");
-            });
-        }
-
-        let mut changed = all != self.matching.all;
-        self.matching.all = all;
+        // Not using `network` here, which would keep the app borrowed.
+        let mut changed = self.any_or_all(ui);
+        let Some(d) = &self.dataset else { return };
+        let network = &d.network;
         if let Some((i, on)) = ticks {
             self.matching.tick(i, on);
             changed = true;
@@ -381,6 +373,53 @@ impl App {
             }
         }
         self.matches(ui);
+    }
+
+    /// Every detail with a tick box, whichever node is selected, for a rule.
+    pub(super) fn choose_matches(&mut self, ui: &mut egui::Ui) {
+        if self.matching.choices.is_empty() {
+            ui.weak("Nodes have no details to compare.");
+            return;
+        }
+        ui.weak("Tick details that linked nodes should share.");
+        let mut ticks = None;
+        let mut changed = false;
+        for (i, choice) in self.matching.choices.iter_mut().enumerate() {
+            let mut on = choice.ticked.is_some();
+            if ui.checkbox(&mut on, &choice.title).clicked() {
+                ticks = Some((i, on));
+            }
+            let has_gap = choice.field.unit != Unit::Words;
+            if choice.ticked.is_some() && has_gap {
+                changed |= nearness(ui, i, &mut choice.field);
+            }
+        }
+        changed |= self.any_or_all(ui);
+        if let Some((i, on)) = ticks {
+            self.matching.tick(i, on);
+            changed = true;
+        }
+        if changed {
+            self.forget_rule();
+            // The selected node may match others now.
+            self.scan();
+        }
+    }
+
+    /// Whether nodes have to match on anything ticked or everything. Returns whether
+    /// that changed.
+    fn any_or_all(&mut self, ui: &mut egui::Ui) -> bool {
+        let before = self.matching.all;
+        if self.matching.ticked().count() > 1 {
+            let all = &mut self.matching.all;
+            ui.horizontal(|ui| {
+                ui.label("Match");
+                ui.selectable_value(all, false, "any");
+                ui.selectable_value(all, true, "all")
+                    .on_hover_text("Only nodes that match on everything ticked");
+            });
+        }
+        self.matching.all != before
     }
 
     /// The nodes that match, to go to.

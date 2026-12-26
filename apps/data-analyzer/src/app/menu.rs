@@ -109,18 +109,8 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Tab(Tab::Graph)),
             Do(C::Tab(Tab::Timeline)),
             Line,
-            Do(C::Show(Tool::Drawing)),
-        ],
-    ),
-    (
-        "Analyze",
-        &[
             Do(C::Show(Tool::Files)),
-            Line,
-            Do(C::Show(Tool::Communities)),
-            Do(C::Show(Tool::KeyNodes)),
-            Do(C::Show(Tool::Odd)),
-            Do(C::Show(Tool::Dependencies)),
+            Do(C::Show(Tool::Drawing)),
         ],
     ),
     (
@@ -151,7 +141,7 @@ impl Command {
             C::RemoveRuleLinks => "Remove Links From Your Rule",
             C::Fit => "Fit",
             C::Toggle(switch) => match switch {
-                Switch::Tools => "Tool Panel",
+                Switch::Tools => "Side Panel",
                 Switch::Selection => "Selection Card",
                 Switch::Bottom => "Bottom Panel",
                 Switch::Fill => "Fill the Window With It",

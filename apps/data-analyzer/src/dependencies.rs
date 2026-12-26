@@ -6,11 +6,18 @@ use da_analysis::layers::{Dependencies, Layers, Toward};
 use da_core::{Network, Values};
 
 use crate::columns::put;
-use crate::key_nodes::top;
+use crate::key_nodes::{known, top};
 
 /// Most nodes in each list.
 const MAX_TOP: usize = 50;
 const TITLES: [&str; 3] = ["layer", "needs", "needed by"];
+
+/// How many of the first `links` are between nodes to `keep`.
+pub fn links_among(network: &Network, links: usize, keep: &[bool]) -> usize {
+    let links = &network.graph.links()[..links];
+    let is_inside = |ends: &&[u32; 2]| ends.iter().all(|&n| keep[n as usize]);
+    links.iter().filter(is_inside).count()
+}
 
 /// The layers of a network, and how they were found.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,10 +129,12 @@ impl Layering {
         }
         let reversed = view.get("layers reversed").is_some_and(|v| v == "true");
         let outdated = view.get("layers outdated").is_some_and(|v| v == "true");
-        // Quick to find again, so they aren't in the file.
+        // Quick to find again, so they aren't in the file. Nodes that took no part have
+        // no layer.
+        let part = known(network, columns[0]);
         let all = Dependencies {
-            graph: &network.graph,
-            links,
+            graph: &network.among(&part).graph,
+            links: links_among(network, links, &part),
             reversed,
         };
         // Circles would be those of this version, though the rest isn't.

@@ -114,6 +114,21 @@ impl Values {
         }
     }
 
+    /// Forget the values of all nodes except those to `keep`.
+    pub fn keep(&mut self, keep: &[bool]) {
+        // Rust: a function with a type parameter, since each kind has its own type of
+        // value. `mem::take` leaves the type's empty value behind.
+        fn blank<T: Default>(values: &mut [T], keep: &[bool]) {
+            let gone = values.iter_mut().zip(keep).filter(|(_, keep)| !**keep);
+            gone.for_each(|(value, _)| drop(std::mem::take(value)));
+        }
+        match self {
+            Self::Number(values) => blank(values, keep),
+            Self::Time(values) => blank(values, keep),
+            Self::Text(values) => blank(values, keep),
+        }
+    }
+
     /// Look at every value. Takes a moment for a big column, so keep the answer.
     pub fn summary(&self) -> Summary {
         // Rust: `flatten` skips the `None`s. Numbers are compared by their bits,
@@ -177,6 +192,20 @@ impl Network {
             strength,
             columns,
         })
+    }
+
+    /// The same nodes, with only the links between those to `keep`.
+    pub fn among(&self, keep: &[bool]) -> Self {
+        let links = self.graph.links().iter().zip(&self.strength);
+        let inside = links.filter(|(ends, _)| ends.iter().all(|&n| keep[n as usize]));
+        // Rust: `unzip` makes two lists of a list of pairs.
+        let (links, strength): (Vec<[u32; 2]>, Vec<f32>) = inside.unzip();
+        Self {
+            graph: Graph::new(self.graph.node_count(), links).expect("the nodes exist"),
+            names: self.names.clone(),
+            strength,
+            columns: self.columns.clone(),
+        }
     }
 
     /// The columns that hold latitude and longitude, if there are any.
@@ -245,6 +274,25 @@ mod tests {
         assert!(Network::new(graph(), names(), vec![f32::NAN], vec![]).is_err());
         assert!(Network::new(graph(), names(), vec![-1.0], vec![]).is_err());
         assert!(Network::new(graph(), names(), vec![1.0], vec![column(3)]).is_err());
+    }
+
+    #[test]
+    fn keeps_only_links_among_some_nodes() {
+        let graph = Graph::new(4, vec![[0, 1], [1, 2], [3, 1], [2, 0]]).unwrap();
+        let names = ["a", "b", "c", "d"].map(String::from).to_vec();
+        let mut network = Network::new(graph, names, vec![1.0, 2.0, 3.0, 4.0], vec![]).unwrap();
+        let some = network.among(&[true, true, true, false]);
+        assert_eq!(some.graph.links(), [[0, 1], [1, 2], [2, 0]]);
+        assert_eq!(some.strength, [1.0, 2.0, 4.0]);
+        assert_eq!(some.names, network.names);
+
+        network.columns.push(Column {
+            name: "x".into(),
+            values: Values::Number(vec![Some(1.0); 4]),
+        });
+        network.columns[0].values.keep(&[true, false, false, true]);
+        let left = Values::Number(vec![Some(1.0), None, None, Some(1.0)]);
+        assert_eq!(network.columns[0].values, left);
     }
 
     #[test]

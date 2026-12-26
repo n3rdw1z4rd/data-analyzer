@@ -63,7 +63,9 @@ impl App {
             if let Some(job) = &self.layout {
                 show_layout(ui, job);
             }
-            self.finding.show_progress(ui);
+            if self.finding.show_progress(ui) {
+                self.stop_analysis();
+            }
             if let Some(m) = &self.message {
                 ui.weak(m);
             }
