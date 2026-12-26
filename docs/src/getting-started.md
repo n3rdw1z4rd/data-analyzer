@@ -15,6 +15,8 @@ A Linux build, and sometimes macOS and Windows ones, is also attached to each ru
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
 Downloading it needs a GitHub account.
 
+To install it like any other app, with its own icon, see [Packages](packages.md).
+
 ## Find your way around
 
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.

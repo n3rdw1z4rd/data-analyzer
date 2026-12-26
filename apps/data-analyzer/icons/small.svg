@@ -1,0 +1,28 @@
+<!-- The icon with fewer parts, for sizes where the rest would be a blur. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262b3a"/><stop offset="1" stop-color="#0d0f15"/>
+    </linearGradient>
+    <radialGradient id="blue" cx=".36" cy=".32" r=".75">
+      <stop offset="0" stop-color="#8fc4ff"/><stop offset=".45" stop-color="#338ced"/><stop offset="1" stop-color="#17508f"/>
+    </radialGradient>
+    <radialGradient id="orange" cx=".36" cy=".32" r=".75">
+      <stop offset="0" stop-color="#ffb58a"/><stop offset=".45" stop-color="#e76624"/><stop offset="1" stop-color="#8a3509"/>
+    </radialGradient>
+    <radialGradient id="green" cx=".36" cy=".32" r=".75">
+      <stop offset="0" stop-color="#6fe6cf"/><stop offset=".45" stop-color="#00a888"/><stop offset="1" stop-color="#005c4b"/>
+    </radialGradient>
+    <radialGradient id="yellow" cx=".36" cy=".32" r=".75">
+      <stop offset="0" stop-color="#ffe9ad"/><stop offset=".45" stop-color="#f8d070"/><stop offset="1" stop-color="#a8761c"/>
+    </radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <path d="M400 430L690 680" stroke="#c3cbdb" stroke-width="44" stroke-opacity="0.8"/>
+  <path d="M400 430L745 290" stroke="#f8d070" stroke-width="48" stroke-opacity="1"/>
+  <path d="M400 430L330 745" stroke="#c3cbdb" stroke-width="44" stroke-opacity="0.8"/>
+  <circle cx="400" cy="430" r="150" fill="url(#blue)"/>
+  <circle cx="690" cy="690" r="115" fill="url(#orange)"/>
+  <circle cx="320" cy="750" r="85" fill="url(#green)"/>
+  <circle cx="750" cy="285" r="85" fill="url(#yellow)"/>
+</svg>

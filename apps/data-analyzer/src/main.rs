@@ -1,5 +1,11 @@
 //! data-analyzer: explore large networks in 3D.
 
+// Windows would open a console next to the window otherwise.
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 mod app;
 mod bench;
 mod colour;
@@ -26,6 +32,14 @@ use std::sync::Arc;
 use da_core::generate::Planted;
 use da_render::NetworkRenderer;
 use eframe::{egui, egui_wgpu, wgpu};
+
+/// The icon for the window. Without one, eframe would show its own, even in place of a
+/// package's. On a Mac it has room around it, like all icons there.
+const ICON: &[u8] = if cfg!(target_os = "macos") {
+    include_bytes!("../icons/mac.png")
+} else {
+    include_bytes!("../icons/256x256.png")
+};
 
 const HELP: &str = "\
 data-analyzer: explore large networks in 3D
@@ -105,6 +119,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("data-analyzer")
+            // Linux finds the menu entry, and so the icon, by this name.
+            .with_app_id("data-analyzer")
+            .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
             .with_inner_size([1440.0, 900.0]),
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: setup.into(),
@@ -143,6 +160,13 @@ mod tests {
         assert!(run(&["-h"]).unwrap().is_none());
         let files = run(&["1.csv", "2.csv"]).unwrap().unwrap().files;
         assert_eq!(files, ["1.csv", "2.csv"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn the_icon_can_be_read() {
+        let icon = eframe::icon_data::from_png_bytes(ICON).unwrap();
+        assert_eq!(icon.width, icon.height);
+        assert!(icon.width >= 256);
     }
 
     #[test]
