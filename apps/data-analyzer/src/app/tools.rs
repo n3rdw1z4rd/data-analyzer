@@ -13,7 +13,6 @@ pub(super) enum Tool {
     KeyNodes,
     Odd,
     Dependencies,
-    Axes,
     Drawing,
     Sample,
     Speed,
@@ -22,13 +21,12 @@ pub(super) enum Tool {
 
 impl Tool {
     /// All of them, in the order they're listed.
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 9] = [
         Tool::Files,
         Tool::Communities,
         Tool::KeyNodes,
         Tool::Odd,
         Tool::Dependencies,
-        Tool::Axes,
         Tool::Drawing,
         Tool::Sample,
         Tool::Speed,
@@ -42,7 +40,6 @@ impl Tool {
             Tool::KeyNodes => "Key Nodes",
             Tool::Odd => "Odd Ones Out",
             Tool::Dependencies => "Dependencies",
-            Tool::Axes => "Axes and Time",
             Tool::Drawing => "Drawing Options",
             Tool::Sample => "Generate a Sample",
             Tool::Speed => "Drawing Speed",
@@ -110,9 +107,6 @@ impl App {
             Tool::KeyNodes => self.keys_section(ui),
             Tool::Odd => self.odd_section(ui),
             Tool::Dependencies => self.layers_section(ui),
-            Tool::Axes => {
-                ui.add_enabled_ui(!self.busy(), |ui| self.axes_section(ui));
-            }
             Tool::Drawing => self.view_section(ui),
             Tool::Sample => self.sample_section(ui),
             Tool::Speed => self.speed_section(ui),

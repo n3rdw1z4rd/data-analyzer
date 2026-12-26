@@ -24,6 +24,7 @@ mod files;
 mod finding;
 mod keys;
 mod layers;
+mod looks;
 mod matching;
 mod menu;
 mod navigate;
@@ -119,6 +120,8 @@ pub struct App {
     /// Pairs of files that change together without an import, and the version and
     /// wires they're for.
     hidden_pairs: Option<(usize, Vec<Hidden>)>,
+    /// Where nodes were while links or the file decided that, to go back to with Undo.
+    link_places: Option<Vec<[f32; 4]>>,
     /// Nodes gliding to a new arrangement.
     moving: Option<arrange::Moving>,
 
@@ -243,6 +246,7 @@ impl App {
             layer_list: layers::List::NeededBy,
             commits_with: None,
             hidden_pairs: None,
+            link_places: None,
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
@@ -616,6 +620,7 @@ impl App {
         self.table = Some(table);
         self.timeline = None;
         self.moving = None;
+        self.link_places = None;
         self.settings.link_opacity = dataset.link_opacity();
         self.selected = None;
         self.container = None;
@@ -858,11 +863,6 @@ impl eframe::App for App {
             self.tool = tools::Tool::Speed;
         } else {
             egui::Panel::top("menus").show(ui, |ui| self.menu_bar(ui));
-            egui::Panel::top("looks").show(ui, |ui| {
-                ui.add_space(3.0);
-                self.look_bar(ui);
-                ui.add_space(3.0);
-            });
             egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         }
         // Panels take their room in this order: those at the bottom go first, to be as

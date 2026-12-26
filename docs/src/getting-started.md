@@ -18,7 +18,6 @@ Downloading it needs a GitHub account.
 ## Find your way around
 
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
-- **The bar below them** decides how large nodes are, and which links show.
 - **The legend** in the corner tells what the colours mean. Choose what decides them there too.
   It shows the main colours until you open it. While you filter, those with nothing left are
   faded and come last.
@@ -28,7 +27,8 @@ Downloading it needs a GitHub account.
 - **The card** is about the selected node or folder, with a line to it. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
 - **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
-  pins. **Table** lists the nodes. **Node Graph** is for [filtering](#filter-with-the-node-graph).
+  pins. **Table** lists the nodes. **Node Graph** decides how
+  everything is [arranged, looks](#arrange-and-look) and is [filtered](#filter-with-the-node-graph).
   **Timeline** is for [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with it.
 - **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
@@ -68,7 +68,7 @@ Choose **File > Open…**, drop a file on the window, or give its name on the co
 - **Links without a direction** stay that way. **Dependencies** can't make layers of them. A JSON
   file that doesn't say is read as going from source to target.
 - **Places** aren't used, because the app lays networks out itself in 3D. From Gephi and Cytoscape they're
-  kept as columns, so **Analyze > Axes and Time** can put nodes back where they were.
+  kept as columns, so the [**Axes and Time**](#choose-what-decides-positions) box can put nodes back where they were.
 - In a GEXF file that changes over time, only the last value of each detail is read.
 
 ### Tables of links
@@ -133,13 +133,13 @@ file becomes a node, and files are linked by what they import.
 Nothing in a repository is run or changed.
 
 - **Folders** are circles, one inside the other. Under **Analyze > Files and Folders**, click
-  a folder to show only what's in it, and again to show everything. **Arrange > By Folder** brings this arrangement back after
-  laying out by links.
+  a folder to show only what's in it, and again to show everything. To bring this arrangement back after
+  another one, choose **by folder** in the **Arrange** box.
 - **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
   that lead out of it stand out. Its card counts those links. **More** lists the folders and
   files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
   **What needs it** follow the links of all its files. You can pin a folder and write a note, too.
-- **Links are**, in the bar at the top, chooses between two kinds. **Imports** runs from a file to those it imports, includes, copies or calls.
+- **Links are**, in the **Look** box, chooses between two kinds. **Imports** runs from a file to those it imports, includes, copies or calls.
 - **Changes together** joins files that the same commits keep changing, stronger
   the more often. Commits with over 30 files are left out, since they say nothing about
   which belong together.
@@ -161,8 +161,8 @@ Nothing in a repository is run or changed.
 Use them like any other column: search, sort, filter, colour, size, or put them on an axis.
 
 In a repository these come from its history, since the disk only knows when a file was fetched.
-"Created" is the first commit that has the file. In a plain folder a date can also be **time**, under
-**Arrange > Axes and Time**, to replay how it filled up. Windows doesn't tell the owner, and some
+"Created" is the first commit that has the file. In a plain folder a date can also be **time**, in
+the **Axes and Time** box, to replay how it filled up. Windows doesn't tell the owner, and some
 disks don't know when a file was created.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -258,13 +258,13 @@ that way. It counts them first, and nothing changes until you press **Make links
 
 - A million links is the most. For more, tick something rarer, set a smaller distance, or
   match on **all**.
-- Rare matches make stronger links, so **% of links** keeps those longest.
+- Rare matches make stronger links, so **% of links** in the **Look** box keeps those longest.
 - The new links have no direction. Links from the file stay, and pairs that already have
   one don't get another.
 - One rule holds at a time: applying another replaces its links. **Remove these links**
   takes them away again.
-- **Arrange > By Links** then groups nodes by what they share. Usually many nodes have no
-  links at all; tick **Hide … without links** to leave them out.
+- **by links** in the **Arrange** box then groups nodes by what they share. Usually many nodes have no
+  links at all; tick **hide … without links** in the **Look** box to leave them out.
 
 The rule and its links are saved with the project.
 
@@ -301,7 +301,7 @@ Communities are a way of looking, not a fact: another level of detail gives othe
 - **Links:** the same for a single connection between two nodes.
 
 Click a line to go to that node. The selection panel then says how much depends on it.
-Nodes are sized by paths afterwards; **Size by**, in the bar at the top, changes that to links or any
+Nodes are sized by paths afterwards; **Size by**, in the **Look** box, changes that to links or any
 column of numbers.
 
 Only influence looks at the direction and strength of links. The others follow links both
@@ -346,7 +346,7 @@ suits this best, but any links with a direction will do.
 
 - Set **a link leads to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
-- **Arrange > In Layers** makes height the layer, while links decide the rest.
+- **Arrange in layers**, or **in layers** in the **Arrange** box, makes height the layer, while links decide the rest.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
   many need them.
 - **Circles** are nodes that all need each other. They share a layer. If most of the network
@@ -372,9 +372,25 @@ and passes on others, and shows how many. The network changes as you build.
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
+| **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers or along axes |
+| **Axes and Time** | Which details decide x, y, z and time |
+| **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
 | **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
+
+### Arrange and look
+
+A network opens with **Start**, **Arrange**, **Look** and **Result** in a row. **Arrange**, **Axes and
+Time** and **Look** hold settings for the whole network:
+
+- They work the same wherever they are, and pass every node on. A filter before them changes nothing
+  about them.
+- There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the box back.
+- They follow along when something else changes a setting, like the legend or **Communities**.
+- **Undo** takes back those changes too. **Use it** only switches the filtering off.
+
+### Filter step by step
 
 For example, to see what a change to one folder of a repository could reach, apart from tests:
 
@@ -405,14 +421,15 @@ the table's search, and follows you through versions. It's saved with the projec
 
 ## Choose what decides positions
 
-Under **Arrange > Axes and Time**, each of x, y and z can be:
+In the node graph, choose **along axes** in the **Arrange** box. That adds an **Axes and Time** box,
+where each of x, y and z can be:
 
 - **from links**: linked nodes pull together
 - **flat**: every node is level
 - **any column**, with its values marked along a line
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
-a timeline. Two choices set all three at once: **Arrange > On a Globe**, and the **Flat map** button.
+a timeline. Two choices set all three at once: **on a globe** in the **Arrange** box, and the **Flat map** button.
 
 - **Dates** can go by the hour, the day of the week or the month alone, to look for
   patterns that repeat.
@@ -420,12 +437,12 @@ a timeline. Two choices set all three at once: **Arrange > On a Globe**, and the
 - **log** makes each power of ten equally long, for numbers that run from tiny to huge.
   It's ticked for you when a column needs it, and leaves out anything that isn't above 0.
 - **Nodes without a value** for one of the axes are hidden and counted.
-- **Pull apart nodes at the same spot** moves them slightly, so you can see how many there
+- **pull apart** moves nodes at the same spot slightly, so you can see how many there
   are. Untick it for exact places.
 
 ## Move through time
 
-Under **Arrange > Axes and Time**, choose a date or number column as **time**. The bars in the
+In the **Axes and Time** box, choose a date or number column as **time**. The bars in the
 **Timeline** tab then show how much there is at each moment, with quiet times drawn a
 little taller than they really are. Press **Play**, or drag along them. There are
 two ways to go through time:
@@ -476,7 +493,7 @@ A selected node and its links show through whatever is in front of them.
   colour each; the rest are grey.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
-- **Size** grows with a node's number of links.
+- **Size** grows with a node's number of links, unless **Size by** says otherwise.
 - **Names** are those of the largest nodes, what a search found, or the selected node's
   neighbours.
 - **% of links** keeps the strongest. Lower it when the middle turns to haze.

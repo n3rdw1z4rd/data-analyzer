@@ -1,4 +1,4 @@
-//! The slim bars: how things look at the top, and what's going on at the bottom.
+//! The slim bar at the bottom, about what's going on.
 
 use eframe::egui;
 
@@ -9,23 +9,6 @@ use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::LayoutJob;
 
 impl App {
-    /// What's changed often: sizes and links.
-    pub(super) fn look_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            // Otherwise the legend has it.
-            if !self.show_legend {
-                self.colour_choice(ui);
-            }
-            self.size_choice(ui);
-            self.wires_choice(ui);
-            ui.label("% of links");
-            ui.add(egui::Slider::new(&mut self.links_percent, 0.0..=100.0))
-                .on_hover_text("The strongest links are kept");
-            self.unlinked_choice(ui);
-            ui.checkbox(&mut self.show_legend, "Legend");
-        });
-    }
-
     /// What's open, what's going on, and what went wrong.
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
         // On a line of its own, since it can be long.
