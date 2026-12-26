@@ -1,5 +1,4 @@
-//! Pins: nodes and links worth keeping, each with a note on why. They're the only
-//! thing here that can't be worked out again, so they know whether they're saved.
+//! Pins: nodes, links and folders worth keeping, each with a note on why.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -71,10 +70,6 @@ pub struct Pins {
     list: Vec<Pin>,
     /// The last one taken out and where it was, to put it back.
     removed: Option<(usize, Pin)>,
-    /// Goes up with every change.
-    edits: u32,
-    /// What `edits` was when they were last saved.
-    saved: u32,
 }
 
 impl Pins {
@@ -92,7 +87,6 @@ impl Pins {
     pub fn add(&mut self, spot: Spot, note: String) {
         if self.on(spot).is_none() {
             self.list.push(Pin { spot, note });
-            self.edits += 1;
         }
     }
 
@@ -100,7 +94,6 @@ impl Pins {
     pub fn remove(&mut self, spot: Spot) {
         if let Some(i) = self.list.iter().position(|p| p.spot == spot) {
             self.removed = Some((i, self.list.remove(i)));
-            self.edits += 1;
         }
     }
 
@@ -117,36 +110,13 @@ impl Pins {
         // It may have been pinned again since; then the old note goes with it.
         self.list.retain(|p| p.spot != pin.spot);
         self.list.insert(i.min(self.list.len()), pin);
-        self.edits += 1;
     }
 
     /// Change a note.
     pub fn write(&mut self, spot: Spot, note: String) {
         if let Some(pin) = self.list.iter_mut().find(|p| p.spot == spot) {
             pin.note = note;
-            self.edits += 1;
         }
-    }
-
-    /// A number for how they are now, to pass to [`Self::saved`].
-    pub fn edits(&self) -> u32 {
-        self.edits
-    }
-
-    /// They're safe as they were when [`Self::edits`] gave this. Changes since
-    /// then aren't.
-    pub fn saved(&mut self, edits: u32) {
-        self.saved = edits;
-    }
-
-    /// Something was changed since they were last saved.
-    pub fn is_unsaved(&self) -> bool {
-        self.edits != self.saved
-    }
-
-    /// Count them as changed, though they were just read.
-    pub fn mark_unsaved(&mut self) {
-        self.edits = self.saved + 1;
     }
 
     /// All of them as a list in Markdown, to paste elsewhere.
@@ -211,7 +181,6 @@ impl Pins {
                 pins.add(spot, note.cloned().unwrap_or_default());
             }
         }
-        pins.saved = pins.edits;
         pins
     }
 }
@@ -236,25 +205,16 @@ mod tests {
     }
 
     #[test]
-    fn know_whether_they_are_saved() {
+    fn there_is_one_for_each_thing() {
         let mut pins = Pins::default();
-        assert!(!pins.is_unsaved());
         pins.add(Spot::Node(0), "a".into());
-        let edits = pins.edits();
-        // Written while the file was being saved.
         pins.write(Spot::Node(0), "ab".into());
-        pins.saved(edits);
-        assert!(pins.is_unsaved());
-        pins.saved(pins.edits());
-        assert!(!pins.is_unsaved());
         // Nothing changes here.
         pins.add(Spot::Node(0), "other".into());
         pins.remove(Spot::Node(1));
         pins.write(Spot::Node(1), "x".into());
-        assert!(!pins.is_unsaved());
+        assert_eq!(pins.list().len(), 1);
         assert_eq!(pins.on(Spot::Node(0)).unwrap().note, "ab");
-        pins.mark_unsaved();
-        assert!(pins.is_unsaved());
     }
 
     #[test]
@@ -285,7 +245,6 @@ mod tests {
         });
         let restored = Pins::restore(&n, &folders, &view);
         assert_eq!(restored.list(), pins.list());
-        assert!(!restored.is_unsaved());
         // One that makes no sense doesn't take the others with it.
         view.insert("pin 0".into(), "nobody".into());
         assert_eq!(Pins::restore(&n, &folders, &view).list(), &pins.list()[1..]);

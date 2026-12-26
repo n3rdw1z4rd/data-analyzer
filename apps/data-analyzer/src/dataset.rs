@@ -347,7 +347,6 @@ impl Dataset {
                 if let Some(title) = dataset.view.get(rescue::TITLE) {
                     dataset.title.clone_from(title);
                 }
-                dataset.pins.mark_unsaved();
                 dataset.rescued = true;
                 Ok(dataset)
             }

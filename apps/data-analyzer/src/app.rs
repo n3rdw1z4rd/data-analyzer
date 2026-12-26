@@ -32,6 +32,7 @@ mod panel;
 mod pins;
 mod rule;
 mod tools;
+mod unsaved;
 mod versions;
 mod view;
 
@@ -74,10 +75,10 @@ pub struct App {
     opening: Option<PathBuf>,
     recent: Recent,
     saving: Option<Job<PathBuf>>,
-    /// The state of the pins that are being saved.
-    saving_pins: u32,
+    /// How things were when they were last safe.
+    unsaved: unsaved::Unsaved,
     /// What waits for an answer about unsaved pins.
-    leaving: Option<pins::Leaving>,
+    leaving: Option<unsaved::Leaving>,
     /// Pins were put aside last time, and wait for an answer.
     offering: bool,
     layout: Option<LayoutJob>,
@@ -218,7 +219,7 @@ impl App {
             opening: None,
             recent: Recent::load(),
             saving: None,
-            saving_pins: 0,
+            unsaved: unsaved::Unsaved::default(),
             leaving: None,
             // A measurement has nobody to answer.
             offering: !bench && rescue::file().is_some_and(|f| f.exists()),
@@ -374,7 +375,7 @@ impl App {
         let history = d.versions.as_ref().map(|v| v.history.clone());
         let repository = d.files.as_ref().map(|f| f.repository.clone());
         let view = self.view_to_save();
-        self.saving_pins = d.pins.edits();
+        self.unsaved.saving = self.worth_keeping();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
@@ -553,12 +554,9 @@ impl App {
                             .file_stem()
                             .map_or(String::new(), |s| s.to_string_lossy().into_owned());
                         d.saved_at = Some(path);
-                        d.pins.saved(self.saving_pins);
-                        if d.rescued {
-                            d.rescued = false;
-                            rescue::discard();
-                        }
                     }
+                    let saved = std::mem::take(&mut self.unsaved.saving);
+                    self.count_as_saved(saved);
                     self.leave(ctx);
                 }
                 Err(e) => self.error = Some(e),
@@ -627,10 +625,6 @@ impl App {
         self.picked_at = None;
         self.stale = true;
         let view = dataset.view.clone();
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
-            "{} - data-analyzer",
-            dataset.title
-        )));
         self.matching = matching::Matching::new(&dataset);
         self.boxes = boxes::Boxes::restore(&view);
         self.forget_rule();
@@ -644,6 +638,7 @@ impl App {
         self.settle_tool();
         self.jump_to_fit();
         self.restore_view(&view);
+        self.start_noticing();
         Ok(())
     }
 
@@ -855,6 +850,7 @@ impl eframe::App for App {
         }
 
         self.update_boxes();
+        self.notice_changes(&ctx);
 
         // A measurement shows only itself, so that nothing else takes time.
         let measuring = self.bench.is_some();
@@ -930,7 +926,7 @@ impl eframe::App for App {
 
     /// On a Mac, Command+Q gets here without the window being asked to close.
     fn on_exit(&mut self) {
-        self.rescue_pins();
+        self.rescue_changes();
     }
 }
 

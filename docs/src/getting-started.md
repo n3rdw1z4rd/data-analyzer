@@ -112,6 +112,12 @@ If the app guesses wrong about links or nodes, change **Each row is** in **Analy
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
 
+**Unsaved changes** at the bottom, and a dot in the window's title, remind you when there's
+something to save: colours, arrangement, filters, analyses, links you made, pins and so on.
+Looking around, selecting, searching and playing don't count. The app also asks before it closes or
+opens something else. If it has to close without asking, as with `Cmd+Q` on a Mac, it puts your changes
+aside and offers them back at the next start. A crash or a power cut can still lose them.
+
 ## Look into a codebase
 
 Choose **File > Open Folder…**, drop a folder on the window, or name one on the command line. Every
@@ -312,10 +318,7 @@ reason, so you keep the evidence even if you later compare other groups.
 - **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
 
-Pins are saved in the `.network` file. If some aren't saved yet, the app asks before it
-closes or opens something else. If it has to close without asking, as with `Cmd+Q` on a
-Mac, it puts them aside and offers them back at the next start. A crash or a power cut
-can still lose what you haven't saved.
+Pins are saved in the `.network` file.
 
 ## See what depends on what
 
