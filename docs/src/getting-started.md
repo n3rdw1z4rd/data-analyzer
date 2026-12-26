@@ -353,6 +353,8 @@ and passes on others, and shows how many. The network changes as you build.
 | **Everything Else** | Passes on what didn't come in |
 | **Result** | Fades or hides the rest, or gives the nodes a colour |
 
+**Fit All** brings every box back into view, and so does a double-click on the background.
+
 For example, to see what a change to one folder of a repository could reach, apart from tests:
 
 1. **Add > Filter**: `folder`, `is in folder`, `src/engine`.

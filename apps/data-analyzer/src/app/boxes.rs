@@ -24,8 +24,8 @@ use crate::pins::Spot;
 const APART: f32 = 290.0;
 /// About how much room a box takes.
 const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
-/// How small the boxes can get.
-const SMALLEST: f32 = 0.3;
+/// How small the boxes can get. Too small to read, but then dozens of them still fit.
+const SMALLEST: f32 = 0.1;
 /// Changes within this time of each other are undone together.
 const TOGETHER: Duration = Duration::from_millis(1_000);
 /// Most changes that can be undone.
@@ -501,11 +501,17 @@ impl App {
             if undo.clicked() || (!typing && ui.input_mut(|i| i.consume_shortcut(&keys))) {
                 boxes.undo();
             }
+            let hint = "Brings every box into view. Double-clicking the background does too.";
+            let fit = ui.add_enabled(
+                boxes.snarl.nodes().next().is_some(),
+                egui::Button::new("Fit All"),
+            );
+            if fit.on_hover_text(hint).clicked() {
+                boxes.fit = true;
+            }
             ui.checkbox(&mut boxes.on, "Use it")
                 .on_hover_text("Untick to see everything again, and keep the boxes");
-            ui.weak(
-                "Drag from dot to dot to connect. Right-click to add. Double-click to see all.",
-            );
+            ui.weak("Drag from dot to dot to connect. Right-click to add.");
         });
 
         boxes.canvas = ui.available_rect_before_wrap();
@@ -1196,5 +1202,24 @@ mod tests {
         let mut empty = Boxes::new(Filter::default(), true);
         empty.pick(&folder("src"));
         assert_eq!(wires(&empty), [(1, 0, 0)]);
+    }
+
+    #[test]
+    fn many_boxes_fit_a_low_panel() {
+        let canvas = egui::Rect::from_min_size(egui::pos2(10.0, 700.0), egui::vec2(1000.0, 150.0));
+        let mut snarl = Snarl::new();
+        for i in 0..30 {
+            let at = egui::pos2(APART * (i % 10) as f32, 150.0 * (i / 10) as f32);
+            snarl.insert_node(at, Step::Invert);
+        }
+        let to_screen = fitting(canvas, &snarl);
+        for (at, _) in snarl.nodes_pos() {
+            let on_screen = to_screen * egui::Rect::from_min_size(at, BOX);
+            assert!(canvas.contains_rect(on_screen), "{on_screen}");
+        }
+        // Few of them aren't blown up.
+        let mut one = Snarl::new();
+        one.insert_node(egui::Pos2::ZERO, Step::Invert);
+        assert_eq!(fitting(canvas, &one).scaling, 1.0);
     }
 }
