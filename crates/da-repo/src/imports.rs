@@ -6,6 +6,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::aliases::{aliases, is_settings};
+
 /// A language whose imports are known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[expect(missing_docs, reason = "they're names of languages")]
@@ -31,7 +33,7 @@ pub enum Language {
     Pascal,
     Ada,
     Assembler,
-    /// A file that names a package: `package.json`, `Cargo.toml` or `go.mod`.
+    /// A file about a package: `package.json`, `tsconfig.json`, `Cargo.toml` or `go.mod`.
     Package,
 }
 
@@ -59,13 +61,15 @@ pub struct Contents {
     pub imports: Vec<Import>,
     /// Names it gives to what's in it, that others import it by.
     pub declares: Vec<String>,
+    /// Names it makes up for folders and files, and what they stand for.
+    pub aliases: Vec<crate::aliases::Alias>,
 }
 
 /// The language a file is in, if it's one whose imports are known.
 pub fn language(path: &str) -> Option<Language> {
     use Language::*;
     let name = path.rsplit('/').next().unwrap_or(path);
-    if ["package.json", "Cargo.toml", "go.mod"].contains(&name) {
+    if ["package.json", "Cargo.toml", "go.mod"].contains(&name) || is_settings(name) {
         return Some(Package);
     }
     let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
@@ -128,9 +132,9 @@ macro_rules! patterns {
 
 // (?m) lets ^ match at the start of every line, (?i) ignores upper and lower case.
 patterns! {
-    SCRIPT_FROM = r#"(?m)^\s*(?:import|export)\b[^;'"`]*?\bfrom\s*['"]([^'"\n]+)['"]"#;
+    SCRIPT_FROM = r#"(?m)^\s*(?:import|export)\b(?:[^;'"`/]|/\*(?s:.*?)\*/|//[^\n]*\n)*?\bfrom\s*['"]([^'"\n]+)['"]"#;
     SCRIPT_BARE = r#"(?m)^\s*import\s*['"]([^'"\n]+)['"]"#;
-    SCRIPT_CALL = r#"\b(?:require|import)\(\s*['"]([^'"\n]+)['"]"#;
+    SCRIPT_CALL = r#"\b(?:require|import)\(\s*(?:/\*.*?\*/\s*)*['"]([^'"\n]+)['"]"#;
     PYTHON_IMPORT = r"(?m)^\s*import\s+([\w., \t]+)";
     PYTHON_FROM = r"(?m)^\s*from\s+(\.*)([\w.]*)\s+import\s+(\([^)]*\)|[^\n]*)";
     C_INCLUDE = r#"(?m)^\s*#\s*(?:include|import)\s*(?:"([^"\n]+)"|<([^>\n]+)>)"#;
@@ -174,6 +178,7 @@ pub fn look(path: &str, bytes: &[u8]) -> Contents {
     let lines = text.lines().count() as u32;
     let mut imports = Vec::new();
     let mut declares = Vec::new();
+    let mut made_up = Vec::new();
     // The first group of every match.
     let all = |pattern: &Regex, text: &str| -> Vec<String> {
         let found = pattern.captures_iter(text);
@@ -188,15 +193,20 @@ pub fn look(path: &str, bytes: &[u8]) -> Contents {
             imports.extend(all(pattern, &text).into_iter().map(Import::Path));
         }
     };
-    match language(path) {
+    let kind = language(path);
+    match kind {
         None => {}
         Some(Script) => {
             paths(&[&SCRIPT_FROM, &SCRIPT_BARE]);
-            // Several can be on one line, but not on one that's a comment.
-            let is_comment = |l: &&str| l.trim_start().starts_with(['*', '/']);
-            for line in text.lines().filter(|l| !is_comment(l)) {
-                imports.extend(all(&SCRIPT_CALL, line).into_iter().map(Import::Path));
-            }
+            // These can be anywhere, but not in a line that's a comment.
+            let is_comment = |l: &&str| {
+                let line = l.trim_start();
+                let goes_on = line.starts_with("/*") && !line.contains("*/");
+                goes_on || line.starts_with("//") || line.starts_with('*')
+            };
+            let lines: Vec<&str> = text.lines().filter(|l| !is_comment(l)).collect();
+            let calls = all(&SCRIPT_CALL, &lines.join("\n"));
+            imports.extend(calls.into_iter().map(Import::Path));
         }
         Some(Css) => paths(&[&CSS]),
         Some(Html) => paths(&[&HTML]),
@@ -308,19 +318,22 @@ pub fn look(path: &str, bytes: &[u8]) -> Contents {
                 imports.extend(names);
             }
         }
-        Some(Package) => {
-            let pattern: &Regex = match path.rsplit('/').next() {
-                Some("package.json") => &PACKAGE_JSON,
-                Some("Cargo.toml") => &CARGO_NAME,
-                _ => &GO_MODULE,
-            };
-            declares.extend(all(pattern, &text));
-        }
+        Some(Package) => match path.rsplit('/').next() {
+            Some("Cargo.toml") => declares.extend(all(&CARGO_NAME, &text)),
+            Some("go.mod") => declares.extend(all(&GO_MODULE, &text)),
+            Some("package.json") => {
+                declares.extend(all(&PACKAGE_JSON, &text));
+                made_up = aliases(&text);
+            }
+            _ => made_up = aliases(&text),
+        },
     }
     // A path leads nowhere if it's empty, on the web, or put together while running.
     imports.retain(|i| match i {
         Import::Path(p) | Import::System(p) | Import::Module(p) => {
-            !p.is_empty() && !p.contains("://") && !p.contains(['$', '\n', '*'])
+            // In JavaScript "$" is part of a name, unless it's in the other quotes.
+            let is_open = p.contains('$') && kind != Some(Script);
+            !p.is_empty() && !p.contains("://") && !is_open && !p.contains(['\n', '*'])
         }
         Import::Name(n) | Import::Relative(_, n) => !n.is_empty(),
     });
@@ -333,6 +346,7 @@ pub fn look(path: &str, bytes: &[u8]) -> Contents {
         lines,
         imports,
         declares,
+        aliases: made_up,
     }
 }
 
@@ -360,10 +374,20 @@ mod tests {
     fn finds_imports_of_newer_languages() {
         let script = "import a, { b,\n c } from './a'\nimport './side.css'\n\
                       export * from \"../lib\"\n// import x from './not'\n\
-                      const d = require('d'), e = await import('./lazy')\n";
+                      const d = require('d'), e = await import('./lazy')\n\
+                      const f = import(\n  /* it's a \"name\" */ './far'\n)\n\
+                      export {\n  /** don't, use `h` from './h'; */\n  g, // it's\n} from './$g'\n";
         assert_eq!(
             found("x.ts", script),
-            ["../lib", "./a", "./lazy", "./side.css", "d"]
+            [
+                "../lib",
+                "./$g",
+                "./a",
+                "./far",
+                "./lazy",
+                "./side.css",
+                "d"
+            ]
         );
         let python = "import os, a.b as c\nfrom . import d\nfrom ..e import (f,  # why\n  g)\n";
         assert_eq!(found("x.py", python), ["a.b", "os", "^d", "^^e.f", "^^e.g"]);

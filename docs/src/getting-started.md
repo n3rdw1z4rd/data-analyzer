@@ -162,10 +162,12 @@ Fortran, Pascal, Ada and assembler. Files in other languages show without import
 
 The app looks for the lines that import something and works out which file is meant,
 without running or building the code. Imports put together while a program runs aren't
-found, nor are special settings such as `paths` in a `tsconfig.json`. Where several files
+found. Where several files
 fit equally well, there's no link. In Java, classes of the same package use each other
 without an import, so that isn't seen either. In Rust, names written out in the code count too,
-such as `ignore::WalkBuilder::new()`.
+such as `ignore::WalkBuilder::new()`. In TypeScript and JavaScript, names of your own work if they're
+in `paths` or `baseUrl` in a `tsconfig.json`, or `imports` in a `package.json`. So do packages of the
+same repository, `@/` and `~/`. Those set only in Vite or webpack aren't read.
 
 **Save** keeps the first line of each commit's message in the `.network` file, but not who
 wrote it.

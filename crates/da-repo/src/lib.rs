@@ -9,6 +9,7 @@
 //! Repositories come from anywhere, so nothing in them is trusted, and none of
 //! their own settings may run anything.
 
+mod aliases;
 pub mod cvs;
 pub mod folder;
 pub mod git;

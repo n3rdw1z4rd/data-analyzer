@@ -596,7 +596,7 @@ mod tests {
         // Three weeks would do as well: they're named after their last day, a Sunday.
         assert_eq!(named(3), ["2020-03-01", "2022-01-02"]);
         assert_eq!(named(1), ["2024-12"]);
-        assert_eq!(steps(&[], 5).1, []);
+        assert!(steps(&[], 5).1.is_empty());
     }
 
     #[test]
