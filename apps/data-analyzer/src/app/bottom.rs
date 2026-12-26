@@ -101,6 +101,11 @@ impl App {
     fn timeline_tab(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         if d.versions.is_some() {
+            if d.compared().is_none() {
+                // All the room there is, until there's something to list beside it.
+                scroll_both_ways(ui, |ui| self.version_controls(ui));
+                return;
+            }
             // Side by side, since there's more width than height.
             ui.columns_const(|[play, compare]| {
                 play.push_id("play", |ui| {

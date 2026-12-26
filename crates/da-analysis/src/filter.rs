@@ -51,7 +51,7 @@ pub enum Step {
     Where(Where),
     /// Keep only these nodes.
     These(These),
-    /// Keep only the selected node and what's linked to it. Without a selection,
+    /// Keep only what's selected and what's linked to it. Without a selection,
     /// everything passes.
     Near(Grow),
     /// Add nodes that are linked.
@@ -69,7 +69,7 @@ pub enum Step {
 pub enum Start {
     /// All of them.
     Everything,
-    /// The selected one.
+    /// What's selected.
     Selection,
     /// Those with a pin.
     Pins,
@@ -179,8 +179,8 @@ pub struct World<'a> {
     pub network: &'a Network,
     /// Nodes that aren't in the version being looked at.
     pub absent: &'a [bool],
-    /// The selected node.
-    pub selected: Option<u32>,
+    /// The selected nodes: one, those in a folder, or none.
+    pub selected: &'a [u32],
     /// Nodes with a pin.
     pub pinned: &'a [u32],
     /// Only the first this many links have a direction.
@@ -395,8 +395,8 @@ impl Step {
         match self {
             Self::Start(Start::Everything) => Ok(everything()),
             Self::Start(Start::Selection) => match world.selected {
-                Some(node) => Ok(only(&[node])),
-                None => Err("Nothing is selected".into()),
+                [] => Err("Nothing is selected".into()),
+                selected => Ok(only(selected)),
             },
             Self::Start(Start::Pins) => match world.pinned {
                 [] => Err("There are no pins".into()),
@@ -412,8 +412,8 @@ impl Step {
             }
             Self::Near(grow) => {
                 let mut nodes = first.unwrap_or_else(everything);
-                if let Some(node) = world.selected {
-                    let near = grow.spread(world, &only(&[node]))?;
+                if !world.selected.is_empty() {
+                    let near = grow.spread(world, &only(world.selected))?;
                     nodes
                         .iter_mut()
                         .zip(near)
@@ -678,7 +678,7 @@ mod tests {
         World {
             network,
             absent: &[false; 5],
-            selected: Some(1),
+            selected: &[1],
             pinned: &[2, 4],
             directed: 4,
             reversed: false,
@@ -794,8 +794,23 @@ mod tests {
         };
         assert_eq!(run(&[near(Follow::NeededBy)], &world), Ok(vec![0, 1, 3]));
         assert_eq!(run(&[these, near(Follow::NeededBy)], &world), Ok(vec![0]));
+        // Several can be selected, and then it's about all of them.
+        let both = World {
+            selected: &[1, 3],
+            ..world
+        };
+        let alone: Vec<Vec<usize>> = [1, 3]
+            .map(|n| {
+                let selected = &[n][..];
+                run(&[near(Follow::Needs)], &World { selected, ..world }).unwrap()
+            })
+            .to_vec();
+        let mut together = alone.concat();
+        together.sort_unstable();
+        together.dedup();
+        assert_eq!(run(&[near(Follow::Needs)], &both), Ok(together));
         let nobody = World {
-            selected: None,
+            selected: &[],
             ..world
         };
         assert_eq!(
@@ -835,7 +850,7 @@ mod tests {
             Ok(vec![0, 1, 2, 3])
         );
         let nobody = World {
-            selected: None,
+            selected: &[],
             ..world
         };
         assert!(from(&nobody, Step::Invert).is_err());
@@ -975,7 +990,7 @@ mod tests {
                 let world = World {
                     network: &network,
                     absent: &[false; 300],
-                    selected: Some(n),
+                    selected: &[n],
                     pinned: &[],
                     directed: links,
                     reversed: true,

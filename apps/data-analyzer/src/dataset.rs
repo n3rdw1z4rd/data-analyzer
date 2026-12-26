@@ -311,7 +311,7 @@ impl Dataset {
                 });
                 dataset.groups = Groups::restore(&dataset.network, &dataset.summaries, &view);
                 dataset.keys = KeyNodes::restore(&dataset.network, &view);
-                dataset.pins = Pins::restore(&dataset.network, &view);
+                dataset.pins = Pins::restore(&dataset.network, dataset.folders(), &view);
                 dataset.oddities = Oddities::restore(&dataset.network, &view);
                 dataset.layering = Layering::restore(&dataset.network, dataset.file_links(), &view);
                 dataset.size_by = view.get("size by").and_then(|name| {
@@ -412,6 +412,17 @@ impl Dataset {
         self.arrangement = Arrangement::Folders;
         self.set_missing(vec![false; places.len()]);
         self.move_to(places);
+    }
+
+    /// Every folder of a repository, however its files are arranged.
+    pub fn folders(&self) -> &[Folder] {
+        self.files.as_ref().map_or(&[], |f| &f.folders)
+    }
+
+    /// Where a folder's ball is and how large, if files are arranged that way.
+    pub fn ball(&self, folder: usize) -> Option<(Vec3, f32)> {
+        let folder = self.shown_folders().get(folder)?;
+        Some((folder.centre.into(), folder.radius))
     }
 
     /// The folders with their places, if that's how files are arranged.

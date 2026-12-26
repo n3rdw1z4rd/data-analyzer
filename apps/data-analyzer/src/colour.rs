@@ -151,8 +151,7 @@ impl Colouring {
 
     /// The group a node is in, if it has a colour of its own.
     pub fn name_of(&self, node: u32) -> Option<&str> {
-        let group = self.group[node as usize] as usize;
-        self.groups.get(group).map(String::as_str)
+        self.groups.get(self.group_of(node)).map(String::as_str)
     }
 
     /// The nodes have other values now. What each colour stands for stays.
@@ -166,9 +165,14 @@ impl Colouring {
         self.group = values.iter().map(group).collect();
     }
 
+    /// A node's place in `groups`; past the end if it has no colour of its own.
+    pub fn group_of(&self, node: u32) -> usize {
+        self.group[node as usize] as usize
+    }
+
     /// A node's colour.
     pub fn of(&self, node: u32) -> [u8; 3] {
-        self.of_group(self.group[node as usize] as usize)
+        self.of_group(self.group_of(node))
     }
 
     /// The colour of one of `groups`; past the end is grey.

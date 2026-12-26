@@ -21,10 +21,11 @@ pub(super) enum Leaving {
 impl App {
     /// The list of pins, with a click to go to one.
     pub(super) fn pins_section(&mut self, ui: &mut egui::Ui) {
+        let chosen = self.chosen();
         let Some(d) = &mut self.dataset else { return };
         let mut undo = false;
         if let Some(pin) = d.pins.removed() {
-            let title = pin.spot.title(&d.network);
+            let title = pin.spot.title(&d.network, d.folders());
             ui.weak(format!("Unpinned {title}"));
             undo = ui.button("Undo").clicked();
         }
@@ -38,14 +39,11 @@ impl App {
         let mut go_to = None;
         panel::tall_list(ui, "pins", |ui| {
             for pin in d.pins.list() {
-                let is_selected = pin.spot == self.selected.map_or(pin.spot, Spot::Node)
-                    && self.selected.is_some();
-                let title = pin.spot.title(&d.network);
+                let is_selected = chosen == Some(pin.spot);
+                let title = pin.spot.title(&d.network, d.folders());
                 let line = ui.selectable_label(is_selected, title);
                 if line.on_hover_text(&pin.note).clicked() {
-                    go_to = Some(match pin.spot {
-                        Spot::Node(n) | Spot::Link([n, _]) => n,
-                    });
+                    go_to = Some(pin.spot);
                 }
                 if !pin.spot.is_there(&d.network) {
                     ui.weak("  Not linked now");
@@ -57,31 +55,39 @@ impl App {
         });
         let hint = "Copies all pins and notes as text, to paste in a document";
         if ui.button("Copy all").on_hover_text(hint).clicked() {
-            ui.ctx().copy_text(d.pins.as_text(&d.network, &d.title));
+            ui.ctx()
+                .copy_text(d.pins.as_text(&d.network, d.folders(), &d.title));
         }
-        if let Some(node) = go_to {
-            self.go_to(node);
+        if let Some(spot) = go_to {
+            self.go_to_spot(spot);
         }
     }
 
-    /// Pin a node, unless it is already.
-    pub(super) fn pin(&mut self, node: u32) {
+    /// Pin a node or folder, unless it is already.
+    pub(super) fn pin(&mut self, what: Spot) {
         let Some(d) = &mut self.dataset else { return };
         // Why it stands out is a good start for a note.
         let odd = d.oddities.as_ref().filter(|o| !o.outdated);
-        let why = odd.and_then(|o| o.about(&d.network, node));
-        d.pins.add(Spot::Node(node), why.unwrap_or_default());
+        let why = odd.and_then(|o| match what {
+            Spot::Node(node) => o.about(&d.network, node),
+            _ => None,
+        });
+        d.pins.add(what, why.unwrap_or_default());
     }
 
-    /// Notes for the selected node and its links, with a way to unpin them.
-    pub(super) fn node_pins(&mut self, ui: &mut egui::Ui, node: u32) {
+    /// Notes for what's selected, and for the links of a node, with a way to unpin
+    /// them.
+    pub(super) fn pins_on(&mut self, ui: &mut egui::Ui, what: Spot) {
         let Some(d) = &mut self.dataset else { return };
         let spots: Vec<Spot> = d.pins.list().iter().map(|p| p.spot).collect();
-        for spot in spots.into_iter().filter(|s| s.touches(node)) {
+        for spot in spots.into_iter().filter(|&s| match what {
+            Spot::Node(node) => s.touches(node),
+            _ => s == what,
+        }) {
             let title = match spot {
-                Spot::Node(_) => "Pinned".to_string(),
+                Spot::Node(_) | Spot::Folder(_) => "Pinned".to_string(),
                 Spot::Link([a, b]) => {
-                    let other = if a == node { b } else { a };
+                    let other = if what == Spot::Node(a) { b } else { a };
                     format!("Pinned link to {}", d.network.names[other as usize])
                 }
             };
@@ -96,6 +102,7 @@ impl App {
                 .id_salt(match spot {
                     Spot::Node(n) => ("note", n, n),
                     Spot::Link([a, b]) => ("note", a, b),
+                    Spot::Folder(f) => ("folder note", f as u32, 0),
                 })
                 .hint_text("Why does this matter?")
                 .desired_rows(3)
@@ -134,6 +141,11 @@ impl App {
                     }
                 }
                 Spot::Link(_) => {}
+                Spot::Folder(folder) => {
+                    if let Some((centre, radius)) = self.ring(folder, rect) {
+                        painter.circle_stroke(centre, radius + 2.0, stroke);
+                    }
+                }
             }
         }
     }

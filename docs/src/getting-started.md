@@ -20,11 +20,12 @@ Downloading it needs a GitHub account.
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
 - **The bar below them** decides how large nodes are, and which links show.
 - **The legend** in the corner tells what the colours mean. Choose what decides them there too.
-  It shows the main colours until you open it.
+  It shows the main colours until you open it. While you filter, those with nothing left are
+  faded and come last.
 - **The panel on the left** opens when you choose a tool, and shows one at a time. Choose another from the **Analyze** menu, or
   from the tool's name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
   brings it back.
-- **The card** is about the selected node, with a line to it. Drag it wherever it's out of the way.
+- **The card** is about the selected node or folder, with a line to it. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
 - **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** is for [filtering](#filter-with-the-node-graph).
@@ -36,7 +37,8 @@ Drag the upper edge of the panel at the bottom to give it more or less room. Wit
 play, a slim row above it does that whichever tab you're in.
 
 Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
-when the view stops moving. Click a name to select its node.
+when the view stops moving. Click a name to select its node, or a folder's name to select the
+folder.
 
 The **View** menu shows or hides the panels, the card, the names and the legend.
 
@@ -127,6 +129,10 @@ Nothing in a repository is run or changed.
 - **Folders** are circles, one inside the other. Under **Analyze > Files and Folders**, click
   a folder to show only what's in it, and again to show everything. **Arrange > By Folder** brings this arrangement back after
   laying out by links.
+- **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
+  that lead out of it stand out. Its card counts those links. **More** lists the folders and
+  files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
+  **What needs it** follow the links of all its files. You can pin a folder and write a note, too.
 - **Links are**, in the bar at the top, chooses between two kinds. **Imports** runs from a file to those it imports, includes, copies or calls.
 - **Changes together** joins files that the same commits keep changing, stronger
   the more often. Commits with over 30 files are left out, since they say nothing about
@@ -411,8 +417,9 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Right-drag, or Shift-drag | Pan |
 | Scroll or pinch | Zoom |
 | Click a node, its name, or a row in the table | Select it and highlight its links |
+| Click a folder's name | Select the folder and highlight the links that lead out of it |
 | Click a column's name | Sort by it; again to reverse |
-| `F` | Fit the selected node and its connections, or the whole network, in view |
+| `F` | Fit the selected node and its connections, the selected folder, or the whole network in view |
 | `Esc` | Clear the selection |
 | Left and right arrow | Go to the version before or after |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
@@ -429,7 +436,8 @@ more than 20, that's the nearest nine in ten. Turn off **View > Frame the Select
 the same distance instead.
 
 A search looks in names and details, and fades everything it doesn't find.
-Links fade towards the nodes that do, also when you filter with the node graph.
+Links fade towards those nodes, and so do folders, colours in the legend and lines in the lists that
+have nothing left. The node graph does the same.
 
 A selected node and its links show through whatever is in front of them.
 

@@ -177,6 +177,11 @@ impl App {
             for (title, value, click, is_chosen) in lines {
                 ui.horizontal(|ui| {
                     ui.weak(format!("{value:>width$}"));
+                    let is_left = match click {
+                        Click::GoTo(node) => self.stands_out(node),
+                        Click::Cycle(i) => layering.cycles[i].iter().any(|&n| self.stands_out(n)),
+                    };
+                    let title = panel::line(title, is_left);
                     if ui.selectable_label(is_chosen, title).clicked() {
                         clicked = Some(click);
                     }

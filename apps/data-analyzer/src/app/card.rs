@@ -1,5 +1,5 @@
-//! The card about the selected node, which floats over the 3D view with a line to the
-//! node.
+//! The card about the selected node or folder, which floats over the 3D view with a line
+//! to it.
 
 use eframe::egui;
 use glam::Vec2;
@@ -37,10 +37,11 @@ impl Default for Card {
 }
 
 impl App {
-    /// The card, if a node is selected. Returns where it is.
+    /// The card, if something is selected. Returns where it is.
     pub(super) fn selection_card(&mut self, ui: &egui::Ui, rect: egui::Rect) -> Option<egui::Rect> {
-        let node = self.selected.filter(|_| self.card.shown)?;
-        let name = self.dataset.as_ref()?.network.names[node as usize].clone();
+        let what = self.chosen().filter(|_| self.card.shown)?;
+        let d = self.dataset.as_ref()?;
+        let name = what.title(&d.network, d.folders());
         let area = egui::Area::new(egui::Id::unique("selection"))
             .pivot(egui::Align2::RIGHT_TOP)
             .current_pos(rect.right_top() + self.card.at)
@@ -52,7 +53,9 @@ impl App {
                 ui.style_mut().interaction.selectable_labels = false;
                 ui.set_width(if self.card.open { LARGE } else { SMALL });
                 ui.horizontal(|ui| {
-                    swatch(ui, self.colouring.of(node));
+                    if let Spot::Node(node) = what {
+                        swatch(ui, self.colour_of(node));
+                    }
                     let name = egui::RichText::new(name).strong();
                     ui.add(egui::Label::new(name).wrap());
                 });
@@ -61,12 +64,25 @@ impl App {
                     egui::ScrollArea::vertical()
                         .max_height(room)
                         .auto_shrink([false, true])
-                        .show(ui, |ui| self.selection_section(ui, node));
+                        .show(ui, |ui| match what {
+                            Spot::Node(node) => self.selection_section(ui, node),
+                            _ => self.folder_section(ui),
+                        });
                 } else {
-                    self.brief(ui, node);
+                    match what {
+                        Spot::Node(node) => self.brief(ui, node),
+                        _ => self.folder_brief(ui),
+                    }
+                    let pins = self.dataset.as_ref().map(|d| &d.pins);
+                    if pins.is_some_and(|p| p.on(what).is_some()) {
+                        ui.colored_label(GOLD, "Pinned");
+                    }
                 }
                 ui.add_space(2.0);
-                self.card_buttons(ui, node);
+                if matches!(what, Spot::Folder(_)) {
+                    self.folder_filters(ui);
+                }
+                self.card_buttons(ui, what);
             });
         });
         let card = shown.response.rect;
@@ -96,23 +112,20 @@ impl App {
             0 => format!("{links} links"),
             _ => format!("{links} links, {more} more details"),
         });
-        if d.pins.on(Spot::Node(node)).is_some() {
-            ui.colored_label(GOLD, "Pinned");
-        }
     }
 
-    fn card_buttons(&mut self, ui: &mut egui::Ui, node: u32) {
+    fn card_buttons(&mut self, ui: &mut egui::Ui, what: Spot) {
         let mut close = false;
         ui.horizontal(|ui| {
             let word = if self.card.open { "Less" } else { "More" };
-            let hint = "Every detail, what shares it, and all links";
+            let hint = "Everything there is to know, and all links";
             if ui.button(word).on_hover_text(hint).clicked() {
                 self.card.open = !self.card.open;
             }
             let pins = self.dataset.as_ref().map(|d| &d.pins);
-            let is_pinned = pins.is_some_and(|p| p.on(Spot::Node(node)).is_some());
+            let is_pinned = pins.is_some_and(|p| p.on(what).is_some());
             if !is_pinned && ui.button("Pin").clicked() {
-                self.pin(node);
+                self.pin(what);
                 // That's where its note is.
                 self.card.open = true;
             }
@@ -126,9 +139,15 @@ impl App {
         }
     }
 
-    /// The line from the card to its node, unless the node can't be seen or is under
-    /// the card.
+    /// The line from the card to its node or folder, unless that can't be seen or is
+    /// under the card.
     pub(super) fn card_line(&self, rect: egui::Rect, card: egui::Rect) -> Option<egui::Shape> {
+        let stroke = egui::Stroke::new(1.5, egui::Color32::from_white_alpha(150));
+        if let Some(c) = &self.container {
+            let (at, radius) = self.ring(c.folder, rect)?;
+            let line = line_ends(at, radius + 1.0, card)?;
+            return Some(egui::Shape::line_segment(line, stroke));
+        }
         let node = self.selected.filter(|_| self.moving.is_none())?;
         let d = self.dataset.as_ref()?;
         let is_now = self.timeline.as_ref().is_none_or(|t| t.shows(node));
@@ -141,7 +160,6 @@ impl App {
         // The selected node is drawn larger, and never tiny.
         let radius = (d.radii[node as usize] * self.settings.node_scale * scale * 1.25).max(7.0);
         let [from, to] = line_ends(at, radius + 2.0, card)?;
-        let stroke = egui::Stroke::new(1.5, egui::Color32::from_white_alpha(150));
         Some(egui::Shape::line_segment([from, to], stroke))
     }
 }

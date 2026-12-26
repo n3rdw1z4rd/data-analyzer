@@ -209,17 +209,12 @@ impl App {
         if let Some(d) = &self.dataset {
             self.matching.scan(&d.network, self.selected);
         }
+        self.gather_again();
         self.connect();
     }
 
     /// Draw the selected node's links, and lines to its matches.
     pub(super) fn connect(&mut self) {
-        // What a search or the node graph leaves out. Not the selected node: its own
-        // links should still be seen to begin there.
-        let is_faded = |n: u32| {
-            let table = self.table.as_ref();
-            self.selected != Some(n) && table.is_some_and(|t| !t.finds(n))
-        };
         let mut chosen = Vec::new();
         if let (Some(n), Some(d)) = (self.selected, &self.dataset) {
             let time = self.timeline.as_ref();
@@ -238,11 +233,27 @@ impl App {
                 faded: [false; 2],
             }));
         }
-        // When comparing, links that came or went stand out: all of them, or the
-        // selected node's.
+        // Of a folder, those that lead out of it.
+        if let Some(c) = &self.container {
+            let links = c.crossing.iter().take(MAX_CHANGED);
+            chosen.extend(links.map(|&ends| ChosenLink {
+                ends,
+                color: [0; 4],
+                faded: [false; 2],
+            }));
+        }
+        // What a search or the node graph leaves out. Not the selected node: its own
+        // links should still be seen to begin there.
+        let is_faded = |n: u32| self.selected != Some(n) && !self.stands_out(n);
+        // When comparing, links that came or went stand out: all of them, or those
+        // of what's selected.
         let compared = self.dataset.as_ref().and_then(|d| d.compared());
         if let Some(c) = compared.filter(|_| self.colouring.by_change) {
-            let is_it = |ends: &[u32; 2]| self.selected.is_none_or(|n| ends.contains(&n));
+            let is_it = |ends: &[u32; 2]| match (self.selected, &self.container) {
+                (Some(node), _) => ends.contains(&node),
+                (_, Some(c)) => ends.iter().any(|&n| c.inside[n as usize]),
+                _ => true,
+            };
             let changed = c.changed_links().filter(|(ends, _)| is_it(ends));
             let mut changed: Vec<_> = changed.collect();
             // Those between faded nodes only if there's room, and under the rest.

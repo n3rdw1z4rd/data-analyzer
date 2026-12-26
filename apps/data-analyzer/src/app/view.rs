@@ -2,11 +2,13 @@
 
 use std::time::Instant;
 
+use da_analysis::filter::Effect;
 use da_render::{FrameInput, OrbitCamera, Settings};
 use eframe::{egui, wgpu};
 use glam::Vec2;
 
 use super::App;
+use crate::colour::FADED;
 use crate::dataset::Arrangement;
 use crate::detail::matching_opacity;
 use crate::pins::Spot;
@@ -33,6 +35,9 @@ const FEW_COLOURS: usize = 6;
 /// Longer names are cut off in the legend.
 const MAX_LEGEND: usize = 24;
 
+/// Where names are on screen, and whose they are.
+type Areas<T> = Vec<(egui::Rect, T)>;
+
 /// Which nodes can be seen, and where their names are.
 #[derive(Default)]
 pub(super) struct Sight {
@@ -46,7 +51,9 @@ pub(super) struct Sight {
     outdated: bool,
     last: Option<Instant>,
     /// The names on screen and their nodes, to click on.
-    names: Vec<(egui::Rect, u32)>,
+    names: Areas<u32>,
+    /// The same for folders.
+    folders: Areas<usize>,
 }
 
 impl Sight {
@@ -115,7 +122,7 @@ impl App {
                 self.draw_axes(&painter, rect);
                 self.draw_pins(&painter, rect);
                 self.look(&ctx, input);
-                self.sight.names = self.names(&painter, rect);
+                (self.sight.folders, self.sight.names) = self.names(&painter, rect);
                 self.point(&painter, &response, rect, input);
             }
             if let Some(card) = self.selection_card(ui, rect)
@@ -299,8 +306,16 @@ impl App {
             let mut names = self.sight.names.iter();
             names.find(|(area, _)| area.contains(p)).map(|(_, n)| *n)
         });
+        let folder = pointer.and_then(|p| {
+            let mut folders = self.sight.folders.iter();
+            folders.find(|(area, _)| area.contains(p)).map(|(_, f)| *f)
+        });
+        if self.hovered_folder != folder {
+            self.hovered_folder = folder;
+            ctx.request_repaint();
+        }
         match pointer {
-            Some(_) if named.is_some() => {
+            Some(_) if named.is_some() || folder.is_some() => {
                 if self.hovered != named {
                     self.hovered = named;
                     ctx.request_repaint();
@@ -337,16 +352,18 @@ impl App {
             ctx.request_repaint();
         }
         if r.clicked() && !self.turning {
-            match self.hovered {
-                Some(node) => {
-                    self.go_to(node);
-                    if let Some(table) = &mut self.table {
-                        table.scroll_to(node);
-                    }
-                }
+            match self.hovered.map(Spot::Node).or(folder.map(Spot::Folder)) {
+                Some(what) => self.go_to_spot(what),
                 None => self.clear_selection(),
             }
             ctx.request_repaint();
+        }
+        if let (Some(folder), Some(files)) =
+            (folder, self.dataset.as_ref().and_then(|d| d.files.as_ref()))
+        {
+            let (path, count) = (&files.folders[folder].path, files.counts[folder]);
+            let text = format!("{path}/\n{count} files");
+            r.clone().on_hover_text_at_pointer(text);
         }
         if let (Some(n), Some(d)) = (self.hovered, &self.dataset) {
             let size = Vec2::new(rect.width(), rect.height());
@@ -394,6 +411,12 @@ impl App {
                 nodes[1..].sort_by_key(|&n| !self.sight.sees(n));
                 nodes
             }
+            None if self.container.is_some() => {
+                // What's in the folder. The rest is there to click on.
+                let inside = |n: u32| self.container.as_ref().is_some_and(|c| c.has(n));
+                let seen = self.sight.seen.iter().copied();
+                seen.filter(|&n| inside(n) && table.finds(n)).collect()
+            }
             None if table.is_searching() => {
                 let seen = self.sight.seen.iter().copied();
                 let mut nodes: Vec<u32> = seen.filter(|&n| table.finds(n)).collect();
@@ -418,11 +441,13 @@ impl App {
         let pins = d.pins.list().iter().flat_map(|p| match p.spot {
             Spot::Node(n) => vec![n],
             Spot::Link(ends) => ends.to_vec(),
+            // Those are written on their circles.
+            Spot::Folder(_) => Vec::new(),
         });
         let first = usize::from(self.selected.is_some());
         nodes.splice(first..first, pins);
         let mut nodes: Vec<(u32, bool)> = nodes.into_iter().map(|n| (n, true)).collect();
-        if self.selected.is_some() {
+        if self.chosen().is_some() {
             let others = self.sight.seen.iter().filter(|&&n| table.finds(n));
             nodes.extend(others.map(|&n| (n, false)));
         }
@@ -432,15 +457,16 @@ impl App {
         nodes
     }
 
-    /// Write names beside nodes, leaving out any that would overlap. Returns where they
-    /// are.
-    fn names(&self, painter: &egui::Painter, rect: egui::Rect) -> Vec<(egui::Rect, u32)> {
+    /// Write names on folders and beside nodes, leaving out any that would overlap.
+    /// Returns where both are.
+    fn names(&self, painter: &egui::Painter, rect: egui::Rect) -> (Areas<usize>, Areas<u32>) {
         let Some(d) = self.dataset.as_ref().filter(|_| self.show_names) else {
-            return Vec::new();
+            return Default::default();
         };
         let size = Vec2::new(rect.width(), rect.height());
         let font = egui::FontId::monospace(12.0);
-        let mut taken = self.folder_names(painter, rect);
+        let folders = self.folder_names(painter, rect);
+        let mut taken: Vec<egui::Rect> = folders.iter().map(|f| f.0).collect();
         let mut names: Vec<(egui::Rect, u32)> = Vec::new();
         let most = (rect.area() / ROOM_FOR_NAME) as usize + 5;
         for (node, is_main) in self.nodes_to_name() {
@@ -482,7 +508,58 @@ impl App {
             taken.push(area);
             names.push((area, node));
         }
-        names
+        (folders, names)
+    }
+
+    /// What each colour stands for. Those of which a filter leaves nothing are faded and
+    /// come last.
+    fn legend_entries(&self) -> Vec<(String, [u8; 3])> {
+        let colouring = &self.colouring;
+        let mut entries: Vec<(String, [u8; 3])> = (colouring.groups.iter())
+            .enumerate()
+            .map(|(i, group)| (group.clone(), colouring.of_group(i)))
+            .collect();
+        if colouring.others {
+            let rest = match colouring.by_change {
+                true => "the same",
+                false => "others",
+            };
+            entries.push((rest.into(), colouring.of_group(colouring.groups.len())));
+        }
+        let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
+            return entries;
+        };
+        if !table.is_searching() && d.effect == Effect::default() {
+            return entries;
+        }
+        // Which of them can still be seen, and colours that the node graph gave.
+        let mut is_left = vec![false; entries.len()];
+        let mut given: Vec<[u8; 3]> = Vec::new();
+        for node in 0..d.network.graph.node_count() {
+            if !d.is_shown(node) || !table.finds(node) {
+                continue;
+            }
+            match d.effect.colours.get(node as usize).copied().flatten() {
+                Some(colour) if given.contains(&colour) => {}
+                Some(colour) => given.push(colour),
+                None => {
+                    if let Some(is_left) = is_left.get_mut(colouring.group_of(node)) {
+                        *is_left = true;
+                    }
+                }
+            }
+        }
+        let mut faded = Vec::new();
+        let mut left = Vec::new();
+        left.extend(given.into_iter().map(|c| ("node graph".to_string(), c)));
+        for ((name, colour), is_left) in entries.into_iter().zip(is_left) {
+            match is_left {
+                true => left.push((name, colour)),
+                false => faded.push((name, FADED)),
+            }
+        }
+        left.extend(faded);
+        left
     }
 
     /// What the colours mean, and a choice of what decides them. Shows the main
@@ -501,19 +578,7 @@ impl App {
                     // Stay inside the 3D view.
                     ui.set_max_width((rect.width() - 40.0).min(420.0));
                     ui.horizontal(|ui| self.colour_choice(ui));
-                    let colouring = &self.colouring;
-                    let mut entries: Vec<(String, [u8; 3])> = (colouring.groups.iter())
-                        .enumerate()
-                        .map(|(i, group)| (group.clone(), colouring.of_group(i)))
-                        .collect();
-                    if colouring.others {
-                        let grey = colouring.of_group(colouring.groups.len());
-                        let rest = match colouring.by_change {
-                            true => "the same",
-                            false => "others",
-                        };
-                        entries.push((rest.into(), grey));
-                    }
+                    let entries = self.legend_entries();
                     if self.legend_open {
                         let room = (rect.height() - 110.0).max(40.0);
                         egui::ScrollArea::vertical()
@@ -574,7 +639,11 @@ fn entry(ui: &egui::Ui, [r, g, b]: [u8; 3], name: &str) -> egui::text::LayoutJob
     text.append("●", 0.0, format(egui::Color32::from_rgb(r, g, b)));
     // This kind of space doesn't allow a break either.
     let name = format!("\u{a0}{}", name.replace(' ', "\u{a0}"));
-    text.append(&name, 0.0, format(ui.visuals().text_color()));
+    let words = match [r, g, b] {
+        FADED => ui.visuals().weak_text_color(),
+        _ => ui.visuals().text_color(),
+    };
+    text.append(&name, 0.0, format(words));
     text
 }
 
