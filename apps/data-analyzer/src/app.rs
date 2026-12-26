@@ -44,7 +44,7 @@ use glam::Vec3;
 
 use crate::bench::Bench;
 use crate::colour::{Colouring, FADED, best_column};
-use crate::dataset::{Arrangement, Dataset, PROJECT, Source};
+use crate::dataset::{Arrangement, Dataset, PROJECT, Source, UNDIRECTED};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
@@ -322,8 +322,9 @@ impl App {
 
     /// Ask for files to open.
     fn choose_file(&mut self, ctx: &egui::Context) {
+        let kinds = [&[PROJECT], &da_io::KINDS[..]].concat();
         let chosen = rfd::FileDialog::new()
-            .add_filter("Networks", &[PROJECT, "lock", "csv", "tsv"])
+            .add_filter("Networks", &kinds)
             .pick_files();
         if let Some(paths) = chosen {
             self.open(ctx, paths);
@@ -419,6 +420,7 @@ impl App {
                 put("size by", d.network.columns[column].name.clone());
             }
             self.matching.save(&mut put);
+            put(UNDIRECTED, d.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
             if let Some(files) = &d.files {
                 let wires = match files.wires {
@@ -563,7 +565,10 @@ impl App {
             Some(_) if !is_plain => dataset.colouring_by_change(),
             _ => dataset.colouring(colour_by),
         };
-        let mut table = Table::new(&dataset.network, dataset.rule.is_some());
+        let mut table = Table::new(
+            &dataset.network,
+            dataset.rule.is_some() || !dataset.has_direction(),
+        );
         table.absent.clone_from(&dataset.absent);
         table.update(&dataset.network);
         self.renderer.set_network(

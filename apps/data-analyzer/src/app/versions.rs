@@ -55,7 +55,7 @@ impl App {
             return;
         };
         table.absent.clone_from(&d.absent);
-        table.links_changed(&d.network, false);
+        table.links_changed(&d.network, !d.has_direction());
         let styles = styles(d, &self.colouring, table, None);
         let shown =
             self.renderer

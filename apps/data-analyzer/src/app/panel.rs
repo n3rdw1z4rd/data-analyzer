@@ -244,11 +244,16 @@ impl App {
         };
         let (to, back) = (g.outgoing(node), g.incoming(node));
         let made = [far(to, 1, true), far(back, 0, true)].concat();
-        for (title, links) in [
+        let mut lists = vec![
             ("Links to", far(to, 1, false)),
             ("Linked from", far(back, 0, false)),
-            ("Linked by your rule", made),
-        ] {
+        ];
+        if !d.has_direction() {
+            let both = lists.drain(..).flat_map(|(_, links)| links).collect();
+            lists.push(("Linked with", both));
+        }
+        lists.push(("Linked by your rule", made));
+        for (title, links) in lists {
             if links.is_empty() {
                 continue;
             }

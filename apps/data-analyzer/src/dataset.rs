@@ -31,6 +31,8 @@ use crate::versions::Versions;
 
 /// The ending of saved projects.
 pub const PROJECT: &str = "network";
+/// Says in project files whether links have no direction.
+pub const UNDIRECTED: &str = "undirected links";
 /// The busiest nodes, which get their names shown.
 const LANDMARKS: usize = 40;
 
@@ -177,6 +179,8 @@ pub struct Dataset {
     pub table: Option<(PathBuf, Rows)>,
     /// The file it's from, if that's in a Git repository.
     pub in_git: Option<PathBuf>,
+    /// Links are just between nodes, and don't go from one to the other.
+    pub undirected: bool,
     /// What the node graph does to the picture.
     pub effect: Effect,
     /// Its versions, if there are several.
@@ -262,6 +266,7 @@ impl Dataset {
                     repository,
                 } = da_io::project::open(path)?;
                 let mut dataset = Self::new(title_of(path), network, positions);
+                dataset.undirected = view.get(UNDIRECTED).is_some_and(|v| v == "true");
                 if let Some(history) = history {
                     let now = view.get("version").and_then(|v| v.parse().ok());
                     dataset.set_versions(history, now);
@@ -359,6 +364,7 @@ impl Dataset {
         let positions = vec![[0.0; 4]; count];
         let mut dataset = Self {
             problems: import.problems,
+            undirected: !import.is_directed,
             in_git: is_in_git(path).then(|| path.to_path_buf()),
             table: import.rows.map(|rows| (path.to_path_buf(), rows)),
             ..Self::new(title_of(path), import.network, positions)
@@ -379,7 +385,11 @@ impl Dataset {
             messages: found.notes,
         };
         let history = found.history;
-        let import = HistoryImport { history, problems };
+        let import = HistoryImport {
+            history,
+            problems,
+            is_directed: true,
+        };
         let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
         let mut dataset = Self::with_history(title_of(&path), import)?;
         dataset.set_files(found.repository);
@@ -434,16 +444,21 @@ impl Dataset {
     /// Whether links go from one end to the other, rather than just between them.
     pub fn has_direction(&self) -> bool {
         let files = self.files.as_ref();
-        files.is_none_or(|f| f.wires == Wires::Imports)
+        !self.undirected && files.is_none_or(|f| f.wires == Wires::Imports)
     }
 
     /// Show the latest version of a network, and find places for its nodes.
     fn with_history(title: String, import: HistoryImport) -> Result<Self, String> {
-        let HistoryImport { history, problems } = import;
+        let HistoryImport {
+            history,
+            problems,
+            is_directed,
+        } = import;
         let network = history.at(history.versions.len() - 1);
         let positions = vec![[0.0; 4]; network.names.len()];
         let mut dataset = Self::new(title, network, positions);
         dataset.problems = problems;
+        dataset.undirected = !is_directed;
         dataset.set_versions(history, None);
         let has_links = !dataset.network_for_places().graph.links().is_empty();
         let is_placed = dataset.place_on_globe();
@@ -628,6 +643,7 @@ impl Dataset {
             view: BTreeMap::new(),
             table: None,
             in_git: None,
+            undirected: false,
             versions: None,
             files: None,
             absent: vec![false; network.names.len()],
@@ -1385,6 +1401,27 @@ mod tests {
         d.compare_with(None);
         assert_eq!(d.links_to_draw().len(), 2);
         assert_eq!(d.hidden, [false, false, false, true]);
+    }
+
+    #[test]
+    fn links_without_direction_stay_that_way() {
+        let folder = std::env::temp_dir().join(format!("da-undirected-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("x.json");
+        let text = r#"{"directed":false,"nodes":[{"id":"a"},{"id":"b"}],
+            "links":[{"source":"a","target":"b"}]}"#;
+        std::fs::write(&path, text).unwrap();
+        let d = Dataset::load(&Source::File(path.clone())).unwrap();
+        assert!(!d.has_direction() && d.file_links() == 0 && d.needs_layout);
+        let several = Dataset::load(&Source::Versions(vec![path.clone(), path])).unwrap();
+        assert!(!several.has_direction());
+
+        let saved = folder.join("saved.network");
+        let view = BTreeMap::from([(UNDIRECTED.to_string(), "true".to_string())]);
+        da_io::project::save(&saved, &d.network, &d.places, &view, None, None).unwrap();
+        let again = Dataset::load(&Source::File(saved)).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(!again.has_direction());
     }
 
     #[test]

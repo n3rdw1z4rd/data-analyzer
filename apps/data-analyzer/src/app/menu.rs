@@ -320,10 +320,7 @@ impl App {
         match command {
             C::LoadHistory => {
                 let can_load = d.in_git.is_some() && d.versions.is_none();
-                need(
-                    can_load,
-                    "Only for a Cargo.lock or table in a Git repository",
-                )?;
+                need(can_load, "Only for a file in a Git repository")?;
             }
             C::ClearSelection => need(self.selected.is_some(), "Nothing is selected")?,
             C::PinSelection => need(self.selected.is_some(), "Select a node first")?,

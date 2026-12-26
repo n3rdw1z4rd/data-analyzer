@@ -127,6 +127,7 @@ pub fn read(text: &str) -> Result<Import, String> {
         network,
         problems,
         rows: None,
+        is_directed: true,
     })
 }
 
