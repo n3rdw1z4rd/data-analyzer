@@ -4,6 +4,7 @@
 use eframe::egui::{self, AtomExt, Key, KeyboardShortcut, Modifiers};
 
 use super::App;
+use super::analyses::Listed;
 use super::several::MAX_PINS;
 use super::windows::Window;
 use super::work::Tab;
@@ -27,6 +28,8 @@ pub(super) enum Command {
     PinSelection,
     BringBackPin,
     CopyPins,
+    /// List the pins beside the node graph.
+    ListPins,
     RemoveRuleLinks,
     Fit,
     Toggle(Switch),
@@ -108,9 +111,9 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Toggle(Switch::Fill)),
             Do(C::Toggle(Switch::Names)),
             Line,
-            Do(C::Tab(Tab::Network)),
-            Do(C::Tab(Tab::Table)),
             Do(C::Tab(Tab::Graph)),
+            Do(C::Tab(Tab::Table)),
+            Do(C::ListPins),
         ],
     ),
     ("Help", &[Do(C::Show(Window::Controls)), Do(C::Guide)]),
@@ -131,6 +134,7 @@ impl Command {
             C::PinSelection => "Pin Selection",
             C::BringBackPin => "Bring Back Last Pin",
             C::CopyPins => "Copy Pins and Notes",
+            C::ListPins => "Pins and Notes",
             C::RemoveRuleLinks => "Remove Links From Your Rule",
             C::Fit => "Fit",
             C::Toggle(switch) => match switch {
@@ -363,8 +367,9 @@ impl App {
                 if let Some(d) = &mut self.dataset {
                     d.pins.undo();
                 }
-                self.show_tab(Tab::Network);
+                self.show_list(Listed::Pins);
             }
+            C::ListPins => self.show_list(Listed::Pins),
             C::CopyPins => {
                 if let Some(d) = &self.dataset {
                     ctx.copy_text(d.pins.as_text(&d.network, d.folders(), &d.title));

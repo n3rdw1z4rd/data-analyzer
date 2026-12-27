@@ -24,9 +24,11 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
 - **The card** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
-- **The Work Panel** has three tabs. **Network** has what's open, its details and your
-  pins. **Table** lists the nodes. **Node Graph** decides how
-  everything is [arranged, looks](#layout-4th-axis-and-look) and is [filtered](#filter-with-the-node-graph), and has
+- **The cube** at the lower left of the 3D view turns along with it. Click a side to look from there, or
+  one of its flat corners for a view at an angle. Drag it to orbit.
+- **The Work Panel** has two tabs. **Table** lists the nodes; point at a column's name to see what kind of
+  detail it is, and how many are different or missing. **Node Graph** begins with what's open, in the
+  **Start** box, and decides how everything is [arranged, looks](#layout-4th-axis-and-look) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#tools-are-boxes) that find things.
   Its **4th Axis** box plays [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with the panel.
@@ -90,7 +92,7 @@ ann,bo,3
 bo,cy,1.5
 ```
 
-Rows that make no sense are left out and listed under the **Network** tab.
+Rows that make no sense are left out. Click **to check** in the line at the bottom to see which.
 
 The nodes are then laid out: linked nodes pull together, the rest push apart. You can
 look around meanwhile, or stop it early. The same file always gets the same layout.
@@ -98,7 +100,7 @@ look around meanwhile, or stop it early. The same file always gets the same layo
 ### Tables of anything else
 
 Any other table gets one node per row, with every column as a detail. The app works out
-what each column holds; see the **Network** tab:
+what each column holds. Point at its name in the **Table** tab to see that:
 
 - **Number**: amounts. Codes with leading zeros, like the postcode 02134, stay text.
 - **Date**: `2020-03-04`, `3/4/2020 5:30 PM`, `4.3.2020` and similar, with a four-digit
@@ -114,13 +116,13 @@ rest of its column becomes missing too, and is listed there.
 With coordinates, nodes go on a globe, and those without any are hidden and counted.
 Without coordinates they're scattered at random, so their places mean nothing yet.
 
-If the app guesses wrong about links or nodes, change **Each row is** in the **Network** tab.
+If the app guesses wrong about links or nodes, change **Each row is** in the **Start** box.
 
 ### Workbooks and databases
 
 These can hold several tables, and the app opens one at a time: the one with most rows, not counting
 those with only one or two columns. Choose another under **This sheet** or **This table** in the
-**Network** tab. From there on it's a table like any other.
+**Start** box. From there on it's a table like any other.
 
 In a workbook:
 
@@ -384,7 +386,7 @@ Select a node and press **Pin** to keep it, with a note on why it matters. Odd l
 their own **Pin** button. If the app knows why something is odd, the note starts with that
 reason, so you keep the evidence even if you later compare other groups.
 
-- The **Network** tab lists them all. Click one to go there.
+- **View > Pins and Notes** lists them all, and so does **List** in the **Start** box. Click one to go there.
 - In the 3D view they're gold and named, as far as there's room for names.
 - **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
@@ -419,7 +421,7 @@ and passes on others, and shows how many. The network changes as you build.
 
 | Box | What it does |
 |---|---|
-| **Start** | Begins with everything, the selected node, or the nodes with a pin |
+| **Start** | Says what's open, and begins with **Everything**, the **Selection** or the nodes with **Pins**: each has its own dot |
 | **Filter** | Keeps nodes by name, number of links, or any detail. Dates can be a year, a month or a day. |
 | **Folder** | Keeps the files in a folder of a repository, and lists its folders to choose from |
 | **Search** | Keeps files with some [text in them](#search-inside-files) |
@@ -515,13 +517,16 @@ a folder's card, chooses that folder in the **Folder** box.
 **Working with boxes:**
 
 - **Add** puts a box right before the result. To put one elsewhere, right-click the background,
-  or drag a wire from a dot and let go over empty space.
+  or drag a wire from a dot and let go over empty space. It goes where you clicked or let go.
+- Right-click a wire and choose **Inject** to put a box into it. On a box, **Inject** puts another right
+  after it. What comes after moves along if there isn't room.
 - Lead as many wires into **Result** as you like. It takes the nodes from any of them. A wire
   straight from everything gives way, since nothing would be left out otherwise.
 - Other inputs take one wire, so a new one replaces it. For nodes that are in both of two sets, or
   only in one, use **Combine**.
 - A box added or clicked in before a **Result** with several wires takes over all of them.
-- Take a box out with its **×**. The boxes beside it are joined.
+- Take a box out with its **×**, or with **Delete** when you right-click it. The boxes beside it are joined.
+  **Delete** on a wire takes out just that wire.
 - **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the boxes.
 - **Use it** switches the whole graph on and off. So does **Turn it off** in the line at the
   bottom of the window.
@@ -568,6 +573,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Do this | To |
 |---|---|
 | Drag | Orbit |
+| Click the cube | Look from that side or corner |
 | Right-drag, or Shift-drag | Pan |
 | Scroll or pinch | Zoom |
 | Click a node, its name, or a row in the table | Select it and highlight its links |
@@ -616,7 +622,7 @@ The card says how many links they have, between them and to others, and what the
 - **Only these** adds a box to the node graph that fades the rest.
 - **What they need** and **What needs them** follow links from all of them.
 - **Pin all** pins each of them, up to 50.
-- In the node graph, **Start** can begin with the selection, so a tool or filter works on just those.
+- In the node graph, **Start** has a dot for the selection, so a tool or filter works on just those.
 
 ## Read the picture
 

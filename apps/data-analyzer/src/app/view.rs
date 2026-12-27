@@ -119,6 +119,7 @@ impl App {
                 (self.sight.folders, self.sight.names) = self.names(&painter, rect);
                 self.point(&painter, &response, rect, input);
             }
+            self.view_cube(ui, rect);
             self.draw_box(&painter);
             let card = self.selection_card(ui, rect);
             if self.make_room(rect, card) {
@@ -212,6 +213,7 @@ impl App {
         let shift = ctx.input(|i| i.modifiers.shift);
         if drag != Vec2::ZERO && !is_boxing {
             if r.dragged_by(egui::PointerButton::Primary) && !shift {
+                self.turn = None;
                 self.camera.orbit(drag);
             } else {
                 self.pan(drag, rect.height());

@@ -3,12 +3,14 @@
 //! - `arrange`: where nodes go, and when they show.
 //! - `bars`: how things look, and what's going on.
 //! - `boxes`: the node graph, which filters nodes.
+//! - `cube`: the cube in the 3D view, to look from another side.
 //! - `files`: a repository's files, their folders and commits.
 //! - `matching`: connecting nodes with similar details.
 //! - `menu`: the menus, and every command in them.
 //! - `navigate`: where the camera looks.
 //! - `panel`: what's in some of the tools, and the selected node.
 //! - `rule`: turning what's ticked into links between all nodes.
+//! - `start`: the box that everything begins with.
 //! - `view`: the 3D view.
 //! - `work`: the Work Panel, with the node graph and the table.
 
@@ -21,6 +23,7 @@ mod card;
 mod communities;
 mod compare;
 mod container;
+mod cube;
 mod details;
 mod files;
 mod finding;
@@ -33,11 +36,13 @@ mod matching;
 mod menu;
 mod navigate;
 mod odd;
+mod older;
 mod panel;
 mod pins;
 mod rule;
 mod searching;
 mod several;
+mod start;
 mod tidy;
 mod unsaved;
 pub mod values;
@@ -143,6 +148,8 @@ pub struct App {
     camera: OrbitCamera,
     /// The focus and distance the camera is gliding to, if it is.
     glide: Option<(Vec3, f32)>,
+    /// The yaw and pitch that the camera turns to.
+    turn: Option<(f32, f32)>,
     /// The view is as [`Self::fit`] left it, so it follows a running layout.
     following: bool,
     /// Bring a selected node's connections into view.
@@ -277,6 +284,7 @@ impl App {
             moving: None,
             camera: OrbitCamera::default(),
             glide: None,
+            turn: None,
             following: false,
             auto_frame: true,
             free: card::Free::default(),
@@ -531,6 +539,7 @@ impl App {
         if let Some(camera) = view.get("camera").and_then(|text| read_camera(text)) {
             self.camera = camera;
             self.glide = None;
+            self.turn = None;
             self.following = false;
         }
         let time = view.get("time").and_then(|name| {
@@ -758,6 +767,7 @@ impl App {
             self.fewer_when_moving = stage.automatic;
             self.turning = true;
             self.glide = None;
+            self.turn = None;
             self.free = card::Free::default();
             self.camera.aside = 0.0;
             self.camera
@@ -802,6 +812,7 @@ impl App {
 
     /// The table of nodes under the 3D view.
     fn table(&mut self, ui: &mut egui::Ui) {
+        let about = self.about_columns();
         let (Some(table), Some(d)) = (&mut self.table, &self.dataset) else {
             return;
         };
@@ -810,7 +821,9 @@ impl App {
             [] => &self.several.nodes[..],
             one => one,
         };
-        let events = table.show(ui, &d.network, selected, |ui, more| work.bar(ui, more));
+        let events = table.show(ui, &d.network, selected, &about, |ui, more| {
+            work.bar(ui, more);
+        });
         if events.search_changed {
             self.recolour();
         }

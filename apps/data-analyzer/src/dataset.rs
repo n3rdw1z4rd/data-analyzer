@@ -9,7 +9,7 @@ use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::extract;
 use da_analysis::filter::Effect;
-use da_analysis::filter::{Filter, Placed, Show, Start, Step, Wire};
+use da_analysis::filter::{Filter, Placed, Show, StartColours, Step, Wire};
 use da_analysis::folders::{self, Folder};
 use da_analysis::orbits;
 use da_analysis::place::{self, Places};
@@ -45,12 +45,13 @@ const LANDMARKS: usize = 40;
 /// The usual boxes with room for the axes, as a project would have them.
 fn boxes_with_axes() -> Vec<(&'static str, String)> {
     let steps = [
-        (0.0, Step::Start(Start::Everything)),
+        (0.0, Step::Start(StartColours::default())),
         (240.0, Step::Layout),
         (625.0, Step::Look),
         (1010.0, Step::Show(Show::FadeRest)),
     ];
     let wires = (1..steps.len()).map(|to| Wire {
+        output: 0,
         from: to - 1,
         to,
         input: 0,

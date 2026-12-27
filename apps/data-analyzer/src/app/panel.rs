@@ -2,12 +2,11 @@
 
 use da_core::Kind;
 use da_core::sample::MOST_ROWS;
-use da_io::{Rows, TableChoice};
 use eframe::egui;
 
 use super::App;
 use crate::bench::Bench;
-use crate::dataset::{Arrangement, Source};
+use crate::dataset::Source;
 use crate::pins::Spot;
 
 /// Room for the × in a corner.
@@ -16,86 +15,13 @@ pub(super) const CORNER: f32 = 22.0;
 const MAX_LISTED: usize = 200;
 
 impl App {
-    /// What's open, and what's in it.
-    pub(super) fn network_section(&mut self, ui: &mut egui::Ui) {
-        let title = self.dataset.as_ref().map_or("", |d| d.title.as_str());
-        ui.add(egui::Label::new(egui::RichText::new(title).strong()).wrap());
-        self.table_choice(ui);
-        self.history_button(ui);
-        self.made_links(ui);
-        let Some(d) = &self.dataset else { return };
-        if d.arrangement == Arrangement::Scattered {
-            ui.weak("There are no links or coordinates, so nodes are scattered at random.");
-        }
-        let p = &d.problems;
-        if p.count > 0 {
-            ui.add_space(6.0);
-            let title = format!("{} to check", p.count);
-            ui.colored_label(ui.visuals().warn_fg_color, title);
-            for message in &p.messages {
-                ui.label(message);
-            }
-            if p.count > p.messages.len() {
-                ui.weak(format!("and {} more", p.count - p.messages.len()));
-            }
-        }
-    }
-
-    /// For tables, which one it is and what each row is. Changing that reads the file again.
-    fn table_choice(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        let Some((path, rows)) = d.table.clone() else {
-            return;
-        };
-        let mut other = None;
-        if let Some(tables) = d.tables.as_ref().filter(|t| t.names.len() > 1) {
-            let mut at = tables.chosen;
-            ui.add_enabled_ui(!self.busy(), |ui| {
-                ui.label(format!("This {}", tables.what));
-                egui::ComboBox::from_id_salt("which table")
-                    .selected_text(&tables.names[at])
-                    .show_ui(ui, |ui| {
-                        for (i, name) in tables.names.iter().enumerate() {
-                            ui.selectable_value(&mut at, i, name);
-                        }
-                    });
-            });
-            other = (at != tables.chosen).then(|| tables.names[at].clone());
-        }
-        let mut choice = d.table_choice();
-        let word = |rows| match rows {
-            Rows::Links => "a link",
-            Rows::Nodes => "a node",
-        };
-        let mut chosen = rows;
-        ui.add_enabled_ui(!self.busy(), |ui| {
-            ui.label("Each row is");
-            egui::ComboBox::from_id_salt("each row is")
-                .selected_text(word(rows))
-                .show_ui(ui, |ui| {
-                    for choice in [Rows::Links, Rows::Nodes] {
-                        ui.selectable_value(&mut chosen, choice, word(choice));
-                    }
-                });
-        });
-        if other.is_some() {
-            // What its rows are is up to that table.
-            choice = TableChoice {
-                rows: None,
-                name: other,
-            };
-        } else if chosen != rows {
-            choice.rows = Some(chosen);
-        } else {
-            return;
-        }
-        self.load(&ui.ctx().clone(), Source::Table(path, choice));
-    }
-
     /// What was recognised in each column.
-    pub(super) fn columns_section(&self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        for (i, (column, s)) in d.network.columns.iter().zip(&d.summaries).enumerate() {
+    pub(super) fn about_columns(&self) -> Vec<String> {
+        let Some(d) = &self.dataset else {
+            return Vec::new();
+        };
+        let columns = d.network.columns.iter().zip(&d.summaries).enumerate();
+        let about = columns.map(|(i, (column, s))| {
             let mut kind = match s.kind {
                 Kind::Number => "number",
                 Kind::Time => "date",
@@ -105,14 +31,14 @@ impl App {
             if d.coordinates.is_some_and(|(lat, lon)| i == lat || i == lon) {
                 kind = "place";
             }
+            let mut about = format!("{}\n{kind}, {} different", column.name, s.distinct);
             let missing = column.values.len() - s.known;
-            let mut about = format!("{kind}, {} different", s.distinct);
             if missing > 0 {
                 about += &format!(", {missing} missing");
             }
-            ui.label(egui::RichText::new(&column.name).strong());
-            ui.weak(format!("  {about}"));
-        }
+            about
+        });
+        about.collect()
     }
 
     /// How the network is drawn.

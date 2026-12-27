@@ -285,6 +285,8 @@ Real data often has no links. Finding them comes before analysing them.
      - **Done:** the legend and the timeline are in the **Look** and **4th Axis** boxes.
      - **Done:** files and folders are in the **Folder** box, and the Work Panel with the node graph goes at any
        side of the window.
+     - **Done:** the Network tab is gone. What's open is in the **Start** box, which has a dot each for
+       everything, the selection and the pins. A right-click puts a box into a wire or after another.
      - Next: every link comes from a box, and a node's card says which box made each.
      - That's the point for a first release, 0.1.0: the node graph then decides everything that's shown.
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and

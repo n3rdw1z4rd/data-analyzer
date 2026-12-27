@@ -6,20 +6,6 @@ use super::{App, styles};
 use crate::dataset::Source;
 
 impl App {
-    /// The button to load earlier versions, if the file is in a Git repository.
-    pub(super) fn history_button(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        if d.in_git.is_none() || d.versions.is_some() {
-            return;
-        }
-        let button = egui::Button::new("Load its history");
-        let hint = "Reads every version of this file from its Git repository";
-        let button = ui.add_enabled(!self.busy(), button).on_hover_text(hint);
-        if button.clicked() {
-            self.load_history(&ui.ctx().clone());
-        }
-    }
-
     /// Load earlier versions of the file that's open.
     pub(super) fn load_history(&mut self, ctx: &egui::Context) {
         let Some(d) = &self.dataset else { return };

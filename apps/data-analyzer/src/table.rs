@@ -183,6 +183,8 @@ impl Table {
         ui: &mut egui::Ui,
         network: &Network,
         selected: &[u32],
+        // Something to know about each column, for pointing at its heading.
+        about: &[String],
         // Puts what's at the top of the table there, after the tabs.
         bar: impl FnOnce(&mut egui::Ui, &mut dyn FnMut(&mut egui::Ui)),
     ) -> Events {
@@ -259,7 +261,13 @@ impl Table {
                             let label = egui::Label::new(text)
                                 .selectable(false)
                                 .sense(egui::Sense::click());
-                            if ui.add(label).clicked() {
+                            let mut label = ui.add(label);
+                            if let Key::Detail(i) = key
+                                && let Some(about) = about.get(i)
+                            {
+                                label = label.on_hover_text(about);
+                            }
+                            if label.clicked() {
                                 clicked_heading = Some(key);
                             }
                         });

@@ -113,8 +113,13 @@ impl App {
         {
             self.glide = None;
         }
+        if let Some((yaw, pitch)) = self.turn
+            && self.camera.turn(yaw, pitch, dt)
+        {
+            self.turn = None;
+        }
         let is_aside = self.camera.slide(self.free.aside, dt);
-        self.glide.is_some() || !is_aside
+        self.glide.is_some() || self.turn.is_some() || !is_aside
     }
 
     /// Keep what's selected in the middle of what the card leaves free. Returns whether

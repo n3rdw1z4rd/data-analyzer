@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use da_analysis::filter::{
     Analysis, Combine, Effect, Field, Filter, Follow, Grow, Outcome, Placed, Search, Show, Start,
-    Step, Test, These, Where, Wire, World,
+    StartColours, Step, Test, These, Where, Wire, World,
 };
 use da_analysis::layers::Toward;
 use da_core::{Kind, Network, Summary, Values};
@@ -18,17 +18,17 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::analyses::{self, Listed, Nodes};
-use super::details;
 use super::fourth::window;
-use super::looks::{Controls, Looks};
+use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
 use super::rule::with_commas;
 use super::tidy::{snap, tidy};
 use super::values::Reading;
 use super::work::Tab;
 use super::{App, scroll_both_ways};
+use super::{details, older, start};
 use crate::colour::COLOURS;
-use crate::pins::Spot;
+use crate::dataset::Dataset;
 
 /// How far apart boxes in a row are put.
 const APART: f32 = 290.0;
@@ -40,6 +40,8 @@ const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
 const FOLDER_BOX: egui::Vec2 = egui::vec2(380.0, 290.0);
 /// Tools list a few results.
 const TOOL_BOX: egui::Vec2 = egui::vec2(345.0, 200.0);
+/// The one that everything begins with.
+const START_BOX: egui::Vec2 = egui::vec2(230.0, 110.0);
 /// Those with a timeline.
 const WIDE_BOX: egui::Vec2 = egui::vec2(545.0, 230.0);
 /// The only sign in a project of boxes for settings, which older ones don't have.
@@ -50,6 +52,8 @@ const HAS_TOOLS: &str = "node graph has tools";
 const HAS_FOLDERS: &str = "node graph has folders";
 /// What a project says if boxes are where someone put them.
 const BY_HAND: &str = "node graph by hand";
+/// Where a box has its first dot on the left, from its corner.
+const FIRST_DOT: egui::Vec2 = egui::vec2(12.0, 40.0);
 /// Boxes can grow by this much before they have to make room for each other.
 const SLACK: f32 = 30.0;
 /// What a project says if a tool found something.
@@ -115,6 +119,20 @@ pub(super) struct Boxes {
     loose: HashMap<NodeId, egui::Pos2>,
     /// Where the list of folders is on screen, which scrolls by itself.
     folder_list: Option<egui::Rect>,
+    /// Where a menu was opened or a wire let go, among the boxes. New boxes go there.
+    menu_at: egui::Pos2,
+    /// The wire whose menu is open, and where that is on screen.
+    wire_clicked: Option<(OutPinId, InPinId, egui::Pos2)>,
+}
+
+/// Something chosen from the menu of a box or wire.
+enum Change {
+    /// Put a box into a wire.
+    IntoWire(OutPinId, InPinId, Step),
+    /// Put a box after this one.
+    Beside(NodeId, Step),
+    /// Take out a wire.
+    Cut(OutPinId, InPinId),
 }
 
 /// How the boxes were before a change.
@@ -254,13 +272,14 @@ impl Boxes {
             fitted_to: egui::Vec2::ZERO,
             loose: HashMap::new(),
             folder_list: None,
+            menu_at: egui::Pos2::ZERO,
+            wire_clicked: None,
         }
     }
 
     /// The boxes as they were saved. If they make no sense, the usual ones.
     pub fn restore(view: &std::collections::BTreeMap<String, String>) -> Self {
-        let read = |text: &String| toml::from_str::<Filter>(text).ok();
-        let filter = view.get("node graph").and_then(read);
+        let filter = view.get("node graph").and_then(|text| older::read(text));
         let on = view.get("node graph on").is_none_or(|v| v != "false");
         let filter = filter.filter(|f| f.check().is_ok());
         let mut boxes = match filter {
@@ -314,6 +333,12 @@ impl Boxes {
     pub fn colour_name(&self, colour: [u8; 3]) -> String {
         let mut names: Vec<String> = Vec::new();
         for (id, step) in self.snarl.node_ids() {
+            if let Step::Start(colours) = step {
+                let given = [(colours.selection, "the selection"), (colours.pins, "pins")];
+                let given = given.iter().filter(|(c, _)| *c == Some(colour));
+                names.extend(given.map(|(_, name)| name.to_string()));
+                continue;
+            }
             let gives = match step {
                 Step::Show(Show::Colour(given)) => *given == colour,
                 step => step.can_colour() && self.colours.get(&id) == Some(&colour),
@@ -464,6 +489,112 @@ impl Boxes {
         self.fit = true;
     }
 
+    /// Put a box into the wire between `from` and `to`. Without `to`, it takes over every
+    /// wire that leaves there.
+    fn inject(&mut self, from: OutPinId, to: Option<InPinId>, step: Step) {
+        let info = |id| self.snarl.get_node_info(id);
+        let Some((left, before)) = info(from.node).map(|b| (b.pos, step_width(&b.value))) else {
+            return;
+        };
+        let targets = match to {
+            Some(to) => vec![to],
+            None => self.snarl.out_pin(from).remotes,
+        };
+        let next = targets.iter().filter_map(|to| info(to.node));
+        let next = next.map(|b| b.pos).reduce(egui::Pos2::min);
+        let mut at = left + egui::vec2(before, 0.0);
+        match next {
+            Some(next) if next.x > left.x => {
+                // Move what comes after along, if there isn't room.
+                let missing = at.x + step_width(&step) - next.x;
+                if missing > 0.0 {
+                    let mut moved = self.after(from.node);
+                    // Unless it's on another wire.
+                    let reached: HashSet<NodeId> = targets
+                        .iter()
+                        .flat_map(|to| self.after(to.node).into_iter().chain([to.node]))
+                        .collect();
+                    moved.retain(|id| reached.contains(id));
+                    for id in moved {
+                        if let Some(b) = self.snarl.get_node_info_mut(id) {
+                            b.pos.x += missing;
+                        }
+                    }
+                }
+            }
+            // The wire goes back to the left, to the next row perhaps.
+            Some(next) => at = snap(left + (next - left) / 2.0),
+            None => {}
+        }
+        let node = self.snarl.insert_node(at, step);
+        for to in targets {
+            self.snarl.disconnect(from, to);
+            self.snarl.connect(OutPinId { node, output: 0 }, to);
+        }
+        self.snarl.connect(from, InPinId { node, input: 0 });
+        self.fit = true;
+    }
+
+    /// Put a box after this one, or before it if nothing comes out of it.
+    fn inject_beside(&mut self, node: NodeId, step: Step) {
+        let outputs = match self.snarl.get_node(node) {
+            Some(step) => step.outputs(),
+            None => return,
+        };
+        if outputs == 0 {
+            self.insert_before(node, step);
+            return;
+        }
+        let out = |output| OutPinId { node, output };
+        // The start has several outputs. The first with a wire is the one that matters.
+        let is_used = |&output: &usize| !self.snarl.out_pin(out(output)).remotes.is_empty();
+        let output = (0..outputs).find(is_used).unwrap_or(0);
+        self.inject(out(output), None, step);
+    }
+
+    /// Do what was chosen from the menu of a box or wire.
+    fn change(&mut self, change: Change) {
+        match change {
+            Change::IntoWire(from, to, step) => self.inject(from, Some(to), step),
+            Change::Beside(node, step) => self.inject_beside(node, step),
+            Change::Cut(from, to) => {
+                self.snarl.disconnect(from, to);
+            }
+        }
+    }
+
+    /// The menu of a wire that was right-clicked.
+    fn wire_menu(&mut self, ui: &egui::Ui) {
+        let Some((from, to, at)) = self.wire_clicked else {
+            return;
+        };
+        let (mut open, mut chosen) = (true, None);
+        egui::Popup::new(
+            egui::Id::unique("wire menu"),
+            ui.ctx().clone(),
+            at,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .style(egui::containers::menu::menu_style)
+        .open_bool(&mut open)
+        .show(|ui| {
+            if let Some(step) = choose_injected(ui, &self.snarl) {
+                chosen = Some(Change::IntoWire(from, to, step));
+            }
+            if ui.button("Delete").clicked() {
+                chosen = Some(Change::Cut(from, to));
+            }
+        });
+        if !open || chosen.is_some() {
+            self.wire_clicked = None;
+        }
+        if let Some(change) = chosen {
+            self.change(change);
+        }
+    }
+
     /// Notice changes, so they can be undone.
     fn remember(&mut self, filter: &Filter, looks: Option<Looks>) {
         let same_looks = self.last_looks.is_none() || looks == self.last_looks;
@@ -555,6 +686,7 @@ impl Boxes {
         self.fit |= filter.boxes.len() != self.last.boxes.len();
         self.snarl = to_snarl(&filter);
         self.colours = colours_in(&self.snarl, &filter);
+        self.wire_clicked = None;
         // Numbers of boxes may stand for others now.
         self.sizes.clear();
         self.last = filter;
@@ -565,9 +697,8 @@ impl Boxes {
 
     /// Put a box right after the start, before anything is left out.
     fn add_first(&mut self, step: Step) {
-        let everything = Step::Start(Start::Everything);
         let mut boxes = self.snarl.nodes_ids_data();
-        let start = boxes.find(|(_, b)| b.value == everything);
+        let start = boxes.find(|(_, b)| matches!(b.value, Step::Start(_)));
         let Some((start, at)) = start.map(|(id, b)| (id, b.pos)) else {
             self.add(step);
             return;
@@ -727,9 +858,11 @@ impl Boxes {
         let mut found = HashSet::new();
         let mut open = vec![node];
         while let Some(node) = open.pop() {
-            let next = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
-            let next = next.iter().map(|to| to.node);
-            open.extend(next.filter(|&to| found.insert(to)));
+            for output in 0..self.snarl[node].outputs() {
+                let next = self.snarl.out_pin(OutPinId { node, output }).remotes;
+                let next = next.iter().map(|to| to.node);
+                open.extend(next.filter(|&to| found.insert(to)));
+            }
         }
         found
     }
@@ -801,7 +934,7 @@ fn to_snarl(filter: &Filter) -> Snarl<Step> {
     for wire in &filter.wires {
         let from = OutPinId {
             node: ids[wire.from],
-            output: 0,
+            output: wire.output,
         };
         let to = InPinId {
             node: ids[wire.to],
@@ -831,12 +964,13 @@ fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
         .wires()
         .map(|(from, to)| Wire {
             from: number[&from.node],
+            output: from.output,
             to: number[&to.node],
             input: to.input,
         })
         .collect();
     // They come in any order, which would look like a change.
-    wires.sort_by_key(|w| (w.to, w.input, w.from));
+    wires.sort_by_key(|w| (w.to, w.input, w.from, w.output));
     (Filter { boxes, wires }, ids)
 }
 
@@ -844,30 +978,38 @@ impl App {
     /// Work out the boxes again if anything they depend on changed.
     pub(super) fn update_boxes(&mut self) {
         let looks = self.looks();
+        let (all_selected, all_pinned) = (self.selected_nodes(), self.pinned_nodes());
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
         };
         let (filter, ids) = self.boxes.filter();
         self.boxes.remember(&filter, looks);
-        let begins = |start| filter.boxes.iter().any(|b| b.step == Step::Start(start));
-        let pins = d.pins.list().iter().filter(|_| begins(Start::Pins));
-        // A folder stands for all files in it.
-        let pinned = pins.flat_map(|p| match p.spot {
-            Spot::Node(n) => vec![n],
-            Spot::Link(_) => Vec::new(),
-            Spot::Folder(folder) => d.files.as_ref().map_or(Vec::new(), |files| {
-                files.container(folder, &d.absent, &[]).files
-            }),
-        });
-        let is_near = |b: &Placed| matches!(b.step, Step::Near(_));
-        let uses_selection = begins(Start::Selection) || filter.boxes.iter().any(is_near);
+        // Working it all out again takes a moment, so only for what makes a difference.
+        let uses = |start: Start| {
+            filter.boxes.iter().enumerate().any(|(i, b)| match b.step {
+                Step::Start(colours) => {
+                    let colour = match start {
+                        Start::Everything => None,
+                        Start::Selection => colours.selection,
+                        Start::Pins => colours.pins,
+                    };
+                    let leaves = |w: &Wire| (w.from, w.output) == (i, start.output());
+                    colour.is_some() || filter.wires.iter().any(leaves)
+                }
+                Step::Near(_) => start == Start::Selection,
+                _ => false,
+            })
+        };
         let basis = Basis {
-            pinned: pinned.collect(),
-            selected: match &self.container {
-                _ if !uses_selection => Vec::new(),
-                Some(c) => c.files.clone(),
-                None if self.several.nodes.is_empty() => self.selected.into_iter().collect(),
-                None => self.several.nodes.clone(),
+            pinned: if uses(Start::Pins) {
+                all_pinned
+            } else {
+                Vec::new()
+            },
+            selected: if uses(Start::Selection) {
+                all_selected
+            } else {
+                Vec::new()
             },
             network: d.network.clone(),
             absent: d.not_drawn(),
@@ -904,13 +1046,13 @@ impl App {
         let is_all = |nodes: &[bool]| nodes.iter().zip(&basis.absent).all(|(n, a)| n != a);
         let mut wired: HashMap<Analysis, Nodes> = HashMap::new();
         for (b, outcome) in basis.filter.boxes.iter().zip(&outcomes) {
-            if let (Step::Analyze(analysis), Ok(nodes)) = (&b.step, outcome) {
+            if let (Step::Analyze(analysis), Ok(nodes)) = (&b.step, &outcome[0]) {
                 let nodes = (!is_all(nodes)).then(|| nodes.clone());
                 wired.insert(*analysis, nodes);
             }
         }
         let boxes = ids.iter().zip(&basis.filter.boxes).zip(&outcomes);
-        let passed = boxes.filter_map(|((id, b), outcome)| match (&b.step, outcome) {
+        let passed = boxes.filter_map(|((id, b), outcome)| match (&b.step, &outcome[0]) {
             (Step::Search(_), Ok(nodes)) => Some((*id, nodes.clone())),
             _ => None,
         });
@@ -919,7 +1061,9 @@ impl App {
         let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
         let effect = effect.unwrap_or_default();
         let count = |nodes: Vec<bool>| nodes.iter().filter(|is_in| **is_in).count();
-        let counts = outcomes.into_iter().map(|o| o.map(count));
+        let counts = outcomes
+            .into_iter()
+            .map(|mut o| o.swap_remove(0).map(count));
         self.boxes.outcomes = ids.into_iter().zip(counts).collect();
         self.boxes.from = Some(basis);
         if d.effect == effect {
@@ -981,7 +1125,7 @@ impl App {
                 .on_hover_text("Untick to see every node again, and keep the boxes");
             // Not worth a line of its own, where lines wrap.
             if !ui.layout().main_wrap() {
-                let hint = "Drag from dot to dot to connect. Right-click to add.";
+                let hint = "Drag from dot to dot to connect. Right-click for more.";
                 ui.add(egui::Label::new(egui::RichText::new(hint).weak()).truncate());
             }
         });
@@ -992,6 +1136,8 @@ impl App {
             Listed::Tool(analysis) => self.boxes.has_tool(analysis),
             Listed::Search(node) => self.boxes.search_in(node).is_some(),
             Listed::HiddenPairs => self.dataset.as_ref().is_some_and(|d| d.files.is_some()),
+            Listed::Pins => self.dataset.is_some(),
+            Listed::Problems => self.dataset.as_ref().is_some_and(|d| d.problems.count > 0),
             Listed::Differences => self
                 .dataset
                 .as_ref()
@@ -1002,6 +1148,8 @@ impl App {
                 Listed::Differences => ("differences", 420.0),
                 Listed::HiddenPairs => ("hidden pairs", 420.0),
                 Listed::Tool(_) => ("found", 330.0),
+                Listed::Pins => ("pins", 330.0),
+                Listed::Problems => ("problems", 420.0),
                 // Lines of code are long.
                 Listed::Search(_) => ("lines", 560.0),
             };
@@ -1020,6 +1168,18 @@ impl App {
                     }
                     self.pairs_list(ui);
                 }
+                Listed::Pins => {
+                    if closing_title(ui, "Pins and notes", "Close this list") {
+                        self.analyses.listed = None;
+                    }
+                    self.pins_section(ui);
+                }
+                Listed::Problems => {
+                    if closing_title(ui, "To check", "Close this list") {
+                        self.analyses.listed = None;
+                    }
+                    self.problems_list(ui);
+                }
                 Listed::Differences => {
                     if closing_title(ui, "What's different", "Close this list") {
                         self.analyses.listed = None;
@@ -1031,6 +1191,11 @@ impl App {
 
         let legend = self.legend_entries();
         let folders = self.folder_box();
+        let started = [
+            self.dataset.as_ref().map_or(0, Dataset::node_count),
+            self.selected_nodes().len(),
+            self.pinned_nodes().len(),
+        ];
         // What was clicked in there may have changed the boxes.
         let (Some(d), boxes) = (&self.dataset, &mut self.boxes) else {
             return;
@@ -1063,6 +1228,16 @@ impl App {
         {
             ui.input_mut(|i| scrolled = std::mem::take(&mut i.smooth_scroll_delta));
         }
+        // A menu may open here, and new boxes go to this place and not to the menu's. Clicks
+        // in the menu itself aren't over the canvas.
+        let clicked = ui.input(|i| {
+            let p = &i.pointer;
+            let is_click = p.secondary_pressed() || p.any_released();
+            p.interact_pos().filter(|_| is_click)
+        });
+        if let Some(clicked) = clicked.filter(|_| ui.rect_contains_pointer(boxes.canvas)) {
+            boxes.menu_at = boxes.to_screen.inverse() * clicked;
+        }
         let places = boxes.snarl.nodes_ids_data();
         let places: HashMap<NodeId, egui::Pos2> = places.map(|(id, b)| (id, b.pos)).collect();
         let mut viewer = Viewer {
@@ -1094,6 +1269,10 @@ impl App {
             sizes: &mut boxes.sizes,
             has_grown: false,
             was_placed: false,
+            menu_at: boxes.menu_at,
+            started,
+            wire_clicked: None,
+            change: None,
             removed: Vec::new(),
         };
         let style = SnarlStyle {
@@ -1107,10 +1286,15 @@ impl App {
         };
         let id = egui::Id::unique("node graph");
         let canvas = SnarlWidget::new().id(id).style(style);
-        canvas.show(&mut boxes.snarl, &mut viewer, ui);
+        // Text that can be selected would keep right-clicks from the box it's in.
+        ui.scope(|ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            canvas.show(&mut boxes.snarl, &mut viewer, ui);
+        });
         let has_grown = viewer.has_grown;
         let was_placed = viewer.was_placed;
-        let mut removed = viewer.removed;
+        let (mut removed, change) = (viewer.removed, viewer.change);
+        let wire_clicked = viewer.wire_clicked;
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
         self.timeline = viewer.controls.timeline;
@@ -1141,6 +1325,17 @@ impl App {
         }
         for node in removed {
             boxes.take_out(node);
+        }
+        if let Some(change) = change {
+            boxes.change(change);
+        }
+        boxes.wire_menu(ui);
+        // From the next frame on, or this same click would close it again.
+        if let Some((from, to)) = wire_clicked
+            && let Some(at) = ui.input(|i| i.pointer.interact_pos())
+        {
+            boxes.wire_clicked = Some((from, to, at));
+            ui.ctx().request_repaint();
         }
         if window(self.timeline.as_ref()) != moment {
             self.recolour();
@@ -1208,6 +1403,7 @@ fn room_for(step: &Step) -> egui::Vec2 {
         Step::Layout | Step::Look | Step::Search(_) | Step::Values(_) | Step::Times(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         Step::Folder(_) => FOLDER_BOX,
+        Step::Start(_) => START_BOX,
         Step::FourthAxis => WIDE_BOX,
         Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
@@ -1227,7 +1423,18 @@ fn has(snarl: &Snarl<Step>, step: &Step) -> bool {
 /// Whether another box like this makes sense. Settings are the same for every node, and
 /// what a tool found is kept once, so one box is enough for those.
 fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
-    !step.is_passing() || !has(snarl, step)
+    match step {
+        // It has an output for every way to begin.
+        Step::Start(_) => !snarl.nodes().any(|s| matches!(s, Step::Start(_))),
+        step => !step.is_passing() || !has(snarl, step),
+    }
+}
+
+/// Choose a box to put between others, from a menu inside a menu.
+fn choose_injected(ui: &mut egui::Ui, snarl: &Snarl<Step>) -> Option<Step> {
+    let fits = |s: &Step| s.inputs() > 0 && s.outputs() > 0 && can_add(snarl, s);
+    let menu = ui.menu_button("Inject", |ui| choose_step(ui, fits));
+    menu.inner.flatten()
 }
 
 /// Puts all boxes in the middle of the canvas, smaller if they need it.
@@ -1284,7 +1491,10 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
             Step::Times(String::new()),
             "Read dates and times in text, like 2022-08-29T06:03:07Z",
         ),
-        (Step::Start(Start::Selection), "Begin with some nodes"),
+        (
+            Step::Start(StartColours::default()),
+            "Begin with everything, the selection or pins",
+        ),
         (
             Step::Show(Show::Colour([255, 215, 74])),
             "Fade, hide or colour",
@@ -1301,8 +1511,10 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
     ];
     let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
     let steps = steps.into_iter().chain(tools);
+    let mut steps: Vec<_> = steps.filter(|(step, _)| fits(step)).collect();
+    steps.sort_by_key(|(step, _)| title(step));
     let mut chosen = None;
-    for (step, hint) in steps.filter(|(step, _)| fits(step)) {
+    for (step, hint) in steps {
         if ui.button(title(&step)).on_hover_text(hint).clicked() {
             chosen = Some(step);
             ui.close();
@@ -1355,8 +1567,6 @@ fn describe(step: &Step) -> String {
         }
         Step::These(these) => these.what.clone(),
         Step::Folder(path) if !path.is_empty() => format!("{path}/"),
-        Step::Start(Start::Selection) => "the selection".into(),
-        Step::Start(Start::Pins) => "nodes with a pin".into(),
         step => title(step).to_lowercase(),
     }
 }
@@ -1378,6 +1588,14 @@ struct Viewer<'a> {
     sizes: &'a mut HashMap<NodeId, egui::Vec2>,
     /// A box was added at a place of someone's choice.
     was_placed: bool,
+    /// Where that is: where the menu was opened.
+    menu_at: egui::Pos2,
+    /// How many nodes each output of the start has.
+    started: [usize; 3],
+    /// A wire that was right-clicked.
+    wire_clicked: Option<(OutPinId, InPinId)>,
+    /// Something chosen from a menu, to do afterwards.
+    change: Option<Change>,
     /// A box got taller, so they may not fit any more.
     has_grown: bool,
     /// Boxes to take out afterwards.
@@ -1427,7 +1645,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 self.has_grown = true;
             }
         }
-        if ui.small_button("×").on_hover_text("Take it out").clicked() {
+        if ui.small_button("×").on_hover_text("Delete it").clicked() {
             self.removed.push(node);
         }
     }
@@ -1453,13 +1671,11 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
+        if let Step::Start(colours) = &mut snarl[pin.id.node] {
+            return self.start_output(ui, Start::ALL[pin.id.output], colours);
+        }
         if let Some(Ok(count)) = self.outcomes.get(&pin.id.node) {
-            // As wide as the highest count, so boxes keep their size as counts change.
-            let widest = with_commas(self.network.names.len() as u64).len();
-            // Ordinary spaces at the start of a line would be left out.
-            let count = format!("{:>widest$}", with_commas(*count as u64));
-            ui.label(count.replace(' ', "\u{a0}"))
-                .on_hover_text("How many nodes it passes on");
+            self.show_count(ui, *count);
         }
         let colour = self.colours.get(&pin.id.node);
         match colour.filter(|_| snarl[pin.id.node].can_colour()) {
@@ -1484,14 +1700,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
             // Boxes grow with what's in them, so nothing has to go on a second line.
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             match &mut snarl[node] {
-                Step::Start(start) => {
-                    let choices = [
-                        (Start::Everything, "everything"),
-                        (Start::Selection, "the selection"),
-                        (Start::Pins, "nodes with a pin"),
-                    ];
-                    choice(ui, "start", start, &choices);
-                }
+                Step::Start(_) => self.controls.start(ui),
                 Step::Where(test) => self.show_tests(ui, test),
                 Step::Folder(path) => self.controls.folders(ui, path),
                 Step::Search(search) => {
@@ -1541,13 +1750,19 @@ impl SnarlViewer<Step> for Viewer<'_> {
         join(snarl, from.id, to.id);
     }
 
+    /// A wire was right-clicked. That has a menu here, instead of taking it out.
+    fn disconnect(&mut self, from: &OutPin, to: &InPin, _: &mut Snarl<Step>) {
+        self.wire_clicked = Some((from.id, to.id));
+    }
+
     fn has_graph_menu(&mut self, _: egui::Pos2, _: &mut Snarl<Step>) -> bool {
         true
     }
 
-    fn show_graph_menu(&mut self, at: egui::Pos2, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
+    /// The place it's given is the menu's, which can be anywhere there's room for that.
+    fn show_graph_menu(&mut self, _: egui::Pos2, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
         if let Some(step) = choose_step(ui, |s| can_add(snarl, s)) {
-            snarl.insert_node(snap(at), step);
+            snarl.insert_node(snap(self.menu_at), step);
             self.was_placed = true;
         }
     }
@@ -1559,7 +1774,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
     /// Add a box where a wire was let go of, and connect it.
     fn show_dropped_wire_menu(
         &mut self,
-        at: egui::Pos2,
+        _: egui::Pos2,
         ui: &mut egui::Ui,
         from: AnyPins,
         snarl: &mut Snarl<Step>,
@@ -1567,7 +1782,8 @@ impl SnarlViewer<Step> for Viewer<'_> {
         match from {
             AnyPins::Out(pins) => {
                 if let Some(step) = choose_step(ui, |s| s.inputs() > 0 && can_add(snarl, s)) {
-                    let node = snarl.insert_node(snap(at), step);
+                    // Its dot goes where the wire ended.
+                    let node = snarl.insert_node(snap(self.menu_at - FIRST_DOT), step);
                     self.was_placed = true;
                     let to = InPinId { node, input: 0 };
                     pins.iter().for_each(|&from| join(snarl, from, to));
@@ -1575,7 +1791,8 @@ impl SnarlViewer<Step> for Viewer<'_> {
             }
             AnyPins::In(pins) => {
                 if let Some(step) = choose_step(ui, |s| s.outputs() > 0 && can_add(snarl, s)) {
-                    let node = snarl.insert_node(snap(at), step);
+                    let dot = egui::vec2(room_for(&step).x - FIRST_DOT.x, FIRST_DOT.y);
+                    let node = snarl.insert_node(snap(self.menu_at - dot), step);
                     self.was_placed = true;
                     let from = OutPinId { node, output: 0 };
                     pins.iter().for_each(|&to| join(snarl, from, to));
@@ -1606,7 +1823,10 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) {
-        if !snarl[node].is_passing() && ui.button("Duplicate").clicked() {
+        if let Some(step) = choose_injected(ui, snarl) {
+            self.change = Some(Change::Beside(node, step));
+        }
+        if can_add(snarl, &snarl[node]) && ui.button("Duplicate").clicked() {
             if let Some(old) = snarl.get_node_info(node) {
                 let (at, step) = (old.pos + egui::vec2(40.0, 40.0), old.value.clone());
                 let copy = snarl.insert_node(at, step);
@@ -1616,7 +1836,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
             }
             ui.close();
         }
-        if ui.button("Take Out").clicked() {
+        if ui.button("Delete").clicked() {
             self.removed.push(node);
             ui.close();
         }
@@ -1632,6 +1852,49 @@ impl SnarlViewer<Step> for Viewer<'_> {
 }
 
 impl Viewer<'_> {
+    /// How many nodes come out.
+    fn show_count(&self, ui: &mut egui::Ui, count: usize) {
+        // As wide as the highest count, so boxes keep their size as counts change.
+        let widest = with_commas(self.network.names.len() as u64).len();
+        // Ordinary spaces at the start of a line would be left out.
+        let count = format!("{:>widest$}", with_commas(count as u64));
+        ui.label(count.replace(' ', "\u{a0}"))
+            .on_hover_text("How many nodes it passes on");
+    }
+
+    /// One of the ways to begin: what it's called, how many nodes that is, and a colour
+    /// for them.
+    fn start_output(
+        &mut self,
+        ui: &mut egui::Ui,
+        start: Start,
+        colours: &mut StartColours,
+    ) -> PinInfo {
+        if start == Start::Pins {
+            let hint = "Lists all pins, with their notes";
+            if ui.small_button("List").on_hover_text(hint).clicked() {
+                self.controls.wish = Some(Wish::List(Listed::Pins));
+            }
+        }
+        ui.label(start::name_of(start));
+        let colour = match start {
+            Start::Everything => None,
+            Start::Selection => Some(&mut colours.selection),
+            Start::Pins => Some(&mut colours.pins),
+        };
+        let mut given = None;
+        if let Some(colour) = colour {
+            // Each needs its own, since both are in the same box.
+            ui.push_id(start.output(), |ui| colour_button(ui, colour));
+            given = *colour;
+        }
+        self.show_count(ui, self.started[start.output()]);
+        match given {
+            Some([r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
+            None => dot(),
+        }
+    }
+
     /// All that a filter box tests.
     fn show_tests(&self, ui: &mut egui::Ui, test: &mut Where) {
         self.show_test(ui, test);
@@ -1885,7 +2148,7 @@ fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
     };
     let before = || snarl.in_pin(input).remotes;
     // Without wires, those pass on everything too.
-    *step == Step::Start(Start::Everything)
+    (matches!(step, Step::Start(_)) && from.output == Start::Everything.output())
         || (step.is_passing() && before().iter().all(|w| is_everything(snarl, *w)))
 }
 
@@ -1959,7 +2222,7 @@ mod tests {
         boxes.add(Step::Where(Where::default()));
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
         // These have no clear place, so they're left loose.
-        boxes.add(Step::Start(Start::Pins));
+        boxes.add(Step::Start(StartColours::default()));
         boxes.add(Step::Show(Show::HideRest));
         boxes.add(Step::Invert);
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
@@ -2029,42 +2292,47 @@ mod tests {
     fn wires_replace_each_other_and_never_loop() {
         let mut boxes = plain();
         boxes.add(Step::Invert);
-        boxes.add(Step::Start(Start::Pins));
         let ids = to_filter(&boxes.snarl).1;
-        let out = |i: usize| OutPinId {
+        let out = |i: usize, output| OutPinId {
             node: ids[i],
-            output: 0,
+            output,
         };
         let input = |i: usize| InPinId {
             node: ids[i],
             input: 0,
         };
-        join(&mut boxes.snarl, out(3), input(2));
-        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 2, 0)]);
-        join(&mut boxes.snarl, out(2), input(2));
-        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 2, 0)]);
+        let into = |boxes: &Boxes| boxes.snarl.in_pin(input(2)).remotes;
+        join(&mut boxes.snarl, out(0, Start::Pins.output()), input(2));
+        assert_eq!(into(&boxes), [out(0, 2)]);
+        join(&mut boxes.snarl, out(2, 0), input(2));
+        assert_eq!(into(&boxes), [out(0, 2)]);
     }
 
     #[test]
     fn results_take_several_wires() {
         let mut boxes = plain();
-        let loose = [Step::Start(Start::Pins), Step::Start(Start::Selection)];
-        loose.into_iter().for_each(|step| boxes.add(step));
         let ids = to_filter(&boxes.snarl).1;
-        let out = |i: usize| OutPinId {
-            node: ids[i],
-            output: 0,
+        let out = |start: Start| OutPinId {
+            node: ids[0],
+            output: start.output(),
+        };
+        // Which outputs of the start lead to a box, and which boxes lead to the end.
+        let outputs = |boxes: &Boxes| -> Vec<(usize, usize, usize)> {
+            let filter = to_filter(&boxes.snarl).0;
+            assert_eq!(filter.check(), Ok(()));
+            let wires = filter.wires.iter();
+            wires.map(|w| (w.from, w.output, w.to)).collect()
         };
         let end = InPinId {
             node: ids[1],
             input: 0,
         };
         // Everything gives way to the first, which makes room for the second.
-        join(&mut boxes.snarl, out(2), end);
-        assert_eq!(wires(&boxes), [(2, 1, 0)]);
-        join(&mut boxes.snarl, out(3), end);
-        join(&mut boxes.snarl, out(3), end);
-        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0)]);
+        join(&mut boxes.snarl, out(Start::Pins), end);
+        assert_eq!(outputs(&boxes), [(0, 2, 1)]);
+        join(&mut boxes.snarl, out(Start::Selection), end);
+        join(&mut boxes.snarl, out(Start::Selection), end);
+        assert_eq!(outputs(&boxes), [(0, 1, 1), (0, 2, 1)]);
         assert_eq!(
             to_filter(&Boxes::restore(&view_of(&boxes)).snarl).0.wires,
             to_filter(&boxes.snarl).0.wires
@@ -2073,7 +2341,7 @@ mod tests {
         // A pick is about all of it, so it takes over both, and gives them back.
         let folder = Pick::Folder("src".into());
         boxes.pick(&folder);
-        assert_eq!(wires(&boxes), [(4, 1, 0), (2, 4, 0), (3, 4, 0)]);
+        assert_eq!(outputs(&boxes), [(2, 0, 1), (0, 1, 2), (0, 2, 2)]);
         assert!(boxes.is_picked(&folder));
         // Without a folder it stays, and lets everything through.
         boxes.pick(&folder);
@@ -2081,7 +2349,59 @@ mod tests {
         let node = boxes.last_filters().0[0];
         assert!(boxes.snarl[node].is_passing());
         boxes.take_out(node);
-        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0)]);
+        assert_eq!(outputs(&boxes), [(0, 1, 1), (0, 2, 1)]);
+    }
+
+    #[test]
+    fn injecting_splits_a_wire() {
+        let mut boxes = plain();
+        boxes.add(Step::Invert);
+        let ids = boxes.filter().1;
+        let out = |i: usize| OutPinId {
+            node: ids[i],
+            output: 0,
+        };
+        let input = |i: usize| InPinId {
+            node: ids[i],
+            input: 0,
+        };
+        // Into one wire of two.
+        boxes.snarl.connect(out(0), input(1));
+        assert_eq!(wires(&boxes), [(0, 1, 0), (2, 1, 0), (0, 2, 0)]);
+        boxes.inject(out(0), Some(input(1)), Step::Layout);
+        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0), (0, 2, 0), (0, 3, 0)]);
+        // After a box, and so into all of its wires.
+        boxes.inject_beside(ids[0], Step::Look);
+        let all = [(2, 1, 0), (3, 1, 0), (4, 2, 0), (4, 3, 0), (0, 4, 0)];
+        assert_eq!(wires(&boxes), all);
+        // Nothing comes after the result, so that goes before it.
+        boxes.inject_beside(ids[1], Step::FourthAxis);
+        assert_eq!(boxes.snarl.in_pin(input(1)).remotes.len(), 1);
+        assert_eq!(boxes.filter().0.wires.len(), 6);
+        // A box without wires gets one to the new box.
+        let alone = boxes.snarl.insert_node(egui::Pos2::ZERO, Step::Invert);
+        boxes.inject_beside(alone, Step::Where(Where::default()));
+        let from = OutPinId {
+            node: alone,
+            output: 0,
+        };
+        assert_eq!(boxes.snarl.out_pin(from).remotes.len(), 1);
+    }
+
+    #[test]
+    fn injecting_makes_room_only_if_it_has_to() {
+        let mut boxes = plain();
+        let ids = boxes.filter().1;
+        let at = |boxes: &Boxes, id| boxes.snarl.get_node_info(id).unwrap().pos.x;
+        let before = at(&boxes, ids[1]);
+        boxes.inject_beside(ids[0], Step::Invert);
+        let after = at(&boxes, ids[1]);
+        assert!(after > before);
+        // With plenty of it, the end stays where it is.
+        boxes.snarl.get_node_info_mut(ids[1]).unwrap().pos.x = 5_000.0;
+        let middle = boxes.filter().1[2];
+        boxes.inject_beside(middle, Step::Invert);
+        assert_eq!(at(&boxes, ids[1]), 5_000.0);
     }
 
     #[test]
@@ -2276,14 +2596,14 @@ mod tests {
             all.find(|(_, b)| b.value == step).unwrap().1.pos.x
         };
         let gap = |boxes: &Boxes| at(boxes, Step::Look) - at(boxes, Step::Layout);
-        let start = at(&boxes, Step::Start(Start::Everything));
+        let start = at(&boxes, Step::Start(StartColours::default()));
         boxes.make_room(&Step::Layout);
         let wide = gap(&boxes);
         assert!(wide >= step_width(&Step::Layout));
         // Once is enough, and what comes before stays where it is.
         boxes.make_room(&Step::Layout);
         assert_eq!(gap(&boxes), wide);
-        assert_eq!(at(&boxes, Step::Start(Start::Everything)), start);
+        assert_eq!(at(&boxes, Step::Start(StartColours::default())), start);
     }
 
     #[test]
