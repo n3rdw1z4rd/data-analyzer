@@ -6,7 +6,7 @@ use eframe::egui;
 
 use super::analyses::Nodes;
 use super::finding::{Kind, Task, What};
-use super::rule::with_commas;
+use super::words::with_commas;
 use super::{App, panel};
 use crate::key_nodes::{KeyNodes, Measure};
 
@@ -54,9 +54,8 @@ impl App {
     /// Start looking for key nodes among some nodes.
     pub(super) fn find_key_nodes(&mut self, ctx: &egui::Context, within: Nodes, by_itself: bool) {
         let Some(d) = &self.dataset else { return };
-        // The links a rule made have no direction. Only when there are no others
-        // can direction be left out altogether.
-        let two_way = !d.has_direction() || d.rule.as_ref().is_some_and(|r| r.from == 0);
+        // Only when no link has a direction can that be left out altogether.
+        let two_way = d.directed_links() == 0;
         let old = d.keys.clone();
         let search = Search {
             two_way,

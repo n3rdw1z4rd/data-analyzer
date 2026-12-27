@@ -10,6 +10,7 @@ use da_analysis::filter::{
     StartColours, Step, Test, These, Where, Wire, World,
 };
 use da_analysis::layers::Toward;
+use da_analysis::linking::Linker;
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui::{self, emath::TSTransform};
 use egui_snarl::ui::{
@@ -19,16 +20,18 @@ use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::analyses::{self, Listed, Nodes};
 use super::fourth::window;
+use super::linkers;
 use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
-use super::rule::with_commas;
 use super::tidy::{snap, tidy};
 use super::values::Reading;
+use super::words::with_commas;
 use super::work::Tab;
 use super::{App, scroll_both_ways};
 use super::{details, older, start};
 use crate::colour::COLOURS;
 use crate::dataset::Dataset;
+use crate::links::HAS_LINKS;
 
 /// How far apart boxes in a row are put.
 const APART: f32 = 290.0;
@@ -353,6 +356,8 @@ impl Boxes {
 
     /// Write down the boxes, unless they're as they always start.
     pub fn save(&self, put: &mut impl FnMut(&str, String)) {
+        // Without any, there shouldn't be links when it's opened again.
+        put(HAS_LINKS, "true".into());
         let (mut filter, _) = self.filter();
         if !self.by_hand {
             // Where they are then depends on the window, which is no change to save.
@@ -696,24 +701,36 @@ impl Boxes {
     }
 
     /// Put a box right after the start, before anything is left out.
-    fn add_first(&mut self, step: Step) {
+    pub fn add_first(&mut self, step: Step) {
         let mut boxes = self.snarl.nodes_ids_data();
         let start = boxes.find(|(_, b)| matches!(b.value, Step::Start(_)));
-        let Some((start, at)) = start.map(|(id, b)| (id, b.pos)) else {
+        let Some((mut start, mut at)) = start.map(|(id, b)| (id, b.pos)) else {
             self.add(step);
             return;
         };
-        let from = OutPinId {
+        let mut from = OutPinId {
             node: start,
             output: 0,
         };
+        // After those that make links, which shouldn't change with what's looked at.
+        while let [to] = self.snarl.out_pin(from).remotes[..]
+            && matches!(self.snarl[to.node], Step::Link(_))
+            && self.snarl.in_pin(to).remotes.len() == 1
+        {
+            start = to.node;
+            from.node = start;
+            if let Some(b) = self.snarl.get_node_info(start) {
+                at = b.pos;
+            }
+        }
         let width = step_width(&step);
         for id in self.after(start) {
             if let Some(b) = self.snarl.get_node_info_mut(id) {
                 b.pos.x += width;
             }
         }
-        let node = self.snarl.insert_node(at + egui::vec2(240.0, 0.0), step);
+        let right = step_width(&self.snarl[start]).max(240.0);
+        let node = self.snarl.insert_node(at + egui::vec2(right, 0.0), step);
         for to in self.snarl.out_pin(from).remotes {
             self.snarl.disconnect(from, to);
             self.snarl.connect(OutPinId { node, output: 0 }, to);
@@ -750,6 +767,11 @@ impl Boxes {
             self.add(Step::Search(Search::default()));
         }
         (self.on, self.focus_search, self.fit) = (true, true, true);
+    }
+
+    /// Whether there's a box that does exactly this.
+    pub fn has_step(&self, step: &Step) -> bool {
+        has(&self.snarl, step)
     }
 
     /// Have a box for a tool.
@@ -1013,7 +1035,7 @@ impl App {
             },
             network: d.network.clone(),
             absent: d.not_drawn(),
-            directed: d.file_links(),
+            directed: d.directed_links(),
             reversed: d
                 .layering
                 .as_ref()
@@ -1033,6 +1055,33 @@ impl App {
         if self.boxes.from.as_ref().is_some_and(|b| b.is_same(&basis)) {
             return;
         }
+        // Which links there are can't change from version to version by what's shown then, so
+        // this goes by all of them at once.
+        let whole = d.network_for_places();
+        let makings = basis.filter.makings(
+            &World {
+                network: &whole,
+                absent: &vec![false; whole.names.len()],
+                selected: &basis.selected,
+                pinned: &basis.pinned,
+                directed: 0,
+                reversed: false,
+                answers: &basis.answers,
+            },
+            |column| d.maker(column).is_some(),
+        );
+        let mut problems = HashMap::new();
+        let mut wanted = Vec::new();
+        for (i, making) in makings {
+            match making {
+                Ok(making) if !wanted.contains(&making) => wanted.push(making),
+                Ok(_) => {}
+                Err(why) => {
+                    problems.insert(ids[i], why);
+                }
+            }
+        }
+        self.linking.wanted = Some(wanted);
         let outcomes = basis.filter.evaluate(&World {
             network: &basis.network,
             absent: &basis.absent,
@@ -1065,6 +1114,9 @@ impl App {
             .into_iter()
             .map(|mut o| o.swap_remove(0).map(count));
         self.boxes.outcomes = ids.into_iter().zip(counts).collect();
+        for (id, why) in problems {
+            self.boxes.outcomes.insert(id, Err(why));
+        }
         self.boxes.from = Some(basis);
         if d.effect == effect {
             self.rewire(wired);
@@ -1095,7 +1147,7 @@ impl App {
                 if let Some(step) = choose_step(ui, |s| can_add(&boxes.snarl, s)) {
                     match step {
                         // Boxes that come after it can use what it reads.
-                        Step::Values(_) | Step::Times(_) | Step::Folder(_) => {
+                        Step::Values(_) | Step::Times(_) | Step::Folder(_) | Step::Link(_) => {
                             boxes.add_first(step);
                         }
                         step => boxes.add(step),
@@ -1245,6 +1297,7 @@ impl App {
             summaries: &d.summaries,
             controls: Controls {
                 dataset: d,
+                linking: self.linking.is_busy(),
                 looks: looks.clone(),
                 folders,
                 scrolled,
@@ -1401,6 +1454,7 @@ impl App {
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
         Step::Layout | Step::Look | Step::Search(_) | Step::Values(_) | Step::Times(_) => TALL_BOX,
+        Step::Link(Linker::PointsTo(_) | Linker::Same(_)) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         Step::Folder(_) => FOLDER_BOX,
         Step::Start(_) => START_BOX,
@@ -1510,7 +1564,8 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         (Step::Look, "Colours, sizes and links, for all nodes"),
     ];
     let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
-    let steps = steps.into_iter().chain(tools);
+    let linkers = linkers::all().map(|(linker, hint)| (Step::Link(linker), hint));
+    let steps = steps.into_iter().chain(tools).chain(linkers);
     let mut steps: Vec<_> = steps.filter(|(step, _)| fits(step)).collect();
     steps.sort_by_key(|(step, _)| title(step));
     let mut chosen = None;
@@ -1541,6 +1596,7 @@ fn title(step: &Step) -> &'static str {
         Step::FourthAxis => "4th Axis",
         Step::Look => "Look",
         Step::Analyze(analysis) => analyses::title(*analysis),
+        Step::Link(linker) => linkers::title(linker),
         Step::Show(_) => "Result",
     }
 }
@@ -1728,6 +1784,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::FourthAxis => self.controls.fourth_axis(ui),
                 Step::Look => self.controls.look(ui),
                 Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
+                Step::Link(linker) => self.controls.linker(ui, linker),
                 Step::Values(from) => self.controls.read_text(ui, Reading::Numbers, from),
                 Step::Times(from) => self.controls.read_text(ui, Reading::Times, from),
                 Step::Show(show) => show_result(ui, show),
@@ -2473,7 +2530,7 @@ mod tests {
         };
         let moved = boxes.filter().1[0];
         boxes.prepare_fit();
-        assert!(view_of(&boxes).is_empty());
+        assert_eq!(view_of(&boxes).keys().collect::<Vec<_>>(), [HAS_LINKS]);
         let far = egui::pos2(500.0, 700.0);
         boxes.snarl.get_node_info_mut(moved).unwrap().pos = far;
         boxes.by_hand = true;
@@ -2504,7 +2561,7 @@ mod tests {
     #[test]
     fn boxes_survive_saving() {
         let mut boxes = Boxes::default();
-        assert!(view_of(&boxes).is_empty());
+        assert_eq!(view_of(&boxes).keys().collect::<Vec<_>>(), [HAS_LINKS]);
         boxes.add(Step::Where(Where {
             field: Field::Column("a \"b\"\n= c".into()),
             test: Test::AtMost,

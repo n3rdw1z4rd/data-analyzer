@@ -4,7 +4,7 @@ use da_core::Kind;
 use da_core::sample::MOST_ROWS;
 use eframe::egui;
 
-use super::App;
+use super::{App, linkers};
 use crate::bench::Bench;
 use crate::dataset::Source;
 use crate::pins::Spot;
@@ -107,47 +107,50 @@ impl App {
             return;
         }
         let mut go = None;
-        // Links from a rule have no direction.
-        let from = d.rule.as_ref().map_or(g.links().len(), |r| r.from);
         // End 0 of a link is its source, end 1 its target.
-        let far = |ids: &[u32], end: usize, is_made: bool| {
-            let ids = ids.iter().filter(|&&id| (id as usize >= from) == is_made);
-            ids.map(|&id| g.links()[id as usize][end])
-                .collect::<Vec<u32>>()
-        };
         let (to, back) = (g.outgoing(node), g.incoming(node));
-        let made = [far(to, 1, true), far(back, 0, true)].concat();
-        let mut lists = vec![
-            ("Links to", far(to, 1, false)),
-            ("Linked from", far(back, 0, false)),
-        ];
-        if !d.has_direction() {
-            let both = lists.drain(..).flat_map(|(_, links)| links).collect();
-            lists.push(("Linked with", both));
-        }
-        lists.push(("Linked by your rule", made));
-        for (title, links) in lists {
-            if links.is_empty() {
+        for (i, part) in d.parts.iter().enumerate() {
+            let far = |ids: &[u32], end: usize| {
+                let ids = ids.iter().map(|&id| id as usize);
+                let ids = ids.filter(|id| part.links.contains(id));
+                ids.map(|id| g.links()[id][end]).collect::<Vec<u32>>()
+            };
+            let (to, back) = (far(to, 1), far(back, 0));
+            if to.is_empty() && back.is_empty() {
                 continue;
             }
-            egui::CollapsingHeader::new(format!("{title} ({})", links.len()))
-                .id_salt(title)
-                .default_open(true)
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt(title)
-                        .max_height(130.0)
-                        .show(ui, |ui| {
-                            for &other in links.iter().take(MAX_LISTED) {
-                                if ui.link(&names[other as usize]).clicked() {
-                                    go = Some(other);
+            // Which box they're from.
+            ui.add_space(4.0);
+            ui.strong(linkers::describe(&part.making.linker))
+                .on_hover_text("The box in the node graph that makes these links");
+            let lists = match part.making.linker.has_direction(d.own.undirected) {
+                true => vec![("Links to", to), ("Linked from", back)],
+                false => vec![("Linked with", [to, back].concat())],
+            };
+            for (title, links) in lists {
+                if links.is_empty() {
+                    continue;
+                }
+                egui::CollapsingHeader::new(format!("{title} ({})", links.len()))
+                    .id_salt((title, i))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt((title, i))
+                            .max_height(130.0)
+                            .show(ui, |ui| {
+                                for &other in links.iter().take(MAX_LISTED) {
+                                    if ui.link(&names[other as usize]).clicked() {
+                                        go = Some(other);
+                                    }
                                 }
-                            }
-                            if links.len() > MAX_LISTED {
-                                ui.weak(format!("and {} more", links.len() - MAX_LISTED));
-                            }
-                        });
-                });
+                                if links.len() > MAX_LISTED {
+                                    let more = links.len() - MAX_LISTED;
+                                    ui.weak(format!("and {more} more"));
+                                }
+                            });
+                    });
+            }
         }
         if let Some(node) = go {
             self.go_to(node);

@@ -94,6 +94,9 @@ bo,cy,1.5
 
 Rows that make no sense are left out. Click **to check** in the line at the bottom to see which.
 
+The box **Links in the File** in the [node graph](#filter-with-the-node-graph) shows them. Take it out,
+and only the nodes are left.
+
 The nodes are then laid out: linked nodes pull together, the rest push apart. You can
 look around meanwhile, or stop it early. The same file always gets the same layout.
 
@@ -172,8 +175,8 @@ Nothing in a repository is run or changed.
   that lead out of it stand out. Its card counts those links. **More** lists the folders and
   files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
   **What needs it** follow the links of all its files. You can pin a folder and write a note, too.
-- **Links are**, in the **Look** box, chooses between two kinds. **Imports** runs from a file to those it imports, includes, copies or calls.
-- **Changes together** joins files that the same commits keep changing, stronger
+- **Two boxes make links.** **Imports**, which is there from the start, runs from a file to those it imports,
+  includes, copies or calls. **Changed Together**, under **Add**, joins files that the same commits keep changing, stronger
   the more often. Commits with over 30 files are left out, since they say nothing about
   which belong together.
 - **Hidden pairs**, in the **Folder** box, change together although neither imports the other. Click one to see
@@ -240,7 +243,7 @@ to see how it differs. **More** on a node's card tells in which versions a node 
 
 - From Git it follows the branch you're on. What came in with a merge is one version.
 - A file that was renamed has its history only since then.
-- Links of your own and **time** don't work in a network with versions yet.
+- **Same Detail**, **Points to Another Row** and **time** don't work in a network with versions yet.
 
 **Save** keeps all versions in the `.network` file.
 
@@ -285,26 +288,47 @@ match thousands.
 
 These lines belong to the selected node, and aren't links: they don't affect the layout.
 
-### Connect everyone
+Press **Link every node like this** to do the same for everyone. That puts a **Same Detail** box with your
+ticks in the node graph.
 
-**Apply to everyone** turns what's ticked into real links, between all nodes that match in
-that way. It counts them first, and nothing changes until you press **Make links**.
+## Make links
 
-- A million links is the most. For more, tick something rarer, set a smaller distance, or
-  match on **all**.
+Every link comes from a box in the [node graph](#filter-with-the-node-graph). Take the box out, and its
+links go. Choose one under **Add**:
+
+| Box | What it links |
+|---|---|
+| **Links in the File** | What the file links. It's there from the start if the file has any. |
+| **Points to Another Row** | A row to the one it names, like an employee whose `manager` is another row's name, or whose `manager_id` is another row's `id` |
+| **Same Detail** | Nodes with something in common, or nearly: the same city, or dates within a day |
+| **Imports** | Files of a repository to those they import |
+| **Changed Together** | Files that the same commits keep changing |
+
+- **Several can work side by side.** Put one after the other. When two boxes link the same pair, it gets one link,
+  from the first box that has a direction, or else from the first box. The other says how many it left out.
+- **A box links only what's wired into it.** Put a **Filter** before it to link just those. With nothing wired in
+  it makes no links.
+- **All tools and filters see the links**, wherever they are in the graph. So a box that makes links can't come after one
+  that depends on links, such as **Near Selection** or a filter on what a tool found. It then says so.
+- **The card of a node** lists its links by the box that makes them. In the **Table**, the columns that count links come
+  last, in a weaker colour, because they aren't in your data.
+
+About **Same Detail**:
+
+- Choose whether nodes have to match on **any** of the details or **all** of them.
+- A million links is the most. For more, choose something rarer, set a smaller distance, or match on **all**.
 - Rare matches make stronger links, so **% of links** in the **Look** box keeps those longest.
-- The new links have no direction. Links from the file stay, and pairs that already have
-  one don't get another.
-- One rule holds at a time: applying another replaces its links. **Remove these links**
-  takes them away again.
+- These links have no direction, so **Dependencies** leaves them out. For something that depends on something else, use
+  **Points to Another Row**.
 - **by links** in the **Layout** box then groups nodes by what they share. Usually many nodes have no
   links at all; tick **hide … without links** in the **Look** box to leave them out.
 
-The rule and its links are saved with the project.
+Boxes are saved with the project, and make the same links when you open it. Projects from before get the boxes for the links
+they have.
 
 ## Tools are boxes
 
-**Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies** and **Connect** are boxes in the
+**Communities**, **Key Nodes**, **Odd Ones Out** and **Dependencies** are boxes in the
 [node graph](#filter-with-the-node-graph). Choose one under **Add**, and press **Run**.
 
 - **A tool works on what's wired into it.** Put a filter before it, and only those nodes and the
@@ -320,13 +344,10 @@ The rule and its links are saved with the project.
 
 There's one box of each tool. Taking it out leaves what it found.
 
-**Connect** makes links between nodes with details in common. **Choose Details** opens a list to tick,
-and **Apply** says how many links it would make before it makes them.
-
 ## Find communities
 
 The **Communities** box looks for groups of nodes with more links between them than chance
-would give. It works on any links, whether from the file or your own rule, and stronger
+would give. It works on any links, whichever boxes make them, and stronger
 links count for more. Direction doesn't matter.
 
 - Each community is named after its busiest node, with its size and how **certain** it is:
@@ -412,7 +433,7 @@ or **What it needs** for the reverse. The choice stays on while you go from node
 Click it again to show everything.
 
 This assumes that everything needed is really needed: the app can't tell an optional
-dependency from a vital one. Links from your own rule have no direction, so they're left out.
+dependency from a vital one. Links from **Same Detail** have no direction, so they're left out.
 
 ## Filter with the node graph
 
@@ -429,12 +450,13 @@ and passes on others, and shows how many. The network changes as you build.
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
+| **Links in the File**, **Points to Another Row**, **Same Detail**, **Imports**, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
 | **To Values** | Reads the [numbers in text](#numbers-in-text), like x and y from `Point(12.5, -3)` |
 | **To Time** | Reads [dates and times in text](#dates-and-times-in-text) |
 | **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
 | **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
-| **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
-| **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies**, **Connect** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
+| **Look** | Colours, sizes, how many links show, and whether nodes without links do |
+| **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
@@ -640,7 +662,7 @@ The card says how many links they have, between them and to others, and what the
 ## Sample data
 
 This is what the app opens with: 2,000 made-up rows, all at random and without links. Links only come
-from boxes, such as **Connect**. **File > Generate Sample Data** makes more of them, up to a million. The same
+from boxes, such as [**Same Detail**](#make-links). **File > Generate Sample Data** makes more of them, up to a million. The same
 seed always gives the same rows; it starts at 42.
 
 | Column | What's in it |
@@ -698,7 +720,7 @@ to see the rows appear one after the other. It also works along an axis and in f
 
 **File > Examples > Solar System** opens it: the Sun, its
 planets and dwarf planets, their moons, and about 3,400 asteroids and other small bodies. Each
-is linked to what it orbits. The numbers are from NASA/JPL, by way of
+is linked to what it orbits, by a **Points to Another Row** box that reads the column **orbits**. The numbers are from NASA/JPL, by way of
 [Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/examples/solar-system/README.md).
 
 Bodies are in the directions where they were on 9 June 2026. **Distances aren't to scale**, or the planets

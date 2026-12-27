@@ -30,7 +30,6 @@ pub(super) enum Command {
     CopyPins,
     /// List the pins beside the node graph.
     ListPins,
-    RemoveRuleLinks,
     Fit,
     Toggle(Switch),
     /// Show one of the tabs of the Work Panel.
@@ -95,8 +94,6 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::PinSelection),
             Do(C::BringBackPin),
             Do(C::CopyPins),
-            Line,
-            Do(C::RemoveRuleLinks),
         ],
     ),
     (
@@ -135,7 +132,6 @@ impl Command {
             C::BringBackPin => "Bring Back Last Pin",
             C::CopyPins => "Copy Pins and Notes",
             C::ListPins => "Pins and Notes",
-            C::RemoveRuleLinks => "Remove Links From Your Rule",
             C::Fit => "Fit",
             C::Toggle(switch) => match switch {
                 Switch::Selection => "Selection Card",
@@ -322,13 +318,9 @@ impl App {
             }
             C::BringBackPin => need(d.pins.removed().is_some(), "No pin was taken out")?,
             C::CopyPins => need(!d.pins.list().is_empty(), "There are no pins")?,
-            C::RemoveRuleLinks => {
-                need(d.rule.is_some(), "You haven't made any links")?;
-                need(!self.rule.is_busy(), "Links are being worked out")?;
-            }
             _ => {}
         }
-        let changes = [C::LoadHistory, C::Save, C::SaveAs, C::RemoveRuleLinks];
+        let changes = [C::LoadHistory, C::Save, C::SaveAs];
         need(
             !changes.contains(&command) || !self.busy(),
             "Wait until the file is open or saved",
@@ -375,7 +367,6 @@ impl App {
                     ctx.copy_text(d.pins.as_text(&d.network, d.folders(), &d.title));
                 }
             }
-            C::RemoveRuleLinks => self.start_rule(ctx, true),
             C::Fit => self.fit(),
             C::Toggle(switch) => {
                 let on = match switch {

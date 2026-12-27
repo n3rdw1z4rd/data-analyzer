@@ -221,13 +221,15 @@ impl Table {
         ui.add_space(4.0);
 
         let mut headings = vec![(self.names_title.as_str(), Key::Name)];
-        if self.is_two_way {
-            headings.push(("links", Key::Links));
-        } else if !network.graph.links().is_empty() {
-            headings.extend([("links in", Key::LinksIn), ("links out", Key::LinksOut)]);
-        }
         let details = network.columns.iter().enumerate();
         headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
+        // These aren't in the data: they count what boxes made.
+        if network.graph.links().is_empty() {
+        } else if self.is_two_way {
+            headings.push(("links", Key::Links));
+        } else {
+            headings.extend([("links in", Key::LinksIn), ("links out", Key::LinksOut)]);
+        }
 
         let (mut clicked_heading, mut clicked) = (None, None);
         // The table scrolls down by itself, and this scrolls it sideways.
@@ -257,7 +259,14 @@ impl Table {
                                 (true, true) => " ▼",
                                 (true, false) => " ▲",
                             };
-                            let text = egui::RichText::new(format!("{text}{arrow}")).strong();
+                            let is_counted =
+                                matches!(key, Key::Links | Key::LinksIn | Key::LinksOut);
+                            let text = egui::RichText::new(format!("{text}{arrow}"));
+                            let text = if is_counted {
+                                text.weak()
+                            } else {
+                                text.strong()
+                            };
                             let label = egui::Label::new(text)
                                 .selectable(false)
                                 .sense(egui::Sense::click());
@@ -265,6 +274,10 @@ impl Table {
                             if let Key::Detail(i) = key
                                 && let Some(about) = about.get(i)
                             {
+                                label = label.on_hover_text(about);
+                            }
+                            if is_counted {
+                                let about = "Counts the links that boxes in the node graph make";
                                 label = label.on_hover_text(about);
                             }
                             if label.clicked() {

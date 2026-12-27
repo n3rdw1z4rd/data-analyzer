@@ -3,6 +3,8 @@
 A desktop app for investigating large networks: load entities and their links, see
 their structure in 3D, find what isn't obvious, and keep the evidence.
 
+![The solar system in 3D: the Sun, planets with their moons, and belts of asteroids in the colours of their groups, above the node graph that arranges and colours them](images/solar-system.webp)
+
 It's early. Today it opens a `Cargo.lock`, any table or a whole repository, shows it in 3D, and
 lets you explore, search and save it, up to about 100,000 nodes and 500,000 links.
 It also finds communities, key nodes, dependency layers and odd ones out, and

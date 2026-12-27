@@ -5,8 +5,8 @@ use eframe::egui;
 use glam::Vec2;
 
 use super::pins::GOLD;
-use super::rule::with_commas;
 use super::several::MAX_PINS;
+use super::words::with_commas;
 use super::{App, panel};
 use crate::colour::swatch;
 use crate::pins::Spot;

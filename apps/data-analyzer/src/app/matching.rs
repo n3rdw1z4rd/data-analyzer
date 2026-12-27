@@ -4,12 +4,14 @@
 use std::collections::{BTreeMap, HashSet};
 
 use da_analysis::alike::{Alike, Field, Source, Unit, combine, strongest};
+use da_analysis::filter::Step;
+use da_analysis::linking::{Detail, Linker, Same};
 use da_core::Network;
 use da_render::ChosenLink;
 use eframe::egui;
 
 use super::App;
-use super::rule::{describe, is_drawn};
+use super::linkers::nearness;
 use crate::colour::{COLOURS, GONE_LINK, NEW_LINK, OTHER};
 use crate::dataset::Dataset;
 
@@ -21,19 +23,6 @@ const MAX_CHANGED: usize = 20_000;
 const MAX_LISTED: usize = 100;
 /// Longest value shown in the panel; pointing at it shows the rest.
 const MAX_VALUE: usize = 200;
-/// How far apart times may be, in seconds, and what to call that.
-const GAPS: [(f64, &str); 9] = [
-    (0.0, "the same moment"),
-    (60.0, "1 minute"),
-    (600.0, "10 minutes"),
-    (3_600.0, "1 hour"),
-    (21_600.0, "6 hours"),
-    (86_400.0, "1 day"),
-    (604_800.0, "1 week"),
-    (2_592_000.0, "30 days"),
-    (31_536_000.0, "1 year"),
-];
-
 /// One detail, and what it finds for the selected node.
 struct Choice {
     field: Field,
@@ -119,13 +108,19 @@ impl Matching {
         self.choices.iter().filter(|c| c.ticked.is_some())
     }
 
-    /// What's ticked, whether nodes have to match on all of it, and that in words.
-    pub fn rule(&self) -> (Vec<Field>, bool, String) {
-        let fields = self.ticked().map(|c| c.field).collect();
-        let words = self.ticked().map(|c| describe(&c.title, &c.field, &GAPS));
-        let between = if self.all { " and " } else { " or " };
-        let words = words.collect::<Vec<_>>().join(between);
-        (fields, self.all, words)
+    /// What's ticked, for a box that links all nodes like that.
+    fn rule(&self) -> Same {
+        let detail = |c: &Choice| Detail {
+            column: match c.field.source {
+                Source::Column(_) => Some(c.title.clone()),
+                Source::Place { .. } => None,
+            },
+            within: c.field.within,
+        };
+        Same {
+            details: self.ticked().map(detail).collect(),
+            all: self.all,
+        }
     }
 
     /// Lines from a node to its matches that `is_shown`.
@@ -370,7 +365,7 @@ impl App {
                 }
             });
             let has_gap = choice.field.unit != Unit::Words;
-            if choice.ticked.is_some() && has_gap && nearness(ui, i, &mut choice.field) {
+            if choice.ticked.is_some() && has_gap && near(ui, i, &mut choice.field) {
                 moved = Some(i);
             }
         }
@@ -389,44 +384,12 @@ impl App {
         }
         if changed {
             self.matching.combine(network.names.len());
-            self.forget_rule();
             self.connect();
             if self.auto_frame {
                 self.fit();
             }
         }
         self.matches(ui);
-    }
-
-    /// Every detail with a tick box, whichever node is selected, for a rule.
-    pub(super) fn choose_matches(&mut self, ui: &mut egui::Ui) {
-        if self.matching.choices.is_empty() {
-            ui.weak("Nodes have no details to compare.");
-            return;
-        }
-        ui.weak("Tick details that linked nodes should share.");
-        let mut ticks = None;
-        let mut changed = false;
-        for (i, choice) in self.matching.choices.iter_mut().enumerate() {
-            let mut on = choice.ticked.is_some();
-            if ui.checkbox(&mut on, &choice.title).clicked() {
-                ticks = Some((i, on));
-            }
-            let has_gap = choice.field.unit != Unit::Words;
-            if choice.ticked.is_some() && has_gap {
-                changed |= nearness(ui, i, &mut choice.field);
-            }
-        }
-        changed |= self.any_or_all(ui);
-        if let Some((i, on)) = ticks {
-            self.matching.tick(i, on);
-            changed = true;
-        }
-        if changed {
-            self.forget_rule();
-            // The selected node may match others now.
-            self.scan();
-        }
     }
 
     /// Whether nodes have to match on anything ticked or everything. Returns whether
@@ -445,6 +408,39 @@ impl App {
         self.matching.all != before
     }
 
+    /// The button for a box that links everyone by what's ticked.
+    fn link_all(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
+        let same = self.matching.rule();
+        let from_tool = |detail: &Detail| {
+            let name = detail.column.as_ref();
+            name.is_some_and(|name| d.maker(name).is_some())
+        };
+        let can = if d.versions.is_some() {
+            Err("Not in a network with versions")
+        } else if same.details.iter().any(from_tool) {
+            Err("What a tool found depends on links, so links can't go by it")
+        } else {
+            Ok(())
+        };
+        let step = Step::Link(Linker::Same(same));
+        let is_there = self.boxes.has_step(&step);
+        let title = if is_there {
+            "Every node is linked like this"
+        } else {
+            "Link every node like this"
+        };
+        let button = ui.add_enabled(can.is_ok() && !is_there, egui::Button::new(title));
+        let hint = "Adds a Same Detail box to the node graph, with what's ticked here";
+        let button = button.on_hover_text(hint);
+        if button
+            .on_disabled_hover_text(can.err().unwrap_or("A box does that already"))
+            .clicked()
+        {
+            self.boxes.add_first(step);
+        }
+    }
+
     /// The nodes that match, to go to.
     fn matches(&mut self, ui: &mut egui::Ui) {
         let m = &self.matching;
@@ -461,8 +457,7 @@ impl App {
                 "Lines go to {drawn} of {shown}: the most alike, then an even sample."
             ));
         }
-        self.rule_section(ui);
-        // Making links changes nothing about who matches.
+        self.link_all(ui);
         let (Some(d), m) = (&self.dataset, &self.matching) else {
             return;
         };
@@ -494,43 +489,19 @@ impl App {
     }
 }
 
-/// How far apart values may be. Returns whether that changed.
-fn nearness(ui: &mut egui::Ui, i: usize, field: &mut Field) -> bool {
+/// How far apart values may be, on a line below a detail. Returns whether that changed.
+fn near(ui: &mut egui::Ui, i: usize, field: &mut Field) -> bool {
     let before = field.within;
-    let limits = 0.0..=f64::MAX;
     ui.horizontal(|ui| {
         ui.add_space(24.0);
-        match field.unit {
-            Unit::Words => {}
-            Unit::Number => {
-                ui.label("within");
-                let speed = (field.within / 50.0).max(0.01);
-                ui.add(
-                    egui::DragValue::new(&mut field.within)
-                        .range(limits)
-                        .speed(speed),
-                );
-            }
-            Unit::Kilometres => {
-                ui.label("within");
-                let value = egui::DragValue::new(&mut field.within);
-                ui.add(value.range(0.0..=20_100.0).speed(1.0).suffix(" km"));
-            }
-            Unit::Seconds => {
-                ui.label("within");
-                let known = GAPS.iter().find(|g| g.0 == field.within);
-                let name = known.map_or(format!("{} seconds", field.within), |g| g.1.into());
-                egui::ComboBox::from_id_salt(("within", i))
-                    .selected_text(name)
-                    .show_ui(ui, |ui| {
-                        for (gap, name) in GAPS {
-                            ui.selectable_value(&mut field.within, gap, name);
-                        }
-                    });
-            }
-        }
+        nearness(ui, i, field.unit, &mut field.within);
     });
     field.within != before
+}
+
+/// Which of a node's links lead to nodes that already have a line to them.
+fn is_drawn(drawn: &HashSet<u32>, node: u32, [a, b]: [u32; 2]) -> bool {
+    drawn.contains(if a == node { &b } else { &a })
 }
 
 #[cfg(test)]
@@ -582,9 +553,10 @@ mod tests {
         assert_eq!(lines[1].ends, [0, 4]);
         assert_eq!(lines[1].color[..3], COLOURS[1]);
         assert_eq!(lines[0].color[..3], COLOURS[0]);
-        assert_eq!(m.rule().2, "shape or city");
+        let names = |m: &Matching| m.rule().details.into_iter().filter_map(|d| d.column);
+        assert_eq!(names(&m).collect::<Vec<_>>(), ["shape", "city"]);
         m.all = true;
-        assert_eq!(m.rule().2, "shape and city");
+        assert!(m.rule().all);
         m.scan(&d.network, Some(0));
         assert_eq!(nodes(&m), [1]);
         // Node 3 has no city, so nobody matches it on everything.

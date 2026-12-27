@@ -10,7 +10,7 @@ use eframe::egui;
 use super::analyses::Nodes;
 use super::boxes::Pick;
 use super::finding::{Kind, Task, What};
-use super::rule::with_commas;
+use super::words::with_commas;
 use super::{App, panel};
 use crate::colour::{FADED, swatch};
 use crate::groups::Groups;

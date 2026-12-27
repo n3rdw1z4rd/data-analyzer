@@ -10,7 +10,7 @@ use super::analyses::Nodes;
 use super::boxes::Pick;
 use super::finding::{Kind, Task, What};
 use super::looks::layers_along;
-use super::rule::with_commas;
+use super::words::with_commas;
 use super::{App, panel};
 use crate::dependencies::{Layering, links_among, title};
 
@@ -57,7 +57,7 @@ impl App {
     /// Start looking for layers among some nodes.
     pub(super) fn find_layers(&mut self, ctx: &egui::Context, within: Nodes, by_itself: bool) {
         let Some(d) = &self.dataset else { return };
-        let all_links = d.file_links();
+        let all_links = d.directed_links();
         let links = match &within {
             None => all_links,
             Some(nodes) => links_among(&d.network, all_links, nodes),

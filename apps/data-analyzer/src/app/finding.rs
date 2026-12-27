@@ -130,7 +130,6 @@ impl Finding {
                 Kind::Tool(Analysis::KeyNodes) => "Finding key nodes",
                 Kind::Tool(Analysis::Dependencies) => "Finding layers",
                 Kind::Tool(Analysis::Odd) => "Finding odd ones",
-                Kind::Tool(Analysis::Connect) => "Connecting",
                 Kind::Moves => "Comparing",
             };
             ui.add(egui::ProgressBar::new(done).text(text).desired_width(180.0));
@@ -150,10 +149,10 @@ impl App {
         self.finding.stop();
     }
 
-    /// Whether an analysis can start. While a rule is worked out it can't: the
-    /// rule would bring back the network without the new columns.
+    /// Whether an analysis can start. While links are made it can't: they'd come with the
+    /// network without the new columns.
     pub(super) fn can_find(&self) -> bool {
-        !self.busy() && !self.rule.is_busy() && !self.finding.is_busy()
+        !self.busy() && !self.linking.is_busy() && !self.needs_links() && !self.finding.is_busy()
     }
 
     /// Start an analysis. `search` does the work, calling what it's given after
@@ -326,8 +325,6 @@ impl App {
         let is_new =
             |a: &Along| matches!(a, Along::Column { column, .. } if columns.contains(column));
         let moves = d.arrangement == Arrangement::Axes && along.iter().any(is_new);
-        // An answer from a rule was made for the network without these columns.
-        self.forget_rule();
         if moves {
             self.arrange_on_axes(ctx, along);
         }

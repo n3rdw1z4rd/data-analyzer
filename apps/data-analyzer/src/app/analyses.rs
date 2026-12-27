@@ -13,7 +13,7 @@ use super::App;
 use super::boxes::Pick;
 use super::details;
 use super::looks::{Controls, Wish};
-use super::rule::with_commas;
+use super::words::with_commas;
 use crate::dataset::Dataset;
 use crate::key_nodes::Measure;
 
@@ -116,7 +116,6 @@ pub(super) fn title(analysis: Analysis) -> &'static str {
         Analysis::KeyNodes => "Key Nodes",
         Analysis::Odd => "Odd Ones Out",
         Analysis::Dependencies => "Dependencies",
-        Analysis::Connect => "Connect",
     }
 }
 
@@ -127,15 +126,13 @@ pub(super) fn hint(analysis: Analysis) -> &'static str {
         Analysis::KeyNodes => "Nodes that much runs through, or that hold parts together",
         Analysis::Odd => "Links and nodes that don't fit their group",
         Analysis::Dependencies => "What depends on what, from the ground up",
-        Analysis::Connect => "Link nodes that have details in common",
     }
 }
 
 /// Whether a tool can work with a network, or why not.
 fn suits(analysis: Analysis, d: &Dataset, has_groups: bool) -> Result<(), &'static str> {
     let (can, or) = match analysis {
-        Analysis::Connect => (d.versions.is_none(), "Not in a network with versions"),
-        Analysis::Dependencies => (d.file_links() > 0, "Needs links with a direction"),
+        Analysis::Dependencies => (d.directed_links() > 0, "Needs links with a direction"),
         _ if d.draw_links.is_empty() => (false, "Needs links"),
         Analysis::Odd => (has_groups, "Needs groups: find communities first"),
         _ => (true, ""),
@@ -151,7 +148,6 @@ impl Dataset {
             Analysis::KeyNodes => self.keys.as_ref().map(|k| k.outdated),
             Analysis::Odd => self.oddities.as_ref().map(|o| o.outdated),
             Analysis::Dependencies => self.layering.as_ref().map(|l| l.outdated),
-            Analysis::Connect => None,
         }
     }
 
@@ -162,7 +158,6 @@ impl Dataset {
             Analysis::KeyNodes => self.keys.as_mut().map(|k| &mut k.outdated),
             Analysis::Odd => self.oddities.as_mut().map(|o| &mut o.outdated),
             Analysis::Dependencies => self.layering.as_mut().map(|l| &mut l.outdated),
-            Analysis::Connect => None,
         };
         if let Some(outdated) = outdated {
             *outdated = true;
@@ -189,7 +184,6 @@ impl Dataset {
                 let layering = self.layering.as_ref();
                 layering.is_some_and(|l| l.columns.contains(&place))
             }
-            Analysis::Connect => false,
         };
         Analysis::ALL.into_iter().find(|a| made(*a))
     }
@@ -238,11 +232,7 @@ impl App {
                 d.outdate(analysis);
             }
         }
-        let is_other = wired.get(&Analysis::Connect) != self.analyses.wired.get(&Analysis::Connect);
         self.analyses.wired = wired;
-        if is_other {
-            self.forget_rule();
-        }
     }
 
     /// Whether a tool found something that doesn't hold any more, or was looking for
@@ -262,7 +252,7 @@ impl App {
                 let layering = d.layering.as_ref();
                 layering.is_some_and(|l| l.reversed != self.links_reversed)
             }
-            Analysis::KeyNodes | Analysis::Connect => false,
+            Analysis::KeyNodes => false,
         };
         is_other || d.is_outdated(analysis) == Some(true)
     }
@@ -314,8 +304,6 @@ impl App {
                 }
             }
             Analysis::Dependencies => self.find_layers(ctx, within, by_itself),
-            // This one shows what it would do first.
-            Analysis::Connect => {}
         }
     }
 
@@ -428,18 +416,6 @@ impl App {
                 about.push("Needed by most".into());
                 nodes(&layering.most_needed, layering.columns[2], "")
             }
-            Analysis::Connect => {
-                let (fields, _, words) = self.matching.rule();
-                about.push(match fields.is_empty() {
-                    true => "Nothing is ticked yet".into(),
-                    false => format!("By {}", short(&words)),
-                });
-                if let Some(rule) = &d.rule {
-                    let made = with_commas((d.draw_links.len() - rule.from) as u64);
-                    about.push(format!("{made} links made"));
-                }
-                Vec::new()
-            }
         };
         (about, top)
     }
@@ -461,7 +437,6 @@ impl App {
                     Analysis::KeyNodes => self.keys_found(ui),
                     Analysis::Odd => self.odd_found(ui),
                     Analysis::Dependencies => self.layers_found(ui),
-                    Analysis::Connect => self.connect_section(ui),
                 }
             });
         });
@@ -497,17 +472,11 @@ impl Controls<'_> {
                 }
                 Analysis::Odd => groups_choice(ui, d, &mut self.choices.odd_by),
                 Analysis::Dependencies => super::layers::direction(ui, &mut self.choices.reversed),
-                Analysis::KeyNodes | Analysis::Connect => {}
+                Analysis::KeyNodes => {}
             }
         });
         let mut wish = None;
         ui.horizontal(|ui| {
-            if analysis == Analysis::Connect {
-                if ui.button("Choose Details").clicked() {
-                    wish = Some(Wish::List(Listed::Tool(analysis)));
-                }
-                return;
-            }
             if let Some(done) = summary.progress {
                 ui.add(egui::ProgressBar::new(done).desired_width(150.0));
                 if ui.button("Stop").clicked() {
@@ -572,17 +541,4 @@ fn groups_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<usize>) {
                 }
             });
     });
-}
-
-impl App {
-    /// Choosing what makes links between nodes, and making them.
-    fn connect_section(&mut self, ui: &mut egui::Ui) {
-        // The button first: below the list, it would often be out of sight.
-        self.rule_section(ui);
-        self.made_links(ui);
-        if self.dataset.as_ref().is_some_and(|d| d.versions.is_none()) {
-            ui.separator();
-            self.choose_matches(ui);
-        }
-    }
 }

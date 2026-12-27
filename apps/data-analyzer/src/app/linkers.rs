@@ -1,0 +1,394 @@
+//! Boxes that make links, each in its own way, and showing the links they make.
+
+use da_analysis::alike::{Field, Source, Unit};
+use da_analysis::linking::{Detail, Linker, Making, PointsTo, Same, can_point};
+use eframe::egui;
+
+use super::looks::Controls;
+use super::words::{count_of, with_commas};
+use super::{App, details, styles};
+use crate::dataset::{Along, Arrangement, Dataset};
+use crate::jobs::{Job, on_spare_cores};
+use crate::links::{GAPS, Made};
+
+/// The links that boxes ask for.
+#[derive(Default)]
+pub(super) struct Linking {
+    /// What they ask for now. `None` until that's known.
+    pub wanted: Option<Vec<Making>>,
+    /// Making them.
+    job: Option<Job<Made>>,
+}
+
+impl Linking {
+    pub fn is_busy(&self) -> bool {
+        self.job.is_some()
+    }
+}
+
+/// What a box that makes links is called.
+pub(super) fn title(linker: &Linker) -> &'static str {
+    match linker {
+        Linker::File => "Links in the File",
+        Linker::PointsTo(_) => "Points to Another Row",
+        Linker::Same(_) => "Same Detail",
+        Linker::Imports => "Imports",
+        Linker::Together => "Changed Together",
+    }
+}
+
+/// Every kind there is, and what it does.
+pub(super) fn all() -> [(Linker, &'static str); 5] {
+    [
+        (Linker::File, "Show the links that the file has"),
+        (
+            Linker::PointsTo(PointsTo::default()),
+            "Link rows by a detail that says which other row they belong to, like parent_id",
+        ),
+        (
+            Linker::Same(Same::default()),
+            "Link nodes that have details in common, or nearly",
+        ),
+        (
+            Linker::Imports,
+            "Link each file to the files it imports, includes or uses",
+        ),
+        (
+            Linker::Together,
+            "Link files that the same commits keep changing. That can be chance: it doesn't \
+             show that one affects the other.",
+        ),
+    ]
+}
+
+/// Its name and what it goes by.
+pub(super) fn describe(linker: &Linker) -> String {
+    let title = title(linker);
+    let by = match linker {
+        Linker::PointsTo(points) => points.from.clone(),
+        Linker::Same(same) => {
+            let words: Vec<String> = same.details.iter().map(in_words).collect();
+            words.join(if same.all { " and " } else { " or " })
+        }
+        _ => String::new(),
+    };
+    match by.as_str() {
+        "" => title.into(),
+        by => format!("{title}: {by}"),
+    }
+}
+
+/// A detail and how near is near enough.
+fn in_words(detail: &Detail) -> String {
+    let name = detail.column.as_deref().unwrap_or("place");
+    match detail.within {
+        0.0 => name.into(),
+        within if detail.column.is_none() => format!("{name} within {within} km"),
+        within => match GAPS.iter().find(|g| g.0 == within) {
+            // For other numbers that's no more than a guess, so only for the longer ones.
+            Some((_, gap)) if within >= 3_600.0 => format!("{name} within {gap}"),
+            _ => format!("{name} within {within}"),
+        },
+    }
+}
+
+/// Whether a kind makes sense for what's open, or why not.
+fn suits(linker: &Linker, d: &Dataset) -> Result<(), &'static str> {
+    let (can, or) = match linker {
+        Linker::File => (d.files.is_none(), "Files are linked by other boxes"),
+        Linker::Imports => (d.files.is_some(), "Only for a repository or folder"),
+        Linker::Together => {
+            let files = d.files.as_ref();
+            let has_commits = files.is_some_and(|f| !f.repository.commits.is_empty());
+            (has_commits, "Only for a repository with commits")
+        }
+        Linker::PointsTo(_) | Linker::Same(_) => {
+            (d.versions.is_none(), "Not in a network with versions")
+        }
+    };
+    can.then_some(()).ok_or(or)
+}
+
+/// What a field is called: its column, or `None` for the place on Earth.
+fn name_of(d: &Dataset, field: &Field) -> Option<String> {
+    match field.source {
+        Source::Column(column) => Some(d.network.columns[column].name.clone()),
+        Source::Place { .. } => None,
+    }
+}
+
+/// The details that nodes can be linked by. What tools found isn't among them, because
+/// that depends on links.
+fn choices(d: &Dataset) -> Vec<(Option<String>, Field)> {
+    let all = d.fields.iter().map(|f| (name_of(d, f), *f));
+    let is_from_tool = |name: &Option<String>| name.as_ref().is_some_and(|n| d.maker(n).is_some());
+    all.filter(|(name, _)| !is_from_tool(name)).collect()
+}
+
+impl Controls<'_> {
+    /// How links are made, and how many came of it.
+    pub fn linker(&mut self, ui: &mut egui::Ui, linker: &mut Linker) {
+        let d = self.dataset;
+        if let Err(why) = suits(linker, d) {
+            ui.weak(why);
+            return;
+        }
+        match linker {
+            Linker::PointsTo(points) => points_to(ui, d, points),
+            Linker::Same(same) => same_detail(ui, d, same),
+            Linker::File | Linker::Imports | Linker::Together => {}
+        }
+        // Until they're made, there's nothing to say about them.
+        let Some(part) = d.parts.iter().find(|p| p.making.linker == *linker) else {
+            if self.linking {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("Making links");
+                });
+            }
+            return;
+        };
+        if let Some(problem) = &part.problem {
+            ui.colored_label(ui.visuals().warn_fg_color, problem);
+            return;
+        }
+        ui.label(count_of(part.links.len(), "link"));
+        if part.skipped > 0 {
+            let more = with_commas(part.skipped as u64);
+            ui.weak(format!("{more} more linked by other boxes"));
+        }
+        if part.lost > 0 {
+            let lost = count_of(part.lost, "row");
+            ui.weak(format!("{lost} without a match"));
+        }
+    }
+}
+
+/// Choosing which column points, and to what.
+fn points_to(ui: &mut egui::Ui, d: &Dataset, points: &mut PointsTo) {
+    let columns = &d.network.columns;
+    let widest = details::widest(columns);
+    let choose = |ui: &mut egui::Ui, label: &str, now: &mut String, or: &str, is_to: bool| {
+        ui.horizontal(|ui| {
+            ui.label(label);
+            let shown = if now.is_empty() { or } else { now.as_str() }.to_string();
+            egui::ComboBox::from_id_salt(label)
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if is_to {
+                        let example = d.network.names.first().cloned();
+                        if details::line(ui, now.is_empty(), or, example, widest) {
+                            now.clear();
+                        }
+                    }
+                    for column in columns.iter().filter(|c| can_point(&c.values)) {
+                        // Links can't depend on what tools found, which depends on links.
+                        if d.maker(&column.name).is_some() {
+                            continue;
+                        }
+                        let is_it = *now == column.name;
+                        let example = column.values.example();
+                        if details::line(ui, is_it, &column.name, example, widest) {
+                            now.clone_from(&column.name);
+                        }
+                    }
+                });
+        });
+    };
+    choose(ui, "Each", &mut points.from, "choose a column", false);
+    let names = d.view.get("names are").map_or("name", String::as_str);
+    choose(ui, "is the", &mut points.to, names, true);
+    ui.weak("of the row it belongs to");
+}
+
+/// Choosing what linked nodes have in common.
+fn same_detail(ui: &mut egui::Ui, d: &Dataset, same: &mut Same) {
+    let choices = choices(d);
+    let mut removed = None;
+    for (i, detail) in same.details.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(detail.column.as_deref().unwrap_or("place"));
+            if let Some((_, field)) = choices.iter().find(|(name, _)| *name == detail.column) {
+                nearness(ui, i, field.unit, &mut detail.within);
+            }
+            if ui
+                .small_button("×")
+                .on_hover_text("Don't go by this")
+                .clicked()
+            {
+                removed = Some(i);
+            }
+        });
+    }
+    if let Some(i) = removed {
+        same.details.remove(i);
+    }
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("add detail")
+            .selected_text("add a detail")
+            .show_ui(ui, |ui| {
+                let columns = &d.network.columns;
+                let widest = details::widest(columns);
+                for (column, field) in &choices {
+                    if same.details.iter().any(|d| d.column == *column) {
+                        continue;
+                    }
+                    let example = match field.source {
+                        Source::Column(column) => columns[column].values.example(),
+                        Source::Place { .. } => None,
+                    };
+                    let name = column.as_deref().unwrap_or("place");
+                    if details::line(ui, false, name, example, widest) {
+                        same.details.push(Detail {
+                            column: column.clone(),
+                            within: field.within,
+                        });
+                    }
+                }
+            });
+        if same.details.len() > 1 {
+            ui.selectable_value(&mut same.all, false, "any")
+                .on_hover_text("Nodes that match on anything here");
+            ui.selectable_value(&mut same.all, true, "all")
+                .on_hover_text("Only nodes that match on everything here");
+        }
+    });
+}
+
+/// How far apart values may be and still match. `i` tells apart several of these.
+pub(super) fn nearness(ui: &mut egui::Ui, i: usize, unit: Unit, within: &mut f64) {
+    let limits = 0.0..=f64::MAX;
+    match unit {
+        Unit::Words => {}
+        Unit::Number => {
+            ui.label("within");
+            let speed = (*within / 50.0).max(0.01);
+            ui.add(egui::DragValue::new(within).range(limits).speed(speed));
+        }
+        Unit::Kilometres => {
+            ui.label("within");
+            let value = egui::DragValue::new(within);
+            ui.add(value.range(0.0..=20_100.0).speed(1.0).suffix(" km"));
+        }
+        Unit::Seconds => {
+            ui.label("within");
+            let known = GAPS.iter().find(|g| g.0 == *within);
+            let name = known.map_or(format!("{within} seconds"), |g| g.1.into());
+            egui::ComboBox::from_id_salt(("within", i))
+                .selected_text(name)
+                .show_ui(ui, |ui| {
+                    for (gap, name) in GAPS {
+                        ui.selectable_value(within, gap, name);
+                    }
+                });
+        }
+    }
+}
+
+impl App {
+    /// Whether boxes ask for other links than those that are shown.
+    pub(super) fn needs_links(&self) -> bool {
+        let wanted = self.linking.wanted.as_ref();
+        let d = self.dataset.as_ref();
+        wanted
+            .zip(d)
+            .is_some_and(|(wanted, d)| !d.is_linked_by(wanted))
+    }
+
+    /// Start making links if boxes ask for others.
+    pub(super) fn refresh_links(&mut self, ctx: &egui::Context) {
+        // Every step of dragging a number would start again.
+        let can = !self.busy() && !self.linking.is_busy() && !ctx.egui_is_using_pointer();
+        if !can || !self.needs_links() {
+            return;
+        }
+        let (Some(d), Some(makings)) = (&self.dataset, &self.linking.wanted) else {
+            return;
+        };
+        // What's being looked for is about the links there were.
+        self.finding.stop();
+        let wanted = d.want_links(makings.clone());
+        self.linking.job = Some(Job::start(ctx, move || {
+            Ok(on_spare_cores(|| wanted.make()))
+        }));
+    }
+
+    /// Show the links once they're made.
+    pub(super) fn receive_links(&mut self, ctx: &egui::Context) {
+        let Some(result) = self.linking.job.as_ref().and_then(Job::poll) else {
+            return;
+        };
+        self.linking.job = None;
+        let Some(d) = &mut self.dataset else { return };
+        let hid_some = d.hides_unlinked();
+        match result {
+            Err(e) => {
+                self.error = Some(e);
+                // It would only fail again.
+                self.linking.wanted = None;
+            }
+            // Made for something else that was shown before, so it starts again.
+            Ok(made) => {
+                if d.take_links(made) == Some(true) {
+                    self.links_changed(ctx, hid_some);
+                }
+            }
+        }
+    }
+
+    /// Show the same nodes with the links they have now.
+    fn links_changed(&mut self, ctx: &egui::Context, hid_some: bool) {
+        self.layout = None;
+        self.finding.stop();
+        let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
+            return;
+        };
+        if self.colouring.by_change {
+            self.colouring = d.colouring_by_change();
+        }
+        table.links_changed(&d.network, !d.has_direction());
+        let time = self.timeline.as_ref();
+        let styles = styles(d, &self.colouring, table, time, &self.several.nodes);
+        let shown =
+            self.renderer
+                .set_network(&self.gpu.device, &d.positions, &styles, &d.links_to_draw());
+        if let Err(e) = shown {
+            self.error = Some(e);
+        }
+        self.settings.link_opacity = d.link_opacity();
+        self.detail.forget_limit();
+        self.moving = None;
+        self.hovered = None;
+        self.sight.forget();
+        self.picked_at = None;
+        self.stale = true;
+        // They came from the links there were.
+        self.link_places = None;
+
+        // Nodes placed by their links need new places, and so do those that were
+        // hidden for having none. Others stay put.
+        let hides_some = hid_some || d.hides_unlinked();
+        let has_links = !d.network_for_places().graph.links().is_empty();
+        let by_links = |a: &Along| *a == Along::Links;
+        match d.arrangement {
+            Arrangement::Links | Arrangement::Scattered if has_links => {
+                self.arrange_by_links(ctx);
+                self.fit();
+            }
+            Arrangement::Links => self.scatter(),
+            Arrangement::Orbits if !d.has_orbits() => self.scatter(),
+            Arrangement::Orbits => self.arrange_on_orbits(),
+            Arrangement::Globe if hides_some => self.arrange_on_globe(),
+            Arrangement::Axes if hides_some || d.along.iter().any(by_links) => {
+                let along = d.along.map(|a| match a {
+                    Along::Links if !has_links => Along::Flat,
+                    a => a,
+                });
+                self.arrange_on_axes(ctx, along);
+            }
+            _ => {}
+        }
+        self.gather_again();
+        self.connect();
+    }
+}

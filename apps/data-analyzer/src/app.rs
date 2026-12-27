@@ -9,7 +9,7 @@
 //! - `menu`: the menus, and every command in them.
 //! - `navigate`: where the camera looks.
 //! - `panel`: what's in some of the tools, and the selected node.
-//! - `rule`: turning what's ticked into links between all nodes.
+//! - `linkers`: boxes that make links.
 //! - `start`: the box that everything begins with.
 //! - `view`: the 3D view.
 //! - `work`: the Work Panel, with the node graph and the table.
@@ -31,15 +31,15 @@ mod fourth;
 mod keys;
 mod layers;
 mod legend;
+mod linkers;
 mod looks;
 mod matching;
 mod menu;
 mod navigate;
 mod odd;
-mod older;
+pub mod older;
 mod panel;
 mod pins;
-mod rule;
 mod searching;
 mod several;
 mod start;
@@ -49,6 +49,7 @@ pub mod values;
 mod versions;
 mod view;
 mod windows;
+mod words;
 mod work;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -56,7 +57,6 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use da_core::generate::Planted;
-use da_core::repository::Wires;
 use da_core::sample::Sample;
 use da_render::{FrameInput, MARKED, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
@@ -112,7 +112,7 @@ pub struct App {
     /// Which details connect the selected node to others.
     matching: matching::Matching,
     /// Links for everyone, being worked out.
-    rule: rule::Rule,
+    linking: linkers::Linking,
     /// An analysis going on in the background.
     finding: finding::Finding,
     /// The tools in the node graph, and which nodes each works on.
@@ -266,7 +266,7 @@ impl App {
             colouring: Colouring::default(),
             timeline: None,
             matching: matching::Matching::default(),
-            rule: rule::Rule::default(),
+            linking: linkers::Linking::default(),
             finding: finding::Finding::default(),
             analyses: analyses::Analyses::default(),
             searching: searching::Searching::default(),
@@ -409,14 +409,14 @@ impl App {
                 path
             }
         };
-        let (network, positions) = (d.network.clone(), d.places.clone());
-        let history = d.versions.as_ref().map(|v| v.history.clone());
+        let (as_saved, positions) = (d.as_saved(), d.places.clone());
         let repository = d.files.as_ref().map(|f| f.repository.clone());
         let view = self.view_to_save();
         self.unsaved.saving = self.worth_keeping();
         self.error = None;
         self.message = None;
         self.saving = Some(Job::start(ctx, move || {
+            let (network, history) = as_saved();
             let (history, repository) = (history.as_deref(), repository.as_deref());
             da_io::project::save(&path, &network, &positions, &view, history, repository)
                 .map_err(|e| format!("Can't save {}: {e}", path.display()))?;
@@ -464,10 +464,6 @@ impl App {
                     put("colour by change", self.colouring.by_change.to_string());
                 }
             }
-            if let Some(rule) = &d.rule {
-                put("rule links from", rule.from.to_string());
-                put("rule", rule.text.clone());
-            }
             if let Some(groups) = &d.groups {
                 groups.save(&d.network, &mut put);
             }
@@ -488,15 +484,8 @@ impl App {
             if let Some(table) = self.table.as_ref().filter(|t| t.names_title != "name") {
                 put(NAMES_ARE, table.names_title.clone());
             }
-            put(UNDIRECTED, d.undirected.to_string());
+            put(UNDIRECTED, d.own.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
-            if let Some(files) = &d.files {
-                let wires = match files.wires {
-                    Wires::Imports => "imports",
-                    Wires::Together => "together",
-                };
-                put("wires", wires.into());
-            }
             put("arrangement", d.arrangement.word().into());
             if d.arrangement == Arrangement::Axes {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
@@ -644,10 +633,7 @@ impl App {
             Some(_) if !is_plain => dataset.colouring_by_change(),
             _ => dataset.colouring(colour_by),
         };
-        let mut table = Table::new(
-            &dataset.network,
-            dataset.rule.is_some() || !dataset.has_direction(),
-        );
+        let mut table = Table::new(&dataset.network, !dataset.has_direction());
         table.absent.clone_from(&dataset.absent);
         if let Some(title) = dataset.view.get(NAMES_ARE) {
             table.names_title.clone_from(title);
@@ -693,7 +679,7 @@ impl App {
         if dataset.files.is_some() {
             self.boxes.have_folders(&view);
         }
-        self.forget_rule();
+        self.linking = linkers::Linking::default();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
         self.searching = searching::Searching::default();
@@ -915,7 +901,7 @@ impl eframe::App for App {
 
         self.guard_closing(&ctx);
         self.receive(&ctx);
-        self.receive_rule(&ctx);
+        self.receive_links(&ctx);
         self.receive_finding(&ctx);
         self.shortcuts(&ctx);
         self.look_when_ready(&ctx);
@@ -952,6 +938,7 @@ impl eframe::App for App {
         self.update_searches(&ctx);
         self.update_values(&ctx);
         self.update_boxes();
+        self.refresh_links(&ctx);
         self.refresh_analyses(&ctx);
         self.notice_changes(&ctx);
 

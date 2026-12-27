@@ -8,6 +8,7 @@
 //! - [`keys`]: finds the nodes that matter most to a network.
 //! - [`layers`]: sorts dependencies into layers, and finds what goes in circles.
 //! - [`layout`]: gives nodes places, so linked ones end up near each other.
+//! - [`linking`]: makes the links that boxes ask for.
 //! - [`odd`]: finds links and nodes that don't fit, compared with chance.
 //! - [`orbits`]: puts moons around planets, and planets around their star.
 //! - [`place`]: puts nodes on a globe, or anywhere, without using links.
@@ -25,6 +26,7 @@ pub mod folders;
 pub mod keys;
 pub mod layers;
 pub mod layout;
+pub mod linking;
 pub mod moves;
 mod octree;
 pub mod odd;

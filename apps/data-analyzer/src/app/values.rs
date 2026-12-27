@@ -230,7 +230,6 @@ impl App {
         });
         self.matching = Matching::new(d);
         self.matching.restore(&ticked);
-        self.forget_rule();
         if lost_axis && now != [Along::Flat; 3] {
             self.arrange_on_axes(ctx, now);
         } else if lost_axis || lost_globe {

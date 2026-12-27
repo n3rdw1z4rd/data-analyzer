@@ -1,6 +1,6 @@
 //! A repository's files: what links them, their folders and their commits.
 
-use da_core::repository::Wires;
+use da_analysis::linking::Linker;
 use da_core::time;
 use eframe::egui;
 use glam::Vec2;
@@ -9,7 +9,7 @@ use super::App;
 use super::analyses::Listed;
 use super::looks::{Controls, Wish};
 use super::panel;
-use super::rule::with_commas;
+use super::words::with_commas;
 use crate::repository::FileInfo;
 
 /// How large the list of folders is in its box.
@@ -137,16 +137,6 @@ impl App {
         }
     }
 
-    /// Link files by something else.
-    pub(super) fn set_wires(&mut self, wires: Wires) {
-        // Whatever is being looked for is about the links there were.
-        self.finding.stop();
-        let Some(d) = &mut self.dataset else { return };
-        d.set_wires(wires);
-        self.settings.link_opacity = d.link_opacity();
-        self.version_changed();
-    }
-
     /// For a selected file: what it imports, what imports it, what changes together
     /// with it, and its commits.
     pub(super) fn file_links(&mut self, ui: &mut egui::Ui, file: u32) {
@@ -170,8 +160,10 @@ impl App {
                 back.push(a);
             }
         }
+        // Those are links, and links come from boxes.
+        let is_linked = d.parts.iter().any(|p| p.making.linker == Linker::Imports);
         for (title, others) in [("Imports", to), ("Imported by", back)] {
-            if others.is_empty() {
+            if others.is_empty() || !is_linked {
                 continue;
             }
             egui::CollapsingHeader::new(format!("{title} ({})", others.len()))
