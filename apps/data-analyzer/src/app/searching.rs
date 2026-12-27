@@ -125,6 +125,7 @@ impl Searching {
 
     /// Start reading all files that are there now.
     fn read(&mut self, ctx: &egui::Context, d: &Dataset, folder: PathBuf) {
+        let has_history = d.files.as_ref().is_some_and(|f| f.system().is_some());
         let commits = d.files.iter().flat_map(|f| &f.repository.commits);
         // Whatever was committed since isn't in this network.
         let time = commits.map(|c| c.time).max();
@@ -142,7 +143,7 @@ impl Searching {
                     }
                     !stop.load(Ordering::Relaxed)
                 };
-                Texts::read(&folder, &network.names, time, &mut progress)
+                Texts::read(&folder, &network.names, has_history, time, &mut progress)
                     .map_err(|e| format!("Can't read {}: {e}", folder.display()))
             }
         });
@@ -268,8 +269,10 @@ impl App {
             sources::remember(project, &folder);
         }
         if let Some(files) = &mut d.files {
-            files.source = Some(folder);
+            files.set_source(Some(folder));
+            self.boxes.offers = files.offers();
         }
+        self.history_refused = false;
         self.searching = Searching::default();
     }
 

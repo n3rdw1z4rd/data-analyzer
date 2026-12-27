@@ -44,9 +44,9 @@ pub struct Found {
     pub notes: Vec<String>,
 }
 
-/// Read the repository that a folder is, or is in.
-pub fn read(path: &Path) -> Result<Found, String> {
-    let mut source = crate::open(path)?;
+/// Read the files in a folder: as they are on the disk, or with their history.
+pub fn read(path: &Path, with_history: bool) -> Result<Found, String> {
+    let mut source = crate::open(path, with_history)?;
     let commits = source.commits()?;
     assemble(&mut *source, &commits)
 }

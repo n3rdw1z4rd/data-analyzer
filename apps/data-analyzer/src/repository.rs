@@ -1,15 +1,21 @@
 //! What the app knows about a repository's files, beyond their network.
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use da_analysis::filter::Step;
 use da_analysis::folders::{self, Folder};
-use da_core::Repository;
+use da_analysis::linking::Linker;
 use da_core::repository::Commit;
+use da_core::{Repository, language};
+use da_repo::Control;
 
 /// Pairs that are listed, at most.
 const MAX_PAIRS: usize = 100;
+/// Languages that get a box each when a folder is opened, at most.
+const MOST_LANGUAGES: usize = 4;
 
 /// Two files that change together although neither imports the other.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +33,10 @@ pub struct Hidden {
 pub struct FileInfo {
     /// The folder they're in, if it's known.
     pub source: Option<PathBuf>,
+    /// The version control that folder is under, whether or not its history was read.
+    pub control: Option<Control>,
+    /// What the languages are called that files are in, in alphabetical order.
+    pub languages: Vec<&'static str>,
     /// Commits, and both kinds of links. Shared, to save it in the background.
     pub repository: Arc<Repository>,
     /// Every folder there ever was, with its place. The first is the top.
@@ -78,6 +88,14 @@ impl Container {
     }
 }
 
+/// The version control that a repository was read from, when its folder isn't known.
+fn known_by(repository: &Repository) -> Option<Control> {
+    let mut systems = da_repo::SYSTEMS.into_iter();
+    let system = systems.find(|name| *name == repository.system)?;
+    let is_bare = false;
+    Some(Control { system, is_bare })
+}
+
 impl FileInfo {
     /// Get ready to show files with these paths.
     pub fn new(repository: Repository, paths: &[String]) -> Self {
@@ -93,14 +111,58 @@ impl FileInfo {
         for (i, folder) in folders.iter().enumerate() {
             folder.files.iter().for_each(|&f| folder_of[f as usize] = i);
         }
+        let mut languages: Vec<_> = paths.iter().filter_map(|p| language::name_of(p)).collect();
+        languages.sort_unstable();
+        languages.dedup();
         Self {
             source: None,
+            control: known_by(&repository),
+            languages,
             repository: Arc::new(repository),
             folders,
             counts: Vec::new(),
             commits,
             folder_of,
         }
+    }
+
+    /// Say which folder they're in.
+    pub fn set_source(&mut self, source: Option<PathBuf>) {
+        let control = source.as_deref().and_then(da_repo::control);
+        self.control = control.or(known_by(&self.repository));
+        self.source = source;
+    }
+
+    /// The system whose history was read. `None` if that's only the files on the disk.
+    pub fn system(&self) -> Option<&str> {
+        Some(self.repository.system.as_str()).filter(|system| !system.is_empty())
+    }
+
+    /// Boxes that make sense for these files: their history, and each language.
+    pub fn offers(&self) -> Vec<Step> {
+        let history = self.control.map(|c| Step::History(c.system.into()));
+        let languages = self.languages.iter();
+        let languages = languages.map(|name| Step::Link(Linker::Code(name.to_string())));
+        history.into_iter().chain(languages).collect()
+    }
+
+    /// Boxes that link the files, to begin with: one for each language that links any, the
+    /// one with most first. Many languages share one box.
+    pub fn linkers(&self, paths: &[String]) -> Vec<Linker> {
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for link in &self.repository.imports {
+            if let Some(name) = language::name_of(&paths[link.ends[0] as usize]) {
+                *counts.entry(name).or_default() += 1;
+            }
+        }
+        if counts.is_empty() || counts.len() > MOST_LANGUAGES {
+            return vec![Linker::Imports];
+        }
+        let mut counts: Vec<(&str, usize)> = counts.into_iter().collect();
+        // Rust: this keeps the order of equals.
+        counts.sort_by_key(|&(_, count)| Reverse(count));
+        let names = counts.into_iter();
+        names.map(|(name, _)| Linker::Code(name.into())).collect()
     }
 
     /// For each folder, how many files in it `is_it`, with those in folders in it.
@@ -173,7 +235,7 @@ impl FileInfo {
         // Sorted, because a HashMap's own order changes from run to run.
         let sorted = |counts: HashMap<Other, u32>| {
             let mut counts: Vec<(Other, u32)> = counts.into_iter().collect();
-            counts.sort_unstable_by_key(|&(other, count)| (std::cmp::Reverse(count), other));
+            counts.sort_unstable_by_key(|&(other, count)| (Reverse(count), other));
             counts
         };
         let commits = files.iter().flat_map(|&f| &self.commits[f as usize]);
@@ -214,7 +276,7 @@ impl FileInfo {
         let mut found: Vec<(u32, u32)> = links
             .map(|l| (l.ends[usize::from(l.ends[0] == file)], l.strength as u32))
             .collect();
-        found.sort_by_key(|&(other, times)| (std::cmp::Reverse(times), other));
+        found.sort_by_key(|&(other, times)| (Reverse(times), other));
         found
     }
 
@@ -348,5 +410,27 @@ mod tests {
         // The top has everything in it.
         let top = files.container(0, &[false; 6], &links);
         assert_eq!((top.within, top.crossing.len()), (7, 0));
+    }
+
+    #[test]
+    fn each_language_gets_a_box_unless_there_are_many() {
+        let paths = ["a.rs", "b.rs", "c.ts", "d.py", "e.go", "f.lua"].map(String::from);
+        let link = |from| LinkSpan {
+            ends: [from, 1],
+            strength: 1.0,
+            span: Span { first: 0, last: 0 },
+        };
+        let linkers = |from: &[u32]| {
+            let imports = from.iter().map(|&n| link(n)).collect();
+            let repository = Repository {
+                imports,
+                ..Repository::default()
+            };
+            FileInfo::new(repository, &paths).linkers(&paths)
+        };
+        let code = |name: &str| Linker::Code(name.into());
+        assert_eq!(linkers(&[0, 2, 2]), [code("TypeScript"), code("Rust")]);
+        assert_eq!(linkers(&[0, 2, 3, 4, 5]), [Linker::Imports]);
+        assert_eq!(linkers(&[]), [Linker::Imports]);
     }
 }

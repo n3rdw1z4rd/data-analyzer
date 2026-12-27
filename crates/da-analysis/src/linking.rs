@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use da_core::history::LinkSpan;
 use da_core::repository::Repository;
-use da_core::{Graph, Network, Values};
+use da_core::{Graph, Network, Values, language};
 use serde::{Deserialize, Serialize};
 
 use crate::alike::{Field, Source, Unit};
@@ -21,8 +21,10 @@ pub enum Linker {
     PointsTo(PointsTo),
     /// Nodes with similar details.
     Same(Same),
-    /// A file imports, includes or uses another.
+    /// A file imports, includes or uses another, whatever language it's in.
     Imports,
+    /// The same, only for files in this language: one of [`language::NAMES`].
+    Code(String),
     /// The same commits changed both files.
     Together,
 }
@@ -122,7 +124,7 @@ impl Linker {
     pub fn has_direction(&self, undirected: bool) -> bool {
         match self {
             Self::File => !undirected,
-            Self::PointsTo(_) | Self::Imports => true,
+            Self::PointsTo(_) | Self::Imports | Self::Code(_) => true,
             Self::Same(_) | Self::Together => false,
         }
     }
@@ -214,7 +216,7 @@ pub fn link(network: &Network, own: &Own, fields: &[Field], makings: &[Making]) 
                 }
                 Err(why) => part.problem = Some(why),
             },
-            Linker::Imports | Linker::Together => {
+            Linker::Imports | Linker::Code(_) | Linker::Together => {
                 part.problem = Some("Only for a repository or folder".into());
             }
         }
@@ -225,28 +227,49 @@ pub fn link(network: &Network, own: &Own, fields: &[Field], makings: &[Making]) 
     all
 }
 
-/// The same for a network with versions, whose links come and go.
+/// The same for a network with versions, whose links come and go. `names` are its nodes'.
 pub fn link_versions(
+    names: &[String],
     own: &[LinkSpan],
     undirected: bool,
     repository: Option<&Repository>,
     makings: &[Making],
 ) -> Linked<LinkSpan> {
-    let mut all = Linked::default();
+    let mut all = Linked::<LinkSpan>::default();
+    // Where the parts with imports are, which can have the same ones.
+    let mut imported: Vec<Range<usize>> = Vec::new();
     for making in in_order(makings, undirected) {
         let mut part = part(making, all.links.len());
         let found = match (&making.linker, repository) {
             (Linker::File, None) => Ok(own),
-            (Linker::Imports, Some(r)) => Ok(&r.imports[..]),
+            (Linker::Imports | Linker::Code(_), Some(r)) => Ok(&r.imports[..]),
             (Linker::Together, Some(r)) => Ok(&r.together[..]),
-            (Linker::Imports | Linker::Together, None) => Err("Only for a repository or folder"),
-            (Linker::File, Some(_)) => Err("Files are linked by Imports or Changed Together"),
+            (Linker::Imports | Linker::Code(_) | Linker::Together, None) => {
+                Err("Only for a repository or folder")
+            }
+            (Linker::File, Some(_)) => Err("Files are linked by other boxes"),
             _ => Err("Not in a network with versions"),
         };
         match found {
             Ok(links) => {
-                let links = links.iter().filter(|l| making.allows(l.ends));
-                all.links.extend(links.copied());
+                // Whichever file imports the other decides.
+                let is_in = |l: &&LinkSpan| match &making.linker {
+                    Linker::Code(name) => language::name_of(&names[l.ends[0] as usize])
+                        .is_some_and(|found| found == name),
+                    _ => true,
+                };
+                let is_import = matches!(making.linker, Linker::Imports | Linker::Code(_));
+                let before = imported.iter().filter(|_| is_import);
+                let before = before.flat_map(|part| &all.links[part.clone()]);
+                let known: HashSet<_> = before.map(|l| (l.ends, l.span.first)).collect();
+                let links = links.iter().filter(|l| making.allows(l.ends)).filter(is_in);
+                let (new, old): (Vec<&LinkSpan>, Vec<&LinkSpan>) =
+                    links.partition(|l| !known.contains(&(l.ends, l.span.first)));
+                part.skipped = old.len();
+                if is_import {
+                    imported.push(all.links.len()..all.links.len() + new.len());
+                }
+                all.links.extend(new);
             }
             Err(why) => part.problem = Some(why.into()),
         }
@@ -530,13 +553,32 @@ mod tests {
             ..Repository::default()
         };
         let makings = [Linker::Together, Linker::Imports].map(Making::everyone);
-        let made = link_versions(&[], false, Some(&repository), &makings);
+        let names = ["a.rs", "b.ts", "c.rs"].map(String::from);
+        let made = link_versions(&names, &[], false, Some(&repository), &makings);
         let ends: Vec<_> = made.links.iter().map(|l| l.ends).collect();
         assert_eq!(ends, [[0, 1], [1, 2], [0, 2]]);
         assert_eq!(made.parts[1].links, 2..3);
-        let made = link_versions(&[span(0, 1)], false, None, &makings);
+        // One language at a time. What two boxes have in common is there once.
+        let makings = [
+            Linker::Code("Rust".into()),
+            Linker::Imports,
+            Linker::Code("TypeScript".into()),
+        ];
+        let makings = makings.map(Making::everyone);
+        let made = link_versions(&names, &[], false, Some(&repository), &makings);
+        let ends: Vec<_> = made.links.iter().map(|l| l.ends).collect();
+        assert_eq!(ends, [[0, 1], [1, 2]]);
+        let parts = made.parts.iter().map(|p| (p.links.len(), p.skipped));
+        assert_eq!(parts.collect::<Vec<_>>(), [(1, 0), (1, 1), (0, 1)]);
+        let made = link_versions(&names, &[span(0, 1)], false, None, &makings);
         assert!(made.links.is_empty() && made.parts[0].problem.is_some());
-        let made = link_versions(&[span(0, 1)], true, None, &[Making::everyone(town())]);
+        let made = link_versions(
+            &names,
+            &[span(0, 1)],
+            true,
+            None,
+            &[Making::everyone(town())],
+        );
         assert!(made.links.is_empty() && made.parts[0].problem.is_some());
     }
 }

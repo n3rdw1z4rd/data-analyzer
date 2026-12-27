@@ -103,10 +103,27 @@ pub enum Source {
     Versions(Vec<PathBuf>),
     /// Import every version of a file that its Git repository has.
     Git(PathBuf, TableChoice),
-    /// Read a folder with everything in it: a repository, or just files.
+    /// Read the files in a folder. Its history only if there's nothing else.
     Repository(PathBuf),
+    /// Read the folder that's open once more, with or without its history.
+    // Rust: boxed, because one variant shouldn't make all of them large.
+    Again(Box<Again>),
     /// Open a project that was put aside when the app closed.
     Rescued(PathBuf),
+}
+
+/// The folder that's open, to be read once more.
+#[derive(Clone, Debug)]
+pub struct Again {
+    /// Where it is.
+    pub folder: PathBuf,
+    /// Read its history too.
+    pub with_history: bool,
+    /// What stays the same.
+    pub title: String,
+    pub saved_at: Option<PathBuf>,
+    pub rescued: bool,
+    pub view: BTreeMap<String, String>,
 }
 
 /// What decided where the nodes are.
@@ -272,6 +289,8 @@ pub struct Dataset {
     pub extracted: Extracted,
     /// It was put aside when the app closed, and isn't saved yet.
     pub rescued: bool,
+    /// It was open already, and only read once more.
+    pub is_again: bool,
     /// What doesn't fit, if that was looked for.
     pub oddities: Option<Oddities>,
     /// The dependency layers that were found, if any.
@@ -343,62 +362,17 @@ impl Dataset {
                 if let Some(repository) = repository {
                     dataset.set_files(repository);
                     if let Some(files) = &mut dataset.files {
-                        files.source = sources::recall(path);
+                        files.set_source(sources::recall(path));
                     }
-                }
-                dataset.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
-                dataset.extracted = values::restore(&dataset, &view);
-                dataset.restore_point_columns();
-                // Everything after this can go by the links.
-                dataset.view = view;
-                dataset.link_by_boxes();
-                let view = std::mem::take(&mut dataset.view);
-                match view.get("arrangement").map(String::as_str) {
-                    // The file doesn't say who's hidden, but the columns do.
-                    Some("globe") => {
-                        dataset.place_on_globe();
-                    }
-                    Some("axes") => {
-                        dataset.spread = view.get("spread").is_none_or(|v| v != "false");
-                        let along = ["axis x", "axis y", "axis z"].map(|name| {
-                            let text = view.get(name).map_or("flat", String::as_str);
-                            dataset.read_along(text)
-                        });
-                        let places = dataset.places.clone();
-                        dataset.place_on_axes(along, places);
-                    }
-                    Some("folders") if dataset.files.is_some() => dataset.place_in_folders(),
-                    Some("orbits") => {
-                        dataset.place_on_orbits();
-                    }
-                    other => {
-                        if other == Some("scattered") {
-                            dataset.arrangement = Arrangement::Scattered;
-                        }
-                        // Measured again, without the hidden ones.
-                        dataset.move_to(dataset.places.clone());
-                    }
-                }
-                dataset.groups = Groups::restore(&dataset.network, &dataset.summaries, &view);
-                dataset.keys = KeyNodes::restore(&dataset.network, &view);
-                dataset.pins = Pins::restore(&dataset.network, dataset.folders(), &view);
-                dataset.oddities = Oddities::restore(&dataset.network, &view);
-                dataset.layering =
-                    Layering::restore(&dataset.network, dataset.directed_links(), &view);
-                dataset.size_by = view.get("size by").and_then(|name| {
-                    let mut columns = dataset.network.columns.iter();
-                    columns.position(|c| c.name == *name)
-                });
-                dataset.resize();
-                if let Some(base) = view.get("compare with").and_then(|v| v.parse().ok()) {
-                    dataset.compare_with(Some(base));
                 }
                 dataset.saved_at = Some(path.clone());
                 dataset.view = view;
+                dataset.restore();
                 Ok(dataset)
             }
-            Source::File(path) if path.is_dir() => Self::repository(path),
-            Source::Repository(path) => Self::repository(path),
+            Source::File(path) if path.is_dir() => Self::folder(path),
+            Source::Repository(path) => Self::folder(path),
+            Source::Again(again) => Self::again(again),
             Source::File(path) => Self::import(path, &TableChoice::default()),
             Source::Table(path, choice) => Self::import(path, choice),
             Source::Versions(paths) => {
@@ -420,12 +394,88 @@ impl Dataset {
                     dataset.title.clone_from(title);
                 }
                 if let Some(files) = &mut dataset.files {
-                    files.source = dataset.view.get(rescue::FILES).map(PathBuf::from);
+                    files.set_source(dataset.view.get(rescue::FILES).map(PathBuf::from));
                 }
                 dataset.rescued = true;
                 Ok(dataset)
             }
         }
+    }
+
+    /// Bring back how things were being looked at, as `view` says.
+    fn restore(&mut self) {
+        let view = std::mem::take(&mut self.view);
+        self.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
+        self.extracted = values::restore(self, &view);
+        self.restore_point_columns();
+        // Everything after this can go by the links.
+        self.view = view;
+        self.link_by_boxes();
+        let view = std::mem::take(&mut self.view);
+        match view.get("arrangement").map(String::as_str) {
+            // The file doesn't say who's hidden, but the columns do.
+            Some("globe") => {
+                self.place_on_globe();
+            }
+            Some("axes") => {
+                self.spread = view.get("spread").is_none_or(|v| v != "false");
+                let along = ["axis x", "axis y", "axis z"].map(|name| {
+                    let text = view.get(name).map_or("flat", String::as_str);
+                    self.read_along(text)
+                });
+                let places = self.places.clone();
+                self.place_on_axes(along, places);
+            }
+            Some("folders") if self.files.is_some() => self.place_in_folders(),
+            Some("orbits") => {
+                self.place_on_orbits();
+            }
+            other => {
+                if other == Some("scattered") {
+                    self.arrangement = Arrangement::Scattered;
+                }
+                // Measured again, without the hidden ones.
+                self.move_to(self.places.clone());
+            }
+        }
+        self.groups = Groups::restore(&self.network, &self.summaries, &view);
+        self.keys = KeyNodes::restore(&self.network, &view);
+        self.pins = Pins::restore(&self.network, self.folders(), &view);
+        self.oddities = Oddities::restore(&self.network, &view);
+        self.layering = Layering::restore(&self.network, self.directed_links(), &view);
+        self.size_by = view.get("size by").and_then(|name| {
+            let mut columns = self.network.columns.iter();
+            columns.position(|c| c.name == *name)
+        });
+        self.resize();
+        if let Some(base) = view.get("compare with").and_then(|v| v.parse().ok()) {
+            self.compare_with(Some(base));
+        }
+        self.view = view;
+    }
+
+    /// Read a folder that was open before, and look at it the same way.
+    fn again(again: &Again) -> Result<Self, String> {
+        let mut dataset = Self::repository(&again.folder, again.with_history)?;
+        dataset.view.clone_from(&again.view);
+        // These are about files by their number, versions, or where files were.
+        for name in ["selected nodes", "version", "compare with", "camera"] {
+            dataset.view.remove(name);
+        }
+        dataset.restore();
+        match again.view.get("arrangement").map(String::as_str) {
+            Some("links") if !dataset.network_for_places().graph.links().is_empty() => {
+                dataset.arrangement = Arrangement::Links;
+                dataset.needs_layout = true;
+            }
+            Some("links" | "scattered") => dataset.scatter(),
+            _ => {}
+        }
+        dataset.title.clone_from(&again.title);
+        dataset.saved_at.clone_from(&again.saved_at);
+        dataset.rescued = again.rescued;
+        dataset.is_again = true;
+        Ok(dataset)
     }
 
     /// Made-up rows. Three of their numbers decide where they are, and a box says so.
@@ -450,10 +500,10 @@ impl Dataset {
         let mut dataset = Self::new("Solar System".into(), network, positions);
         // The box that makes the links, right after the start.
         let mut filter = Filter::usual();
-        filter.insert_linker(Linker::PointsTo(PointsTo {
+        filter.insert_first(Step::Link(Linker::PointsTo(PointsTo {
             from: "orbits".into(),
             to: String::new(),
-        }));
+        })));
         dataset.view = as_view(&filter);
         dataset.link_by_boxes();
         dataset.place_on_orbits();
@@ -509,9 +559,16 @@ impl Dataset {
         }
     }
 
-    /// Read a repository and place its files by their folders.
-    fn repository(path: &Path) -> Result<Self, String> {
-        let found = da_repo::read(path)?;
+    /// Read the files in a folder. A box can ask for their history, which is only read right
+    /// away if there's nothing else.
+    fn folder(path: &Path) -> Result<Self, String> {
+        let is_bare = da_repo::control(path).is_some_and(|c| c.is_bare);
+        Self::repository(path, is_bare)
+    }
+
+    /// Read the files in a folder, or their history, and place them by their folders.
+    fn repository(path: &Path, with_history: bool) -> Result<Self, String> {
+        let found = da_repo::read(path, with_history)?;
         let problems = Problems {
             count: found.notes.len(),
             messages: found.notes,
@@ -525,7 +582,7 @@ impl Dataset {
         let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
         let mut dataset = Self::with_history(title_of(&path), import, Some(found.repository))?;
         if let Some(files) = &mut dataset.files {
-            files.source = Some(path);
+            files.set_source(Some(path));
         }
         dataset.place_in_folders();
         dataset.needs_layout = false;
@@ -812,6 +869,7 @@ impl Dataset {
             pins: Pins::default(),
             extracted: Extracted::new(),
             rescued: false,
+            is_again: false,
             along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
             } else {
@@ -1575,7 +1633,7 @@ mod tests {
         let mut filter = Filter::usual();
         let without = saved_and_opened(&d, &as_view(&filter), "no-box");
         assert!(without.draw_links.is_empty() && without.places == d.places);
-        filter.insert_linker(same_kind());
+        filter.insert_first(Step::Link(same_kind()));
         let with = saved_and_opened(&d, &as_view(&filter), "box");
         assert_eq!(with.network.graph.links(), d.network.graph.links());
         assert_eq!(with.places, d.places);
@@ -1800,7 +1858,7 @@ mod tests {
         assert_eq!(d.directed_links(), 2);
         assert!(!d.needs_layout);
         assert_eq!(d.parts.len(), 1);
-        assert_eq!(d.parts[0].making.linker, Linker::Imports);
+        assert_eq!(d.parts[0].making.linker, Linker::Code("C and C++".into()));
 
         // Without commits nothing changed together.
         let link = |d: &mut Dataset, linker| {
@@ -1831,5 +1889,103 @@ mod tests {
         assert_eq!(again.shown_folders(), d.shown_folders());
         assert_eq!(again.places, d.places);
         assert_eq!(again.draw_links, d.draw_links);
+    }
+
+    /// Commit everything in a folder.
+    fn commit(folder: &Path, message: &str) {
+        let who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+        let lines = [
+            vec!["init", "-q"],
+            vec!["add", "-A"],
+            [&who[..], &["commit", "-q", "-m", message]].concat(),
+        ];
+        for line in lines {
+            let mut git = std::process::Command::new("git");
+            let status = git.arg("-C").arg(folder).args(line).status();
+            assert!(status.unwrap().success());
+        }
+    }
+
+    #[test]
+    fn a_box_brings_in_the_history_of_a_folder() {
+        let folder = std::env::temp_dir().join(format!("da-again-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+        write("a.ts", "import './b';\n");
+        write("b.ts", "");
+        write("c.py", "import d\n");
+        write("d.py", "");
+        commit(&folder, "One");
+        write("a.ts", "import './b';\n\n");
+        write("b.ts", "\n");
+        commit(&folder, "Two");
+        write("new.txt", "");
+
+        // To begin with it's what's on the disk, with a box for each language.
+        let d = Dataset::load(&Source::File(folder.clone())).unwrap();
+        let has = |d: &Dataset, name: &str| d.network.columns.iter().any(|c| c.name == name);
+        let files = d.files.as_ref().unwrap();
+        assert_eq!((d.node_count(), d.draw_links.len()), (5, 2));
+        assert!(files.system().is_none() && has(&d, "last saved") && !has(&d, "commits"));
+        let steps = |d: &Dataset| -> Vec<Step> {
+            let filter: Filter = toml::from_str(&d.view["node graph"]).unwrap();
+            filter.boxes.into_iter().map(|b| b.step).collect()
+        };
+        let code = |name: &str| Step::Link(Linker::Code(name.into()));
+        let git = Step::History("Git".into());
+        let first = steps(&d);
+        assert!(first.contains(&code("Python")) && first.contains(&code("TypeScript")));
+        assert!(!first.contains(&git));
+        assert_eq!(
+            files.offers(),
+            [git.clone(), code("Python"), code("TypeScript")]
+        );
+
+        // With the history it's what Git knows, and the boxes stay as they were.
+        let again = |d: &Dataset, with_history, arrangement: &str| {
+            let mut view = d.view.clone();
+            view.insert("arrangement".into(), arrangement.into());
+            view.insert("selected nodes".into(), "4".into());
+            let again = Again {
+                folder: folder.clone(),
+                with_history,
+                title: "mine".into(),
+                saved_at: None,
+                rescued: false,
+                view,
+            };
+            Dataset::load(&Source::Again(Box::new(again))).unwrap()
+        };
+        let old = again(&d, true, "folders");
+        let files = old.files.as_ref().unwrap();
+        assert_eq!(
+            (files.system(), files.repository.commits.len()),
+            (Some("Git"), 2)
+        );
+        assert_eq!((old.node_count(), old.draw_links.len()), (4, 2));
+        assert!(has(&old, "commits") && !old.view.contains_key("selected nodes"));
+        assert_eq!((old.title.as_str(), steps(&old)), ("mine", first));
+        assert_eq!(old.arrangement, Arrangement::Folders);
+        let old = again(&d, true, "links");
+        assert!(old.needs_layout && old.arrangement == Arrangement::Links);
+        let back = again(&old, false, "folders");
+        assert_eq!(back.node_count(), 5);
+        assert!(back.files.as_ref().unwrap().system().is_none());
+
+        // Projects from before there was such a box get one for the history they have.
+        let earlier = BTreeMap::from([(crate::links::HAS_LINKS.into(), "true".into())]);
+        let project = saved_and_opened(&old, &earlier, "history");
+        assert!(steps(&project).contains(&git));
+        let mut later = earlier;
+        later.insert(crate::links::HAS_HISTORY.into(), "true".into());
+        let project = saved_and_opened(&old, &later, "without");
+        assert!(!project.view.contains_key("node graph"));
+
+        // Only the history is there, so that's what it opens with.
+        let bare = folder.join(".git");
+        let bare = Dataset::load(&Source::Repository(bare)).unwrap();
+        assert_eq!(bare.node_count(), 4);
+        assert!(steps(&bare).contains(&git));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

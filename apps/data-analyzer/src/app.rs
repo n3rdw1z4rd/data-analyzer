@@ -28,6 +28,7 @@ mod details;
 mod files;
 mod finding;
 mod fourth;
+mod histories;
 mod keys;
 mod layers;
 mod legend;
@@ -113,6 +114,8 @@ pub struct App {
     matching: matching::Matching,
     /// Links for everyone, being worked out.
     linking: linkers::Linking,
+    /// The folder couldn't be read with or without its history, as boxes ask for.
+    history_refused: bool,
     /// An analysis going on in the background.
     finding: finding::Finding,
     /// The tools in the node graph, and which nodes each works on.
@@ -267,6 +270,7 @@ impl App {
             timeline: None,
             matching: matching::Matching::default(),
             linking: linkers::Linking::default(),
+            history_refused: false,
             finding: finding::Finding::default(),
             analyses: analyses::Analyses::default(),
             searching: searching::Searching::default(),
@@ -342,6 +346,9 @@ impl App {
     fn start_loading(&mut self, ctx: &egui::Context, source: Source) {
         self.error = None;
         self.message = None;
+        // Only counts if it goes wrong, and is about the same network then.
+        let is_again = matches!(source, Source::Again(_));
+        self.history_refused = is_again;
         self.opening = match &source {
             Source::File(path) | Source::Table(path, _) | Source::Repository(path) => {
                 Some(path.clone())
@@ -355,6 +362,9 @@ impl App {
                 }
                 Source::Repository(path) => {
                     format!("Can't read the folder {}: {e}", path.display())
+                }
+                Source::Again(again) => {
+                    format!("Can't read the folder {}: {e}", again.folder.display())
                 }
                 Source::Git(path, _) => {
                     format!("Can't read the history of {}: {e}", path.display())
@@ -675,10 +685,14 @@ impl App {
         self.stale = true;
         let view = dataset.view.clone();
         self.matching = matching::Matching::new(&dataset);
-        self.boxes = boxes::Boxes::restore(&view);
-        if dataset.files.is_some() {
-            self.boxes.have_folders(&view);
+        if !dataset.is_again {
+            self.boxes = boxes::Boxes::restore(&view);
+            self.history_refused = false;
+            if dataset.files.is_some() {
+                self.boxes.have_folders(&view);
+            }
         }
+        self.boxes.offers = dataset.files.as_ref().map_or(Vec::new(), |f| f.offers());
         self.linking = linkers::Linking::default();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
@@ -694,10 +708,13 @@ impl App {
             self.boxes.make_room(&da_analysis::filter::Step::FourthAxis);
             self.boxes.settle();
         }
+        let is_again = dataset.is_again;
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
-        self.start_noticing();
+        if !is_again {
+            self.start_noticing();
+        }
         Ok(())
     }
 
@@ -946,6 +963,7 @@ impl eframe::App for App {
         self.update_searches(&ctx);
         self.update_values(&ctx);
         self.update_boxes();
+        self.refresh_history(&ctx);
         self.refresh_links(&ctx);
         self.refresh_analyses(&ctx);
         self.notice_changes(&ctx);

@@ -3,18 +3,8 @@
 use eframe::egui;
 
 use super::{App, styles};
-use crate::dataset::Source;
 
 impl App {
-    /// Load earlier versions of the file that's open.
-    pub(super) fn load_history(&mut self, ctx: &egui::Context) {
-        let Some(d) = &self.dataset else { return };
-        let choice = d.table_choice();
-        if let Some(path) = d.in_git.clone() {
-            self.load(ctx, Source::Git(path, choice));
-        }
-    }
-
     /// Look at another version. Nodes stay where they are.
     pub(super) fn go_to_version(&mut self, version: usize) {
         let Some(d) = &mut self.dataset else { return };

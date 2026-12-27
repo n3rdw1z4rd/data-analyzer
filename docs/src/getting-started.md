@@ -56,7 +56,7 @@ Choose **File > Open…**, drop a file on the window, or give its name on the co
 | File | What it becomes |
 |---|---|
 | `Cargo.lock` | A Rust project's packages. A link means "depends on". |
-| A folder | A repository or any folder with code. Its files become nodes. See [Look into a codebase](#look-into-a-codebase). |
+| A folder | Any folder, with or without version control. Its files become nodes. See [Look into a codebase](#look-into-a-codebase). |
 | `.graphml`, `.gexf`, `.json` | A network from another program. See [Networks from other programs](#networks-from-other-programs). |
 | `.csv`, `.tsv` | A table where each row is a link, or a node |
 | `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | A sheet from Excel or LibreOffice. See [Workbooks and databases](#workbooks-and-databases). |
@@ -157,14 +157,30 @@ aside and offers them back at the next start. A crash or a power cut can still l
 ## Look into a codebase
 
 Choose **File > Open Folder…**, drop a folder on the window, or name one on the command line. Every
-file becomes a node, and files are linked by what they import.
+file becomes a node, just as it is on your disk. Boxes add the rest:
 
-| System | What's needed |
+- **A box for each language**, such as **Rust** or **TypeScript**, links its files to those they import, include, copy or
+  call. They're there from the start. With over four languages, a single **Imports** box does it for all of them.
+- **Git**, **Mercurial**, **Subversion** or **CVS** adds the history: who changed what, and when. Press **Add Git** in
+  the **Start** box, or choose it under **Add**. Then only files that Git keeps are shown, so what was built or
+  ignored is gone. Delete the box or its wire to see the folder as it is again.
+- **Changed Together**, under **Add**, joins files that the same commits keep changing, stronger the more often. It
+  needs a history. Commits with over 30 files are left out, since they say nothing about which belong together.
+
+Adding or removing a history reads the folder again, which can take a while for a large one. Your boxes, pins
+and colours stay. What tools found goes, since it was about other files.
+
+**Add** lists only the system and the languages that the folder has. If you open a folder inside a repository, its
+history is only about that folder. Hidden folders and those like `node_modules` and `target` are left out, except for files that
+the history has.
+
+| History | What's needed |
 |---|---|
 | Git, Mercurial, Subversion | A clone or working copy, and the program itself (`git`, `hg`, `svn`) |
 | Subversion on a server | A working copy. Imports are only known for the latest version. |
 | CVS, RCS | The repository's own folder, with the files that end in `,v`. No program is needed. |
-| None | Any folder. There's only the present then. |
+
+If there's only the history and no files, as on a server, the box is there from the start.
 
 Nothing in a repository is run or changed.
 
@@ -175,15 +191,11 @@ Nothing in a repository is run or changed.
   that lead out of it stand out. Its card counts those links. **More** lists the folders and
   files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
   **What needs it** follow the links of all its files. You can pin a folder and write a note, too.
-- **Two boxes make links.** **Imports**, which is there from the start, runs from a file to those it imports,
-  includes, copies or calls. **Changed Together**, under **Add**, joins files that the same commits keep changing, stronger
-  the more often. Commits with over 30 files are left out, since they say nothing about
-  which belong together.
-- **Hidden pairs**, in the **Folder** box, change together although neither imports the other. Click one to see
+- **Hidden pairs**, in the **Folder** box once there's a history, change together although neither imports the other. Click one to see
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
-- **Play**, in the **4th Axis** box, replays the history by day, week, month or longer,
+- **Play**, in the **4th Axis** box, which comes with a history, replays it by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 #### What's known about a file
@@ -191,13 +203,13 @@ Nothing in a repository is run or changed.
 | | Details |
 |---|---|
 | Any file | area, folder, type, lines, size in bytes |
-| In a repository | commits, people, created, last changed, main author (who changed it most often), last author |
-| In a plain folder | created, last saved, owner, permissions |
+| With a history | commits, people, created, last changed, main author (who changed it most often), last author |
+| Without one | created, last saved, owner, permissions |
 
 Use them like any other column: search, sort, filter, colour, size, or put them on an axis.
 
-In a repository these come from its history, since the disk only knows when a file was fetched.
-"Created" is the first commit that has the file. In a plain folder a date can also be **time**, in
+With a history the dates come from that, since the disk only knows when a file was fetched.
+"Created" is then the first commit that has the file. Without one, a date can also be **time**, in
 a **4th Axis** box, to replay how it filled up. Windows doesn't tell the owner, and some
 disks don't know when a file was created.
 
@@ -301,7 +313,8 @@ links go. Choose one under **Add**:
 | **Links in the File** | What the file links. It's there from the start if the file has any. |
 | **Points to Another Row** | A row to the one it names, like an employee whose `manager` is another row's name, or whose `manager_id` is another row's `id` |
 | **Same Detail** | Nodes with something in common, or nearly: the same city, or dates within a day |
-| **Imports** | Files of a repository to those they import |
+| **Rust**, **TypeScript** and other languages | Files in that language to those they import |
+| **Imports** | The same for every language at once |
 | **Changed Together** | Files that the same commits keep changing |
 
 - **Several can work side by side.** Put one after the other. When two boxes link the same pair, it gets one link,
@@ -445,13 +458,14 @@ and passes on others, and shows how many. The network changes as you build.
 |---|---|
 | **Start** | Says what's open, and begins with **Everything**, the **Selection** or the nodes with **Pins**: each has its own dot |
 | **Filter** | Keeps nodes by name, number of links, or any detail. Dates can be a year, a month or a day. |
-| **Folder** | Keeps the files in a folder of a repository, and lists its folders to choose from |
+| **Folder** | Keeps the files in one folder, and lists all folders to choose from |
+| **Git**, **Mercurial**, **Subversion**, **CVS** | Brings in the [history of the open folder](#look-into-a-codebase) |
 | **Search** | Keeps files with some [text in them](#search-inside-files) |
 | **Near Selection** | Keeps the selected node and what's linked to it, and follows as you select others |
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
-| **Links in the File**, **Points to Another Row**, **Same Detail**, **Imports**, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
+| **Links in the File**, **Points to Another Row**, **Same Detail**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
 | **To Values** | Reads the [numbers in text](#numbers-in-text), like x and y from `Point(12.5, -3)` |
 | **To Time** | Reads [dates and times in text](#dates-and-times-in-text) |
 | **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
@@ -523,8 +537,8 @@ Files with that text pass on, and the others fade.
 Each line is searched by itself, so nothing is found that goes on on the next one. Files that aren't
 text or are larger than 2 MB are left out, and **Show All** says how many.
 
-In a repository it searches what's been committed, up to the latest commit that was there when you opened it,
-also while you look at an earlier version. In a plain folder it searches the files as they were when
+With a history it searches what's been committed, up to the latest commit that was there when it was read,
+also while you look at an earlier version. Without one it searches the files as they were when
 you first searched.
 
 A project doesn't say where its files are, since you may give it to others. The app remembers

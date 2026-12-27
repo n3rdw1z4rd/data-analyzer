@@ -1,4 +1,4 @@
-//! A plain folder, without any version control. Old code often has none.
+//! A folder as it is on the disk, whether or not there's version control.
 
 use std::collections::HashMap;
 use std::fs::Metadata;
@@ -167,9 +167,5 @@ impl Source for Folder {
             }
         }
         Ok(())
-    }
-
-    fn notes(&self) -> Vec<String> {
-        vec!["There's no version control here, so only the files as they are now.".into()]
     }
 }

@@ -21,6 +21,8 @@ use crate::versions::Versions;
 
 /// The only sign in a project of boxes that make links, which older ones don't have.
 pub const HAS_LINKS: &str = "node graph has links";
+/// The same for boxes that read a history.
+pub const HAS_HISTORY: &str = "node graph has history";
 /// How far apart times may be, in seconds, and what to call that.
 pub const GAPS: [(f64, &str); 9] = [
     (0.0, "the same moment"),
@@ -74,7 +76,13 @@ impl Wanted {
         let network = self.network;
         if let Some(v) = self.versions {
             let repository = v.repository.as_deref();
-            let linked = link_versions(&v.own, self.own.undirected, repository, &self.makings);
+            let linked = link_versions(
+                &v.history.names,
+                &v.own,
+                self.own.undirected,
+                repository,
+                &self.makings,
+            );
             let new = if linked.links == v.history.links {
                 New::Nothing
             } else {
@@ -259,6 +267,9 @@ impl Dataset {
         if !self.view.contains_key(HAS_LINKS) {
             self.add_linkers();
         }
+        if !self.view.contains_key(HAS_HISTORY) {
+            self.add_history();
+        }
         let filter = self.view.get("node graph").and_then(|t| older::read(t));
         let filter = filter.filter(|f| f.check().is_ok()).unwrap_or_default();
         let network = self.network_for_places();
@@ -284,6 +295,8 @@ impl Dataset {
 
     /// Put boxes for the links that are there into `view`.
     fn add_linkers(&mut self) {
+        // Nobody has looked at it yet.
+        let is_new = self.view.is_empty();
         // Older projects kept links from a rule after those from the file.
         let first = self.view.remove("rule links from");
         let first = first.and_then(|n| n.parse::<usize>().ok());
@@ -303,33 +316,34 @@ impl Dataset {
         let wires = self.view.remove("wires");
         let has_own = !self.own.links.is_empty() || !self.own_versions.is_empty();
         let own = match (&self.files, wires.as_deref()) {
-            (Some(_), Some("together")) => Some(Linker::Together),
-            (Some(_), _) => Some(Linker::Imports),
-            _ => has_own.then_some(Linker::File),
+            (Some(files), _) if is_new => files.linkers(&self.network.names),
+            (Some(_), Some("together")) => vec![Linker::Together],
+            (Some(_), _) => vec![Linker::Imports],
+            _ => has_own.then_some(Linker::File).into_iter().collect(),
         };
         self.view.insert(HAS_LINKS.into(), "true".into());
-        if own.is_none() && same.is_none() {
-            return;
+        if !own.is_empty() || same.is_some() {
+            self.edit_boxes(|filter| add_to(filter, own, same));
         }
+    }
+
+    /// Put a box for the history that was read into `view`, which nobody asked for in older
+    /// projects.
+    fn add_history(&mut self) {
+        self.view.insert(HAS_HISTORY.into(), "true".into());
+        let system = self.files.as_ref().and_then(|f| f.system());
+        if let Some(system) = system.map(String::from) {
+            self.edit_boxes(|filter| filter.insert_first(Step::History(system)));
+        }
+    }
+
+    /// Change the boxes in `view`, or the usual ones if it has none.
+    fn edit_boxes(&mut self, edit: impl FnOnce(&mut Filter)) {
         let filter = self.view.get("node graph").and_then(|t| older::read(t));
         let filter = filter.filter(|f| f.check().is_ok());
         let is_new = filter.is_none();
         let mut filter = filter.unwrap_or_else(Filter::usual);
-        if let Some(same) = same {
-            // The box that made them, if it's still there.
-            let linker = filter.boxes.iter_mut().find_map(|b| match &mut b.step {
-                Step::Link(Linker::Same(old)) => Some(old),
-                _ => None,
-            });
-            match linker {
-                Some(old) => *old = same,
-                None => filter.insert_linker(Linker::Same(same)),
-            }
-        }
-        // Each goes right after the start, so this one comes first.
-        if let Some(own) = own {
-            filter.insert_linker(own);
-        }
+        edit(&mut filter);
         if let Ok(text) = toml::to_string(&filter) {
             self.view.insert("node graph".into(), text);
         }
@@ -353,6 +367,25 @@ impl Dataset {
         nodes.sort_unstable();
         nodes.dedup();
         nodes
+    }
+}
+
+/// Add boxes for a file's own links, in this order, and for those that a rule made.
+fn add_to(filter: &mut Filter, own: Vec<Linker>, same: Option<Same>) {
+    if let Some(same) = same {
+        // The box that made them, if it's still there.
+        let linker = filter.boxes.iter_mut().find_map(|b| match &mut b.step {
+            Step::Link(Linker::Same(old)) => Some(old),
+            _ => None,
+        });
+        match linker {
+            Some(old) => *old = same,
+            None => filter.insert_first(Step::Link(Linker::Same(same))),
+        }
+    }
+    // Each goes right after the start, so the first one goes in last.
+    for own in own.into_iter().rev() {
+        filter.insert_first(Step::Link(own));
     }
 }
 
