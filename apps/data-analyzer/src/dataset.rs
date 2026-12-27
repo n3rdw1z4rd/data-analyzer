@@ -131,6 +131,8 @@ pub enum Arrangement {
 pub enum Along {
     /// Nothing: they're all level.
     Flat,
+    /// Nothing either, but they're spread out.
+    Random,
     /// Their links.
     Links,
     /// A column.
@@ -151,6 +153,8 @@ pub struct Lane {
     at: Vec<Option<f32>>,
     /// It goes this far either side of the middle.
     pub half: f32,
+    /// Where the other axes cross it, from -1 to 1.
+    origin: f32,
     /// Places worth marking, from -1 to 1, and their labels.
     pub ticks: Vec<(f32, String)>,
 }
@@ -964,6 +968,7 @@ impl Dataset {
             self.lanes[i] = axis.map(|axis| Lane {
                 title: self.title_along(along[i]),
                 ticks: axis.ticks(),
+                origin: axis.origin(),
                 at: axis.at,
                 half: halves[i],
             });
@@ -1002,6 +1007,7 @@ impl Dataset {
     fn title_along(&self, along: Along) -> String {
         match along {
             Along::Flat => "flat".into(),
+            Along::Random => "random".into(),
             Along::Links => "links".into(),
             Along::Column { column, part, log } => {
                 let name = &self.network.columns[column].name;
@@ -1018,11 +1024,19 @@ impl Dataset {
     /// Put nodes in line with the axes, keeping `places` only in the directions
     /// that come from links.
     pub fn along_axes(&self, mut places: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+        let half = self.half_size();
+        for i in (0..3).filter(|&i| self.along[i] == Along::Random) {
+            // Each direction has its own seed, or nodes would end up on a diagonal.
+            let line = place::at_random(places.len(), i as u64);
+            for (place, at) in places.iter_mut().zip(line) {
+                place[i] = at * half;
+            }
+        }
         for (node, place) in places.iter_mut().enumerate() {
             for i in 0..3 {
                 match (&self.lanes[i], self.along[i]) {
                     (Some(lane), _) => place[i] = lane.at[node].map_or(0.0, |at| at * lane.half),
-                    (None, Along::Links) => {}
+                    (None, Along::Links | Along::Random) => {}
                     (None, _) => place[i] = 0.0,
                 }
             }
@@ -1044,10 +1058,10 @@ impl Dataset {
         (0.35 * (self.network.names.len() as f32).sqrt()).clamp(15.0, 400.0)
     }
 
-    /// Where the axes meet: the low end of each.
-    pub fn corner(&self) -> [f32; 3] {
+    /// Where the axes meet: at zero, or as near to it as they get.
+    pub fn origin(&self) -> [f32; 3] {
         std::array::from_fn(|i| match (&self.lanes[i], self.along[i]) {
-            (Some(lane), _) => -lane.half,
+            (Some(lane), _) => lane.origin * lane.half,
             (None, Along::Links) => self.lowest[i],
             _ => 0.0,
         })
@@ -1072,6 +1086,7 @@ impl Dataset {
     pub fn write_along(&self, along: Along) -> String {
         match along {
             Along::Flat => "flat".into(),
+            Along::Random => "random".into(),
             Along::Links => "links".into(),
             Along::Column { column, part, log } => {
                 let name = &self.network.columns[column].name;
@@ -1083,8 +1098,10 @@ impl Dataset {
 
     /// The reverse of [`Self::write_along`]. Anything senseless is flat.
     pub fn read_along(&self, text: &str) -> Along {
-        if text == "links" {
-            return Along::Links;
+        match text {
+            "links" => return Along::Links,
+            "random" => return Along::Random,
+            _ => {}
         }
         let parts: Vec<&str> = text.splitn(4, '|').collect();
         let ["column", part, scale, name] = parts[..] else {
@@ -1217,14 +1234,17 @@ impl Dataset {
         if self.arrangement != Arrangement::Axes {
             return Vec::new();
         }
-        let corner = self.corner();
+        let origin = self.origin();
         let lanes = self.lanes.iter().enumerate();
-        let ends = lanes.filter_map(|(i, lane)| {
-            let mut end = corner;
-            end[i] = lane.as_ref()?.half * 1.1;
-            Some(Vec3::from(end))
+        let lanes = lanes.filter_map(|(i, lane)| Some((i, lane.as_ref()?.half)));
+        let ends = lanes.flat_map(|(i, half)| {
+            [-1.1, 1.1].map(|end| {
+                let mut place = origin;
+                place[i] = end * half;
+                Vec3::from(place)
+            })
         });
-        ends.chain([Vec3::from(corner)]).collect()
+        ends.collect()
     }
 
     /// Where a node is, in the three dimensions that are shown.
@@ -1376,9 +1396,10 @@ mod tests {
         assert_eq!(d.place(1), Vec3::new(0.0, half, 0.0));
         assert_eq!(d.place(2), Vec3::new(half, -half, 0.0));
         assert_eq!(d.hidden, [false, false, false, true]);
-        assert_eq!(d.corner(), [-half, -half, 0.0]);
+        assert_eq!(d.origin(), [-half, -half, 0.0]);
+        assert_eq!(d.axis_ends().len(), 4);
         // What's saved can be read back.
-        for a in along.into_iter().chain([Along::Links]) {
+        for a in along.into_iter().chain([Along::Links, Along::Random]) {
             assert_eq!(d.read_along(&d.write_along(a)), a);
         }
         assert_eq!(d.read_along("column||even|gone"), Along::Flat);
@@ -1404,6 +1425,47 @@ mod tests {
         d.spread = false;
         d.place_on_axes(along, d.positions.clone());
         assert_eq!(d.place(0), d.place(3));
+    }
+
+    #[test]
+    fn axes_meet_at_zero() {
+        // The sample has numbers on both sides of zero.
+        let mut d = Dataset::load(&Source::Sample(Sample::default())).unwrap();
+        let along = ["int1", "int2", "float1"].map(|name| column(&d, name, false));
+        d.spread = false;
+        d.place_on_axes(along, d.positions.clone());
+        let origin = d.origin();
+        // Nodes just above zero are just above where the axes meet.
+        for (i, name) in ["int1", "int2", "float1"].into_iter().enumerate() {
+            let column = d.network.columns.iter().find(|c| c.name == name).unwrap();
+            let Values::Number(numbers) = &column.values else {
+                unreachable!("{name} has numbers");
+            };
+            for (number, place) in numbers.iter().zip(&d.positions) {
+                let is_above = number.unwrap() > 0.0;
+                assert_eq!(is_above, place[i] > origin[i], "{name}: {number:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn any_direction_can_be_random() {
+        let mut d = towns();
+        let along = [Along::Random, column(&d, "size", false), Along::Random];
+        d.place_on_axes(along, d.positions.clone());
+        let half = d.half_size();
+        for node in 0..3 {
+            let place = d.place(node);
+            assert!(place.abs().max_element() <= half);
+            assert_ne!(place.x, place.z);
+        }
+        assert_ne!(d.place(0).x, d.place(1).x);
+        assert_eq!((d.place(0).y, d.place(2).y), (-half, half));
+        assert_eq!(d.origin(), [0.0, -half, 0.0]);
+        // Doing it again changes nothing.
+        let before = d.positions.clone();
+        d.place_on_axes(along, before.clone());
+        assert_eq!(d.positions, before);
     }
 
     #[test]

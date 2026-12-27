@@ -311,7 +311,8 @@ links go. Choose one under **Add**:
 - **All tools and filters see the links**, wherever they are in the graph. So a box that makes links can't come after one
   that depends on links, such as **Near Selection** or a filter on what a tool found. It then says so.
 - **The card of a node** lists its links by the box that makes them. In the **Table**, the columns that count links come
-  last, in a weaker colour, because they aren't in your data.
+  last, in a weaker colour, because they aren't in your data. So do details that a box worked out, with its name
+  next to them. Each row has the colour of its node.
 
 About **Same Detail**:
 
@@ -562,7 +563,12 @@ In the node graph, choose **along axes** in the **Layout** box. Each of x, y and
 
 - **from links**: linked nodes pull together
 - **flat**: every node is level
+- **random**: nodes are spread out, which means nothing but keeps them apart. The same nodes always go to the same
+  places.
 - **any column**, with its values marked along a line
+
+The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
+words, where it begins.
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
 a timeline. For places on Earth, **on a globe** and **on a flat map** set all three at once.

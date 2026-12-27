@@ -164,6 +164,14 @@ impl Dataset {
         }
     }
 
+    /// What the box that made a column is called. `None` for those of the data itself.
+    pub fn made_by(&self, column: &str) -> Option<&'static str> {
+        let found = self.extracted.iter();
+        let mut found = found.filter(|(_, made)| made.iter().any(|name| name == column));
+        let read = found.next().map(|((reading, _), _)| reading.title());
+        read.or_else(|| self.maker(column).map(title))
+    }
+
     /// The tool that added a column.
     pub fn maker(&self, column: &str) -> Option<Analysis> {
         let place = self.network.columns.iter().position(|c| c.name == column)?;

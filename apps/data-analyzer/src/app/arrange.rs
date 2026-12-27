@@ -203,10 +203,10 @@ impl App {
             let (at, _) = self.camera.to_screen(place.into(), size)?;
             Some(rect.min + egui::vec2(at.x, at.y))
         };
-        let grey = egui::Color32::from_gray(150);
-        let line = egui::Stroke::new(1.0, egui::Color32::from_gray(90));
+        let grey = egui::Color32::from_gray(200);
+        let line = egui::Stroke::new(1.5, egui::Color32::from_gray(150));
         let font = egui::FontId::monospace(11.0);
-        let corner = d.corner();
+        let origin = d.origin();
         let mut taken: Vec<egui::Rect> = Vec::new();
         let mut write = |at: egui::Pos2, text: &str, colour| {
             let text = painter.layout_no_wrap(text.to_string(), font.clone(), colour);
@@ -220,7 +220,7 @@ impl App {
         };
         let lanes = || d.lanes.iter().enumerate();
         let along = |i: usize, value: f32| {
-            let mut place = corner;
+            let mut place = origin;
             place[i] = value;
             place
         };
@@ -235,7 +235,13 @@ impl App {
                     painter.line_segment([a, b], line);
                 }
             }
-            if let Some(end) = on_screen(along(i, lane.half * 1.12)) {
+            // At the end that's away from where they all meet.
+            let far = if origin[i] > 0.5 * lane.half {
+                -1.12
+            } else {
+                1.12
+            };
+            if let Some(end) = on_screen(along(i, lane.half * far)) {
                 write(end, &lane.title, egui::Color32::WHITE);
             }
         }
@@ -243,11 +249,16 @@ impl App {
             let Some(lane) = lane else { continue };
             for (at, text) in &lane.ticks {
                 let on_line = along(i, at * lane.half);
-                // Labels go a little outside, away from the nodes.
+                // Labels go a little to the side of the line.
                 let mut outside = on_line;
-                for (k, value) in outside.iter_mut().enumerate() {
-                    if k != i {
-                        *value *= 1.06;
+                for (k, other) in lanes() {
+                    if let (true, Some(other)) = (k != i, other) {
+                        let side = if origin[k] > 0.5 * other.half {
+                            0.06
+                        } else {
+                            -0.06
+                        };
+                        outside[k] += side * other.half;
                     }
                 }
                 if let (Some(a), Some(b)) = (on_screen(on_line), on_screen(outside)) {

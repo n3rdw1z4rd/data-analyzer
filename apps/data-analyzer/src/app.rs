@@ -807,7 +807,10 @@ impl App {
             [] => &self.several.nodes[..],
             one => one,
         };
-        let events = table.show(ui, &d.network, selected, &about, |ui, more| {
+        // Only nodes that aren't faded have a row.
+        let colouring = &self.colouring;
+        let colour_of = |node: u32| given_colour(d, colouring, node);
+        let events = table.show(ui, &d.network, selected, &about, colour_of, |ui, more| {
             work.bar(ui, more);
         });
         if events.search_changed {
@@ -828,11 +831,16 @@ impl App {
 
 /// A node's colour, unless a search or the node graph fades it.
 fn colour_of(dataset: &Dataset, colouring: &Colouring, table: &Table, node: u32) -> [u8; 3] {
-    let given = dataset.effect.colours.get(node as usize).copied().flatten();
     match table.finds(node) {
-        true => given.unwrap_or_else(|| colouring.of(node)),
+        true => given_colour(dataset, colouring, node),
         false => FADED,
     }
+}
+
+/// The colour a box gives a node, or else the one that the legend explains.
+fn given_colour(dataset: &Dataset, colouring: &Colouring, node: u32) -> [u8; 3] {
+    let given = dataset.effect.colours.get(node as usize).copied().flatten();
+    given.unwrap_or_else(|| colouring.of(node))
 }
 
 /// How each node looks: its size, its colour unless a search fades it, and a mark if

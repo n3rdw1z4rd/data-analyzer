@@ -28,6 +28,14 @@ pub enum Reading {
 impl Reading {
     const ALL: [Self; 2] = [Self::Numbers, Self::Times];
 
+    /// What its box is called.
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::Numbers => "To Values",
+            Self::Times => "To Time",
+        }
+    }
+
     /// Where a project says which columns are from such boxes.
     fn key(self) -> &'static str {
         match self {
