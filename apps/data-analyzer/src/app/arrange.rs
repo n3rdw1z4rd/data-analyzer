@@ -100,6 +100,7 @@ impl App {
         let from = d.positions.clone();
         if d.place_on_globe() {
             self.layout = None;
+            self.turn = None;
             self.camera.face(d.centre);
             self.start_moving(from);
         }
@@ -128,6 +129,7 @@ impl App {
         let is_flat = along[2] == Along::Flat;
         if d.arrangement != Arrangement::Axes || was_flat != is_flat {
             // Flat pictures are best seen from the front.
+            self.turn = None;
             (self.camera.yaw, self.camera.pitch) = if is_flat { (0.0, 0.0) } else { (0.5, -0.3) };
         }
         let from = d.positions.clone();

@@ -1,27 +1,26 @@
-//! The Work Panel: the network, the table and the node graph, at any side of the window.
+//! The Work Panel: the node graph and the table, at any side of the window.
 
 use eframe::egui;
 
 use super::App;
+use super::analyses::Listed;
 use super::panel::{CORNER, corner_button};
 use crate::rescue;
 
 /// What the panel shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Tab {
-    Network,
-    Table,
     #[default]
     Graph,
+    Table,
 }
 
 impl Tab {
     /// All of them, from left to right.
-    pub const ALL: [Tab; 3] = [Tab::Network, Tab::Table, Tab::Graph];
+    pub const ALL: [Tab; 2] = [Tab::Graph, Tab::Table];
 
     pub fn title(self) -> &'static str {
         match self {
-            Tab::Network => "Network",
             Tab::Table => "Table",
             Tab::Graph => "Node Graph",
         }
@@ -194,6 +193,12 @@ impl App {
         self.work.shown = true;
     }
 
+    /// Show a list beside the node graph.
+    pub(super) fn show_list(&mut self, listed: Listed) {
+        self.analyses.listed = Some(listed);
+        self.show_tab(Tab::Graph);
+    }
+
     /// The panel at its side of the window. It keeps a size of its own for each side.
     pub(super) fn work_panel(&mut self, ui: &mut egui::Ui) {
         let dock = self.work.dock;
@@ -240,38 +245,8 @@ impl App {
         match self.work.tab {
             Tab::Table if self.table.is_some() => self.table(ui),
             Tab::Graph if self.dataset.is_some() => self.graph(ui),
-            tab => {
-                self.work.bar(ui, |_| {});
-                ui.add_space(4.0);
-                if tab == Tab::Network && self.dataset.is_some() {
-                    self.network_tab(ui);
-                }
-            }
+            _ => self.work.bar(ui, |_| {}),
         }
-    }
-
-    /// What's open, its details and the pins: side by side, or below each other if the
-    /// panel is narrow.
-    fn network_tab(&mut self, ui: &mut egui::Ui) {
-        let titles = ["This network", "Details of each node", "Pins and notes"];
-        if ui.available_width() < NARROW {
-            egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-                ui.strong(titles[0]);
-                self.network_section(ui);
-                ui.separator();
-                ui.strong(titles[1]);
-                self.columns_section(ui);
-                ui.separator();
-                ui.strong(titles[2]);
-                self.pins_section(ui);
-            });
-            return;
-        }
-        ui.columns_const(|[about, details, pins]| {
-            column(about, "about", titles[0], |ui| self.network_section(ui));
-            column(details, "details", titles[1], |ui| self.columns_section(ui));
-            column(pins, "pins", titles[2], |ui| self.pins_section(ui));
-        });
     }
 
     /// Which version or moment is shown, as a way to where that's changed.
@@ -311,15 +286,6 @@ fn split_in_half(ctx: &egui::Context, panel: egui::Id, dock: Dock) {
         ctx.data_mut(|data| data.insert_persisted(panel, state));
         ctx.request_repaint();
     }
-}
-
-/// One of the columns of a tab, which scrolls by itself.
-fn column(ui: &mut egui::Ui, id: &str, title: &str, content: impl FnOnce(&mut egui::Ui)) {
-    ui.label(egui::RichText::new(title).strong());
-    egui::ScrollArea::both()
-        .id_salt(id)
-        .auto_shrink(false)
-        .show(ui, content);
 }
 
 #[cfg(test)]

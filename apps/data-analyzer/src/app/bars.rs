@@ -3,8 +3,8 @@
 use eframe::egui;
 
 use super::App;
+use super::analyses::Listed;
 use super::rule::with_commas;
-use super::work::Tab;
 use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::LayoutJob;
 
@@ -71,7 +71,7 @@ impl App {
             }
         });
         if show_problems {
-            self.show_tab(Tab::Network);
+            self.show_list(Listed::Problems);
         }
     }
 }

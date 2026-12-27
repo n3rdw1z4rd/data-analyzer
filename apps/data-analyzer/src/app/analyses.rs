@@ -67,6 +67,10 @@ pub(super) enum Listed {
     Differences,
     /// Files that change together, though neither imports the other.
     HiddenPairs,
+    /// Every pin, with its note.
+    Pins,
+    /// What looked wrong in the file.
+    Problems,
     Tool(Analysis),
     /// The lines that a box found in files.
     Search(NodeId),

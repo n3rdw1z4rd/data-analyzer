@@ -112,6 +112,33 @@ impl OrbitCamera {
         }
     }
 
+    /// The yaw and pitch to look at the focus from this side. From right above or below,
+    /// it stays turned about as it is.
+    pub fn from_side(&self, side: Vec3) -> (f32, f32) {
+        let mut camera = *self;
+        camera.face(side);
+        if side.x == 0.0 && side.z == 0.0 {
+            let quarter = std::f32::consts::FRAC_PI_2;
+            camera.yaw = (self.yaw / quarter).round() * quarter;
+        }
+        (camera.yaw, camera.pitch)
+    }
+
+    /// Turn toward a yaw and pitch the short way round, as smoothly as [`Self::approach`].
+    /// Returns whether it has arrived.
+    pub fn turn(&mut self, yaw: f32, pitch: f32, dt: f32) -> bool {
+        use std::f32::consts::{PI, TAU};
+        let part = 1.0 - (-GLIDE_SPEED * dt).exp();
+        let way = (yaw - self.yaw + PI).rem_euclid(TAU) - PI;
+        self.yaw += way * part;
+        self.pitch += (pitch - self.pitch) * part;
+        let close = (way * (1.0 - part)).abs() < 1e-3 && (self.pitch - pitch).abs() < 1e-3;
+        if close {
+            (self.yaw, self.pitch) = (yaw, pitch);
+        }
+        close
+    }
+
     /// Glide toward another focus and distance, fast at first and then slowing
     /// down. `dt` is in seconds. Returns whether it has arrived.
     pub fn approach(&mut self, focus: Vec3, distance: f32, dt: f32) -> bool {
@@ -291,6 +318,31 @@ mod tests {
         assert!((c.eye().normalize() - place.normalize()).length() < 1e-4);
         c.face(Vec3::ZERO);
         assert!((c.eye().normalize() - place.normalize()).length() < 1e-4);
+    }
+
+    #[test]
+    fn turns_to_a_side_the_short_way() {
+        let mut c = OrbitCamera {
+            yaw: 3.0,
+            ..Default::default()
+        };
+        let side = Vec3::new(-0.5, 0.0, -1.0);
+        let (yaw, pitch) = c.from_side(side);
+        let mut turned = 0.0;
+        for _ in 0..1_000 {
+            let before = c.yaw;
+            let there = c.turn(yaw, pitch, 0.016);
+            if there {
+                break;
+            }
+            turned += (c.yaw - before).abs();
+        }
+        assert!(turned < 0.7, "{turned}");
+        assert!((c.eye().normalize() - side.normalize()).length() < 1e-4);
+        // From above, it keeps to the nearest quarter turn.
+        c.yaw = 1.7;
+        let (yaw, pitch) = c.from_side(Vec3::Y);
+        assert_eq!((yaw, pitch), (std::f32::consts::FRAC_PI_2, -MAX_PITCH));
     }
 
     #[test]

@@ -18,7 +18,7 @@ use super::files::FolderBox;
 use super::legend::Entry;
 use super::rule::with_commas;
 use super::searching::Searching;
-use crate::dataset::{Along, Arrangement, Dataset};
+use crate::dataset::{Along, Arrangement, Dataset, Source};
 use crate::timeline::Timeline;
 
 /// What decides the nodes' colours.
@@ -60,6 +60,10 @@ pub(super) enum Wish {
     List(Listed),
     /// Load earlier versions of the file.
     LoadHistory,
+    /// Open something, or read it another way.
+    Load(Source),
+    /// Take out the links that a rule made.
+    RemoveRuleLinks,
     /// Play the versions, or pause.
     PlayVersions,
     /// How many seconds playing them takes.
@@ -401,6 +405,12 @@ impl App {
                 self.analyses.listed = (!is_open).then_some(listed);
             }
             Wish::LoadHistory => self.load_history(ctx),
+            Wish::Load(source) => self.load(ctx, source),
+            Wish::RemoveRuleLinks => {
+                if !self.rule.is_busy() {
+                    self.start_rule(ctx, true);
+                }
+            }
             Wish::PlayVersions => self.play_versions(),
             Wish::PlayVersionsIn(seconds) => {
                 if let Some(v) = self.dataset.as_mut().and_then(|d| d.versions.as_mut()) {
