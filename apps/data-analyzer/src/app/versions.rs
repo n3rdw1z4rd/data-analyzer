@@ -29,9 +29,9 @@ impl App {
     /// Load earlier versions of the file that's open.
     pub(super) fn load_history(&mut self, ctx: &egui::Context) {
         let Some(d) = &self.dataset else { return };
-        let rows = d.table.as_ref().map(|(_, rows)| *rows);
+        let choice = d.table_choice();
         if let Some(path) = d.in_git.clone() {
-            self.load(ctx, Source::Git(path, rows));
+            self.load(ctx, Source::Git(path, choice));
         }
     }
 

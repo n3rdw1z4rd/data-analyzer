@@ -15,6 +15,8 @@ A Linux build, and sometimes macOS and Windows ones, is also attached to each ru
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
 Downloading it needs a GitHub account.
 
+To have it in your Applications folder, with its own icon, see [Packages](packages.md).
+
 To install it like any other app, with its own icon, see [Packages](packages.md).
 
 ## Find your way around
@@ -57,6 +59,8 @@ Choose **File > Open…**, drop a file on the window, or give its name on the co
 | A folder | A repository or any folder with code. Its files become nodes. See [Look into a codebase](#look-into-a-codebase). |
 | `.graphml`, `.gexf`, `.json` | A network from another program. See [Networks from other programs](#networks-from-other-programs). |
 | `.csv`, `.tsv` | A table where each row is a link, or a node |
+| `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | A sheet from Excel or LibreOffice. See [Workbooks and databases](#workbooks-and-databases). |
+| `.db`, `.db3`, `.sqlite`, `.sqlite3` | A table from an SQLite database |
 | `.network` | A project you saved |
 
 ### Networks from other programs
@@ -113,6 +117,30 @@ With coordinates, nodes go on a globe, and those without any are hidden and coun
 Without coordinates they're scattered at random, so their places mean nothing yet.
 
 If the app guesses wrong about links or nodes, change **Each row is** in the **Network** tab.
+
+### Workbooks and databases
+
+These can hold several tables, and the app opens one at a time: the one with most rows, not counting
+those with only one or two columns. Choose another under **This sheet** or **This table** in the
+**Network** tab. From there on it's a table like any other.
+
+In a workbook:
+
+- **Titles above the headings** are left out, and so are empty rows and columns.
+- **Formulas** give the result that was saved with them. Errors like `#DIV/0!` count as missing.
+- **Times without a date** and durations are text, like `26:03:00`.
+- **Hidden sheets** aren't opened by themselves, but you can choose them.
+- Workbooks with a password can't be read. From Numbers, export to Excel first.
+
+In a database:
+
+- **Views** can be chosen too.
+- **Binary values**, such as pictures, are left out and counted.
+- **A table that connects two others**, like songs and playlists, gets a node per row. As links, song 1
+  and playlist 1 would become the same node.
+- The file is never changed.
+
+Rows are numbered from the first one below the headings.
 
 **Save** keeps the network, its layout and your view in one `.network` file. That's a
 SQLite database, so other tools can read it too.
@@ -406,6 +434,24 @@ and passes on others, and shows how many. The network changes as you build.
 | **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
+
+### Several tests in one filter
+
+**+** in the corner of a **Filter** box adds another test to it. A node has to pass all of them, like
+"name contains `src/`" **and** "name does not contain `test/`". Click **and** to make it **or**: then one is
+enough. That goes for the whole box, so for a mix of both, use several boxes.
+
+### Colour what passes a box
+
+Boxes that can leave nodes out or add some have a ring next to their ×. Click it to choose a colour for
+the nodes the box passes on. Its wire gets that colour too, and the legend says which box it's from.
+
+- **Several boxes with a colour:** a node gets that of the last box it passes along the wires.
+- **Nodes left out further on** still fade or disappear.
+- **To colour without leaving anything out**, don't lead the box to **Result**.
+- **No Colour** goes back to what **Look** says.
+
+**Arrange**, **Axes and Time**, **Look** and the tools pass every node on, so they have no ring.
 
 ### Arrange and look
 

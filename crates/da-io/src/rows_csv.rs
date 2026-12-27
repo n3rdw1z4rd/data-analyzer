@@ -78,6 +78,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
         network,
         problems,
         rows: None,
+        tables: None,
         is_directed: true,
     })
 }

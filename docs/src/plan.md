@@ -308,7 +308,8 @@ Real data often has no links. Finding them comes before analysing them.
 
 After the boxes, because most of this is boxes too.
 
-1. **Everyday formats:** Excel, SQLite, JSON lists, Parquet and Arrow.
+1. **Everyday formats:** Excel and SQLite are **done**. Next are JSON lists, Parquet and Arrow, and a
+   whole database as one network, with its foreign keys as links.
 2. **Statistics packages:** data files from SAS, SPSS and Stata, with the labels they give to
    values. Not running SAS programs: that would mean rebuilding a language.
 3. **Preparing data:** join tables, group, total, pivot, and fix types and gaps. Each is a box, so a

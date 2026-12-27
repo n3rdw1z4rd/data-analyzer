@@ -8,6 +8,7 @@ publish.workspace = true
 license-file = "../../LICENSE"
 
 [dependencies]
+calamine.workspace = true
 csv.workspace = true
 da-core.workspace = true
 quick-xml.workspace = true

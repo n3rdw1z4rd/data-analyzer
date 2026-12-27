@@ -47,9 +47,10 @@ data-analyzer: explore large networks in 3D
 
 Usage: data-analyzer [options] [files]
 
-A file is a saved .network, a table (.csv, .tsv), a network from another program (.graphml,
-.gexf, .json) or a Cargo.lock. Several are opened as versions of one network. A folder is opened as a repository (Git, Mercurial, Subversion or
-CVS), with its files as nodes. Without any, a sample network is generated:
+A file is a saved .network, a table (.csv, .tsv), a workbook (.xlsx, .xls, .ods), an SQLite
+database (.db, .sqlite), a network from another program (.graphml, .gexf, .json) or a
+Cargo.lock. Several are opened as versions of one network. A folder is opened as a
+repository (Git, Mercurial, Subversion or CVS), with its files as nodes. Without any, a sample network is generated:
 
   --nodes N         nodes to generate (default 100000)
   --links N         links to generate (default 500000)

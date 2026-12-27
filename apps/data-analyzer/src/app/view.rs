@@ -570,7 +570,7 @@ impl App {
         }
         let mut faded = Vec::new();
         let mut left = Vec::new();
-        left.extend(given.into_iter().map(|c| ("node graph".to_string(), c)));
+        left.extend(given.into_iter().map(|c| (self.boxes.colour_name(c), c)));
         for ((name, colour), is_left) in entries.into_iter().zip(is_left) {
             match is_left {
                 true => left.push((name, colour)),
