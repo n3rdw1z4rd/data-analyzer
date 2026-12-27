@@ -178,17 +178,17 @@ impl State {
         }
     }
 
-    /// The places, centred and scaled so that nodes are about equally far apart
+    /// The places, centered and scaled so that nodes are about equally far apart
     /// whatever the size of the network.
     fn scaled(&self) -> Vec<[f32; 4]> {
         let n = self.places.len().max(1) as f64;
-        let mut centre = [0.0f64; 3];
+        let mut center = [0.0f64; 3];
         for p in &self.places {
-            (0..3).for_each(|i| centre[i] += p[i] as f64 / n);
+            (0..3).for_each(|i| center[i] += p[i] as f64 / n);
         }
         let mut spread = 0.0f64;
         for p in &self.places {
-            spread += (0..3).fold(0.0, |s, i| s + (p[i] as f64 - centre[i]).powi(2)) / n;
+            spread += (0..3).fold(0.0, |s, i| s + (p[i] as f64 - center[i]).powi(2)) / n;
         }
         // The same scale as generated networks: 100,000 nodes in a radius of
         // about 100.
@@ -197,7 +197,7 @@ impl State {
         self.places
             .iter()
             .map(|p| {
-                let at = |i: usize| ((p[i] as f64 - centre[i]) * scale) as f32;
+                let at = |i: usize| ((p[i] as f64 - center[i]) * scale) as f32;
                 [at(0), at(1), at(2), 0.0]
             })
             .collect()

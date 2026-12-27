@@ -151,7 +151,6 @@ impl Dataset {
             odd.columns.iter_mut().for_each(shift);
             shift(&mut odd.by);
         }
-        self.size_by = self.size_by.and_then(to);
         self.coordinates = self.coordinates.and_then(|(a, b)| to(a).zip(to(b)));
         for along in &mut self.along {
             if let Along::Column { column, .. } = along {
@@ -174,7 +173,7 @@ impl Dataset {
 }
 
 impl App {
-    /// Read what boxes ask for, and take out what none asks for any more.
+    /// Read what boxes ask for, and take out what none asks for anymore.
     pub(super) fn update_values(&mut self, ctx: &egui::Context) {
         // Something that's still being worked out would bring back the old columns.
         if !self.can_find() || self.bench.is_some() {
@@ -206,9 +205,6 @@ impl App {
         if !gone.is_empty() {
             let moved = d.drop_columns(&gone);
             let to = |place: usize| moved[place];
-            // Colours only go by text, so these are all still there.
-            self.colouring.column = self.colouring.column.and_then(to);
-            self.colour_before = self.colour_before.and_then(to);
             self.odd_by = self.odd_by.and_then(to);
             self.timeline = self.timeline.take().and_then(|mut t| {
                 t.column = to(t.column)?;
@@ -231,19 +227,19 @@ impl App {
         if let Some(table) = &mut self.table {
             table.update(&d.network);
         }
-        // There may be more to match on now. What's ticked stays ticked.
-        let mut ticked = BTreeMap::new();
+        // There may be more to match on now. What's checked stays checked.
+        let mut checked = BTreeMap::new();
         self.matching.save(|name, value| {
-            ticked.insert(name.to_string(), value);
+            checked.insert(name.to_string(), value);
         });
         self.matching = Matching::new(d);
-        self.matching.restore(&ticked);
+        self.matching.restore(&checked);
         if lost_axis && now != [Along::Flat; 3] {
             self.arrange_on_axes(ctx, now);
         } else if lost_axis || lost_globe {
             self.scatter();
         }
-        self.recolour();
+        self.recolor();
         self.scan();
     }
 }
@@ -353,7 +349,6 @@ mod tests {
         let network = Arc::make_mut(&mut d.network);
         let [later] = columns::put(network, None, ["later"], [more]);
         d.columns_changed();
-        d.size_by = Some(later);
         let column = |column| Along::Column {
             column,
             part: da_analysis::axes::Part::Whole,
@@ -362,7 +357,7 @@ mod tests {
         d.along = [column(x), column(later), Along::Flat];
         let moved = d.drop_columns(&made);
         assert_eq!((moved[x], moved[later]), (None, Some(x)));
-        assert_eq!((d.size_by, d.coordinates), (Some(x), None));
+        assert_eq!(d.coordinates, None);
         assert_eq!(d.along, [Along::Flat, column(x), Along::Flat]);
         assert_eq!(d.network.columns[..x], before.columns[..]);
         assert_eq!(d.summaries.len(), d.network.columns.len());

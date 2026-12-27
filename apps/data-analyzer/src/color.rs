@@ -1,4 +1,4 @@
-//! Colours nodes by one of their details.
+//! Colors nodes by one of their details.
 
 use crate::comparison::Compared;
 use da_core::compare::Fate;
@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui;
 
-/// The commonest values get a colour each; the rest share grey. Those after the
+/// The commonest values get a color each; the rest share gray. Those after the
 /// eighth were picked one by one, each as far as possible from all before it, the
-/// greys, white and the background (by distance in the OKLab colour space).
-pub const COLOURS: [[u8; 3]; 24] = [
+/// grays, white and the background (by distance in the OKLab color space).
+pub const COLORS: [[u8; 3]; 24] = [
     [0x33, 0x8c, 0xed],
     [0xe7, 0x66, 0x24],
     [0x00, 0xa8, 0x88],
@@ -37,19 +37,19 @@ pub const COLOURS: [[u8; 3]; 24] = [
     [0x98, 0x60, 0x58],
 ];
 /// What can be different about a node between two versions. In this order they get
-/// the first of the colours, which stay apart for colour-blind people too.
+/// the first of the colors, which stay apart for color-blind people too.
 const CHANGES: [&str; 4] = ["appeared", "gone", "updated", "changed group"];
 /// For links that only the later of two versions has.
-pub const NEW_LINK: [u8; 3] = COLOURS[0];
+pub const NEW_LINK: [u8; 3] = COLORS[0];
 /// For links that only the earlier one has.
-pub const GONE_LINK: [u8; 3] = COLOURS[1];
+pub const GONE_LINK: [u8; 3] = COLORS[1];
 /// Everything that doesn't get one of them.
 pub const OTHER: [u8; 3] = [0x8a, 0x8d, 0x93];
-/// For nodes a search didn't find. Links take their nodes' colours, so they
+/// For nodes a search didn't find. Links take their nodes' colors, so they
 /// fade too.
 pub const FADED: [u8; 3] = [0x2c, 0x2e, 0x33];
 
-/// The column to colour by at first: the first that sorts nodes into groups,
+/// The column to color by at first: the first that sorts nodes into groups,
 /// preferably without nearly all of them in one.
 pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
     let groups: Vec<usize> = (0..summaries.len())
@@ -67,25 +67,25 @@ pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
     varied.or(groups.first().copied())
 }
 
-/// Which colour each node gets, and what the colours mean.
+/// Which color each node gets from one box, and what the colors mean.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Colouring {
+pub struct Coloring {
     /// The column it's based on, if any.
     pub column: Option<usize>,
     /// Whether it tells what's different between two versions instead.
     pub by_change: bool,
-    /// What each colour stands for, commonest first.
+    /// What each color stands for, commonest first.
     pub groups: Vec<String>,
-    /// Whether some nodes are grey because their value isn't in `groups`.
+    /// Whether some nodes are gray because their value isn't in `groups`.
     pub others: bool,
     /// Each node's place in `groups`, or one past the end.
     group: Vec<u8>,
-    /// Each node's colour, if the column itself has colours.
+    /// Each node's color, if the column itself has colors.
     own: Vec<[u8; 3]>,
 }
 
-impl Colouring {
-    /// Colour by the values of a column of words, or everything grey without one.
+impl Coloring {
+    /// Color by the values of a column of words, or everything gray without one.
     pub fn new(network: &Network, column: Option<usize>) -> Self {
         let values = column.and_then(|c| match &network.columns.get(c)?.values {
             Values::Text(values) => Some(values),
@@ -97,8 +97,8 @@ impl Colouring {
                 ..Self::default()
             };
         };
-        let own: Option<Vec<[u8; 3]>> = values.different().iter().map(read_colour).collect();
-        // Nothing but blanks aren't colours.
+        let own: Option<Vec<[u8; 3]>> = values.different().iter().map(read_color).collect();
+        // Nothing but blanks aren't colors.
         if let Some(own) = own.filter(|_| values.different().iter().any(|v| !v.is_empty())) {
             let places = values.places().iter();
             return Self {
@@ -109,7 +109,7 @@ impl Colouring {
             };
         }
         let mut common = values.commonest();
-        common.truncate(COLOURS.len());
+        common.truncate(COLORS.len());
         let place: HashMap<&str, u8> = common.iter().map(|c| c.0).zip(0..).collect();
         let other = common.len() as u8;
         let group = values.map(|v| place.get(v).copied().unwrap_or(other));
@@ -123,8 +123,18 @@ impl Colouring {
         }
     }
 
-    /// Colour by what's different between two versions. What stayed the same is
-    /// grey.
+    /// The same color for all.
+    pub fn plain(network: &Network, color: [u8; 3]) -> Self {
+        let nodes = network.names.len();
+        Self {
+            group: vec![0; nodes],
+            own: vec![color; nodes],
+            ..Self::default()
+        }
+    }
+
+    /// Color by what's different between two versions. What stayed the same is
+    /// gray.
     pub fn by_change(compared: &Compared) -> Self {
         let fates = compared.diff.fates.iter();
         let place = |fate: &Fate| match fate {
@@ -150,12 +160,12 @@ impl Colouring {
         }
     }
 
-    /// The group a node is in, if it has a colour of its own.
+    /// The group a node is in, if it has a color of its own.
     pub fn name_of(&self, node: u32) -> Option<&str> {
         self.groups.get(self.group_of(node)).map(String::as_str)
     }
 
-    /// The nodes have other values now. What each colour stands for stays.
+    /// The nodes have other values now. What each color stands for stays.
     pub fn follow(&mut self, network: &Network) {
         if !self.own.is_empty() {
             return;
@@ -168,29 +178,75 @@ impl Colouring {
         self.group = values.map(|v| place.get(v).copied().unwrap_or(other));
     }
 
-    /// A node's place in `groups`; past the end if it has no colour of its own.
+    /// A node's place in `groups`; past the end if it has no color of its own.
     pub fn group_of(&self, node: u32) -> usize {
         self.group[node as usize] as usize
     }
 
-    /// A node's colour.
+    /// A node's color.
     pub fn of(&self, node: u32) -> [u8; 3] {
         let own = self.own.get(node as usize).copied();
         own.unwrap_or_else(|| self.of_group(self.group_of(node)))
     }
 
-    /// The colour of one of `groups`; past the end is grey.
+    /// The color of one of `groups`; past the end is gray.
     pub fn of_group(&self, group: usize) -> [u8; 3] {
         if group < self.groups.len() {
-            COLOURS[group]
+            COLORS[group]
         } else {
             OTHER
         }
     }
 }
 
-/// A colour written as six hexadecimal digits, perhaps after a `#`. Blank is grey.
-fn read_colour(text: &str) -> Option<[u8; 3]> {
+/// The colors of all nodes, as the boxes for their appearance decide them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Paint {
+    /// What each box that decides colors does.
+    pub layers: Vec<Coloring>,
+    /// Which of those decides about each node, or one past the end. Later boxes go over
+    /// earlier ones.
+    layer: Vec<u16>,
+}
+
+impl Paint {
+    /// Put these over each other, each on some of the nodes.
+    pub fn new(nodes: usize, layers: Vec<(Coloring, &[bool])>) -> Self {
+        let mut layer = vec![layers.len() as u16; nodes];
+        for (i, (_, within)) in (0u16..).zip(&layers) {
+            let all = layer.iter_mut().zip(*within);
+            all.filter(|(_, is_in)| **is_in)
+                .for_each(|(layer, _)| *layer = i);
+        }
+        let layers = layers.into_iter().map(|(coloring, _)| coloring).collect();
+        Self { layers, layer }
+    }
+
+    /// Which of the layers decides about a node.
+    pub fn layer_of(&self, node: u32) -> Option<usize> {
+        let layer = *self.layer.get(node as usize)? as usize;
+        (layer < self.layers.len()).then_some(layer)
+    }
+
+    /// A node's color. It's gray if no box decides about it.
+    pub fn of(&self, node: u32) -> [u8; 3] {
+        self.layer_of(node)
+            .map_or(OTHER, |layer| self.layers[layer].of(node))
+    }
+
+    /// Whether a box shows what's different between two versions.
+    pub fn is_by_change(&self) -> bool {
+        self.layers.iter().any(|layer| layer.by_change)
+    }
+
+    /// The colors for the values of a column, if a box goes by that.
+    pub fn by_column(&self, column: usize) -> Option<&Coloring> {
+        self.layers.iter().find(|l| l.column == Some(column))
+    }
+}
+
+/// A color written as six hexadecimal digits, perhaps after a `#`. Blank is gray.
+fn read_color(text: &str) -> Option<[u8; 3]> {
     if text.is_empty() {
         return Some(OTHER);
     }
@@ -203,7 +259,7 @@ fn read_colour(text: &str) -> Option<[u8; 3]> {
     Some([r, g, b])
 }
 
-/// A dot in a colour.
+/// A dot in a color.
 pub fn swatch(ui: &mut egui::Ui, [r, g, b]: [u8; 3]) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
     ui.painter()
@@ -231,34 +287,34 @@ mod tests {
     }
 
     #[test]
-    fn the_commonest_values_get_colours() {
-        let c = Colouring::new(&network(&["b", "a", "b", "", "c", "a", "b"]), Some(0));
+    fn the_commonest_values_get_colors() {
+        let c = Coloring::new(&network(&["b", "a", "b", "", "c", "a", "b"]), Some(0));
         assert_eq!(c.groups, ["b", "a", "c"]);
-        assert_eq!(c.of(0), COLOURS[0]);
-        assert_eq!(c.of(5), COLOURS[1]);
+        assert_eq!(c.of(0), COLORS[0]);
+        assert_eq!(c.of(5), COLORS[1]);
         assert_eq!(c.of(3), OTHER, "unknown");
         assert!(c.others);
     }
 
     #[test]
-    fn colours_can_be_in_the_data() {
-        let c = Colouring::new(&network(&["ff8000", "#0000Ff", "", "ff8000"]), Some(0));
+    fn colors_can_be_in_the_data() {
+        let c = Coloring::new(&network(&["ff8000", "#0000Ff", "", "ff8000"]), Some(0));
         assert_eq!(c.of(0), [255, 128, 0]);
         assert_eq!((c.of(1), c.of(2)), ([0, 0, 255], OTHER));
         assert!(c.groups.is_empty() && !c.others);
-        // One word that isn't a colour makes it ordinary text.
-        let c = Colouring::new(&network(&["ff8000", "orange"]), Some(0));
+        // One word that isn't a color makes it ordinary text.
+        let c = Coloring::new(&network(&["ff8000", "orange"]), Some(0));
         assert_eq!(c.groups.len(), 2);
-        assert_eq!(Colouring::new(&network(&["", ""]), Some(0)).own.len(), 0);
+        assert_eq!(Coloring::new(&network(&["", ""]), Some(0)).own.len(), 0);
     }
 
     #[test]
-    fn too_many_values_share_grey() {
+    fn too_many_values_share_gray() {
         let values: Vec<String> = (0..30).map(|i| format!("{i:02}")).collect();
         let values: Vec<&str> = values.iter().map(String::as_str).collect();
-        let c = Colouring::new(&network(&values), Some(0));
-        assert_eq!(c.groups.len(), COLOURS.len());
-        assert_eq!(c.of(23), COLOURS[23]);
+        let c = Coloring::new(&network(&values), Some(0));
+        assert_eq!(c.groups.len(), COLORS.len());
+        assert_eq!(c.of(23), COLORS[23]);
         assert_eq!(c.of(29), OTHER);
     }
 
@@ -286,9 +342,34 @@ mod tests {
     }
 
     #[test]
-    fn no_column_is_all_grey() {
+    fn later_boxes_paint_over_earlier_ones() {
+        let network = network(&["a", "b", "a"]);
+        let red = Coloring::plain(&network, [255, 0, 0]);
+        let by_kind = Coloring::new(&network, Some(0));
+        let paint = Paint::new(
+            3,
+            vec![
+                (by_kind, &[true, true, false]),
+                (red, &[false, true, false]),
+            ],
+        );
+        assert_eq!(
+            [0, 1, 2].map(|n| paint.of(n)),
+            [COLORS[0], [255, 0, 0], OTHER]
+        );
+        assert_eq!((paint.layer_of(1), paint.layer_of(2)), (Some(1), None));
+        assert!(paint.by_column(0).is_some() && !paint.is_by_change());
+        assert_eq!(
+            Paint::default().of(2),
+            OTHER,
+            "before any box was worked out"
+        );
+    }
+
+    #[test]
+    fn no_column_is_all_gray() {
         for column in [None, Some(5)] {
-            let c = Colouring::new(&network(&["a"]), column);
+            let c = Coloring::new(&network(&["a"]), column);
             assert_eq!((c.of(0), c.groups.len(), c.others), (OTHER, 0, false));
         }
     }

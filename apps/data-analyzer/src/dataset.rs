@@ -8,8 +8,9 @@ use std::sync::Arc;
 use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::extract;
-use da_analysis::filter::Effect;
-use da_analysis::filter::{Filter, Placed, Show, StartColours, Step, Wire};
+use da_analysis::filter::{
+    Appearance, ColorBy, Effect, Filter, Placed, Show, SizeBy, StartColors, Step, Wire,
+};
 use da_analysis::folders::{self, Folder};
 use da_analysis::linking::{Linker, Own, Part as LinkPart, PointsTo};
 use da_analysis::orbits;
@@ -24,12 +25,13 @@ use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
 
+use crate::app::older;
 use crate::app::values::{self, Extracted};
-use crate::colour::Colouring;
+use crate::color::Coloring;
 use crate::comparison::Compared;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
-use crate::key_nodes::{KeyNodes, top};
+use crate::key_nodes::KeyNodes;
 use crate::links::{HAS_LINKS, own_part};
 use crate::oddities::Oddities;
 use crate::pins::Pins;
@@ -48,9 +50,9 @@ const LANDMARKS: usize = 40;
 /// The usual boxes with room for the axes.
 fn boxes_with_axes() -> Filter {
     let steps = [
-        (0.0, Step::Start(StartColours::default())),
+        (0.0, Step::Start(StartColors::default())),
         (240.0, Step::Layout),
-        (625.0, Step::Look),
+        (625.0, Step::Appearance(Appearance::first())),
         (1010.0, Step::Show(Show::FadeRest)),
     ];
     let wires = (1..steps.len()).map(|to| Wire {
@@ -205,13 +207,16 @@ pub struct Looks {
 
 /// How large nodes are if none has a link.
 const ALONE: f32 = 0.25;
+/// The smallest and largest size to choose for nodes, where 1 is [`ALONE`].
+pub const LEAST_SIZE: f32 = 0.1;
+pub const MOST_SIZE: f32 = 20.0;
 
 impl Looks {
     /// Takes a moment for a big network.
     pub fn new(network: &Network) -> Self {
         let nodes = 0..network.graph.node_count();
         let radii = match network.graph.links().is_empty() {
-            // There are no larger ones to stand out from, and tiny dots hardly have a colour.
+            // There are no larger ones to stand out from, and tiny dots hardly have a color.
             true => vec![ALONE; network.names.len()],
             false => nodes.clone().map(|n| radius(network, n)).collect(),
         };
@@ -319,8 +324,8 @@ pub struct Dataset {
     pub positions: Vec<[f32; 4]>,
     /// The nodes' own places, for when hidden ones show again.
     pub places: Vec<[f32; 4]>,
-    /// The column that decides the nodes' sizes, instead of their links.
-    pub size_by: Option<usize>,
+    /// What decides the nodes' sizes, each on some of them. Later ones go over earlier ones.
+    pub sizes: Vec<(SizeBy, Vec<bool>)>,
     /// The sizes and the largest nodes going by links.
     by_links: (Vec<f32>, Vec<u32>),
     /// Each node's size.
@@ -330,7 +335,7 @@ pub struct Dataset {
     /// The largest nodes, largest first.
     pub landmarks: Vec<u32>,
     /// The nodes' average place, and a radius around it that holds nearly all.
-    pub centre: Vec3,
+    pub center: Vec3,
     pub radius: f32,
 }
 
@@ -366,7 +371,7 @@ impl Dataset {
                     }
                 }
                 dataset.saved_at = Some(path.clone());
-                dataset.view = view;
+                dataset.view = older::view(view);
                 dataset.restore();
                 Ok(dataset)
             }
@@ -443,11 +448,6 @@ impl Dataset {
         self.pins = Pins::restore(&self.network, self.folders(), &view);
         self.oddities = Oddities::restore(&self.network, &view);
         self.layering = Layering::restore(&self.network, self.directed_links(), &view);
-        self.size_by = view.get("size by").and_then(|name| {
-            let mut columns = self.network.columns.iter();
-            columns.position(|c| c.name == *name)
-        });
-        self.resize();
         if let Some(base) = view.get("compare with").and_then(|v| v.parse().ok()) {
             self.compare_with(Some(base));
         }
@@ -487,7 +487,7 @@ impl Dataset {
             .map(|name| dataset.read_along(&format!("column||even|{name}")));
         dataset.place_on_axes(along, dataset.places.clone());
         dataset.view = as_view(&boxes_with_axes());
-        for (name, value) in [("names are", "id"), ("colour by", "string1")] {
+        for (name, value) in [("names are", "id"), ("color by", "string1")] {
             dataset.view.insert(name.into(), value.into());
         }
         Ok(dataset)
@@ -613,7 +613,7 @@ impl Dataset {
     /// Where a folder's ball is and how large, if files are arranged that way.
     pub fn ball(&self, folder: usize) -> Option<(Vec3, f32)> {
         let folder = self.shown_folders().get(folder)?;
-        Some((folder.centre.into(), folder.radius))
+        Some((folder.center.into(), folder.radius))
     }
 
     /// The folders with their places, if that's how files are arranged.
@@ -700,7 +700,6 @@ impl Dataset {
             return;
         };
         let base = base.map(|b| b.min(versions.count() - 1));
-        let size_by = self.size_by;
         let groups = self.groups.as_ref().map(|g| g.outdated);
         let keys = self.keys.as_ref().map(|k| k.outdated);
         let odd = self.oddities.as_ref().map(|o| o.outdated);
@@ -714,19 +713,11 @@ impl Dataset {
         if let (Some(o), Some(was)) = (&mut self.oddities, odd) {
             o.outdated = was;
         }
-        self.size_by = size_by;
-        self.resize();
     }
 
     /// The comparison with another version, if there is one.
     pub fn compared(&self) -> Option<&Compared> {
         self.versions.as_ref()?.compared.as_ref()
-    }
-
-    /// Colours for what's different between two versions.
-    pub fn colouring_by_change(&self) -> Colouring {
-        self.compared()
-            .map_or_else(Colouring::default, Colouring::by_change)
     }
 
     /// The links to draw, strongest first. When comparing, those that only the other
@@ -763,9 +754,6 @@ impl Dataset {
         // What analyses added isn't in the history.
         let added = self.network.columns.iter().skip(history.columns.len());
         network.columns.extend(added.cloned());
-        // Nor is it about this version, so sizes shouldn't go by it.
-        let from_file = history.columns.len();
-        self.size_by = self.size_by.filter(|&column| column < from_file);
         self.absent = history.present(version);
         self.absent.iter_mut().for_each(|there| *there = !*there);
         let mut looks = Looks::new(&network);
@@ -806,18 +794,34 @@ impl Dataset {
         versions.map_or(&self.network, |v| &v.whole).clone()
     }
 
-    /// Colours by a column. With versions they stand for the same in each, as far as
+    /// The colors that a box asks for. `None` if it leaves them alone, or goes by something
+    /// that isn't there.
+    pub fn coloring_by(&self, by: &ColorBy) -> Option<Coloring> {
+        match by {
+            ColorBy::Same => None,
+            ColorBy::Nothing => Some(Coloring::new(&self.network, None)),
+            ColorBy::Change => self.compared().map(Coloring::by_change),
+            ColorBy::Custom(color) => Some(Coloring::plain(&self.network, *color)),
+            ColorBy::Column(name) => {
+                let mut columns = self.network.columns.iter();
+                let column = columns.position(|c| c.name == *name)?;
+                Some(self.coloring(Some(column)))
+            }
+        }
+    }
+
+    /// Colors by a column. With versions they stand for the same in each, as far as
     /// the column isn't from an analysis.
-    pub fn colouring(&self, column: Option<usize>) -> Colouring {
+    pub fn coloring(&self, column: Option<usize>) -> Coloring {
         let mut network = &self.network;
         if let (Some(v), Some(c)) = (&self.versions, column)
             && c < v.whole.columns.len()
         {
             network = &v.whole;
         }
-        let mut colouring = Colouring::new(network, column);
-        colouring.follow(&self.network);
-        colouring
+        let mut coloring = Coloring::new(network, column);
+        coloring.follow(&self.network);
+        coloring
     }
 
     /// How many nodes there are, not counting those that other versions have.
@@ -884,13 +888,13 @@ impl Dataset {
             needs_layout: false,
             positions: Vec::new(),
             places: Vec::new(),
-            size_by: None,
+            sizes: Vec::new(),
             by_links: (looks.radii.clone(), looks.landmarks.clone()),
             radii: looks.radii,
             draw_links: looks.draw_links,
             landmarks: looks.landmarks,
             lowest: Vec3::ZERO,
-            centre: Vec3::ZERO,
+            center: Vec3::ZERO,
             radius: 1.0,
             network: Arc::new(network),
         };
@@ -915,28 +919,60 @@ impl Dataset {
         }
         self.resize();
         self.update_hidden();
-        // The centre depends on who's shown.
+        // The center depends on who's shown.
         self.move_to(self.places.clone());
     }
 
-    /// Give the nodes the sizes that `size_by` says.
+    /// Give the nodes the sizes that `sizes` says.
     pub fn resize(&mut self) {
         (self.radii, self.landmarks) = self.by_links.clone();
-        let Some(column) = self.size_by else { return };
-        let Values::Number(values) = &self.network.columns[column].values else {
-            return;
+        let mut has_columns = false;
+        for (by, within) in &self.sizes {
+            let sizes = match by {
+                SizeBy::Same => continue,
+                SizeBy::Links => self.by_links.0.clone(),
+                SizeBy::Custom(size) => {
+                    let size = if size.is_finite() { *size } else { 1.0 };
+                    vec![ALONE * size.clamp(LEAST_SIZE, MOST_SIZE); within.len()]
+                }
+                SizeBy::Column(name) => match self.sizes_by(name) {
+                    Some(sizes) => {
+                        has_columns = true;
+                        sizes
+                    }
+                    None => continue,
+                },
+            };
+            let all = self.radii.iter_mut().zip(sizes).zip(within);
+            all.filter(|(_, is_in)| **is_in)
+                .for_each(|((radius, size), _)| *radius = size);
+        }
+        if has_columns {
+            // The largest get their names shown first.
+            let mut order: Vec<u32> = (0..self.radii.len() as u32).collect();
+            let radius = |n: u32| self.radii[n as usize];
+            order.sort_by(|&a, &b| radius(b).total_cmp(&radius(a)));
+            order.truncate(LANDMARKS);
+            self.landmarks = order;
+        }
+    }
+
+    /// How large each node is by a column of numbers, if it has any above 0.
+    fn sizes_by(&self, column: &str) -> Option<Vec<f32>> {
+        let column = self.network.columns.iter().find(|c| c.name == column)?;
+        let Values::Number(values) = &column.values else {
+            return None;
         };
         let most = values.iter().flatten().copied().fold(0.0, f64::max);
         if most <= 0.0 {
-            return;
+            return None;
         }
         // The largest is as large as it would be otherwise. Unknown values and
         // those below 0 are smallest.
         let least = 0.12;
-        let range = self.radii.iter().copied().fold(1.0, f32::max) - least;
+        let range = self.by_links.0.iter().copied().fold(1.0, f32::max) - least;
         let size = |v: &Option<f64>| (v.unwrap_or(0.0).max(0.0) / most).sqrt() as f32;
-        self.radii = values.iter().map(|v| least + range * size(v)).collect();
-        self.landmarks = top(&self.network, column, LANDMARKS);
+        Some(values.iter().map(|v| least + range * size(v)).collect())
     }
 
     /// Scatter the nodes at random, for lack of anything better.
@@ -1194,7 +1230,7 @@ impl Dataset {
     }
 
     /// Leave out nodes without links, or show them. Everyone needs new places
-    /// afterwards: hidden nodes don't keep theirs.
+    /// afterward: hidden nodes don't keep theirs.
     pub fn set_hide_unlinked(&mut self, hide: bool) {
         self.hide_unlinked = hide;
         self.update_hidden();
@@ -1242,11 +1278,11 @@ impl Dataset {
         let shown = all.filter(|(_, hidden)| !**hidden);
         let places: Vec<Vec3> = shown.map(|(place, _)| at(place)).collect();
         let count = places.len();
-        self.centre = places.iter().sum::<Vec3>() / count.max(1) as f32;
+        self.center = places.iter().sum::<Vec3>() / count.max(1) as f32;
         let lowest = places.iter().copied().reduce(Vec3::min);
         self.lowest = lowest.unwrap_or_default();
-        let mut distances: Vec<f32> = places.iter().map(|p| self.centre.distance(*p)).collect();
-        let middle = self.centre.extend(0.0).to_array();
+        let mut distances: Vec<f32> = places.iter().map(|p| self.center.distance(*p)).collect();
+        let middle = self.center.extend(0.0).to_array();
         for (place, _) in self
             .positions
             .iter_mut()
@@ -1332,8 +1368,8 @@ mod tests {
         let find = |name: &str| network.names.iter().position(|n| n == name).unwrap() as u32;
         // Everything but the Sun orbits something.
         assert_eq!(d.draw_links.len(), network.names.len() - 1);
-        for (body, centre) in [("Io", "Jupiter"), ("Jupiter", "Sun"), ("Vanth", "Orcus")] {
-            let link = [find(body), find(centre)];
+        for (body, center) in [("Io", "Jupiter"), ("Jupiter", "Sun"), ("Vanth", "Orcus")] {
+            let link = [find(body), find(center)];
             assert!(network.graph.links().contains(&link), "{body}");
         }
         assert!(network.graph.outgoing(find("Sun")).is_empty());
@@ -1401,8 +1437,8 @@ mod tests {
         assert_eq!(d.arrangement, Arrangement::Globe);
         assert_eq!((d.missing_count(), d.hidden[1]), (1, true));
         assert!(!d.needs_layout && d.table.is_some());
-        // The hidden one doesn't pull the centre toward the middle of the globe.
-        assert!(d.centre.length() > 29.0 && d.place(1).distance(d.centre) < 1e-3);
+        // The hidden one doesn't pull the center toward the middle of the globe.
+        assert!(d.center.length() > 29.0 && d.place(1).distance(d.center) < 1e-3);
         let links = TableChoice {
             rows: Some(Rows::Links),
             ..d.table_choice()
@@ -1539,9 +1575,13 @@ mod tests {
     fn sizes_can_come_from_a_column() {
         let mut d = towns();
         let by_links = d.radii.clone();
-        d.size_by = d.network.columns.iter().position(|c| c.name == "size");
+        d.sizes = vec![(SizeBy::Column("size".into()), vec![true; d.radii.len()])];
         d.resize();
-        let Values::Number(sizes) = &d.network.columns[d.size_by.unwrap()].values else {
+        let Values::Number(sizes) = &(d.network.columns.iter())
+            .find(|c| c.name == "size")
+            .unwrap()
+            .values
+        else {
             panic!("sizes are numbers");
         };
         let largest = d.landmarks[0] as usize;
@@ -1555,7 +1595,12 @@ mod tests {
         // Without a value it's small, but there.
         let unknown = sizes.iter().position(Option::is_none).unwrap();
         assert_eq!(d.radii[unknown], 0.12);
-        d.size_by = None;
+        // Another box makes some of them larger, whatever came before.
+        let some = (0..d.radii.len()).map(|n| n != largest).collect();
+        d.sizes.push((SizeBy::Custom(4.0), some));
+        d.resize();
+        assert_eq!((d.radii[largest], d.radii[unknown]), (1.0, 4.0 * ALONE));
+        d.sizes.clear();
         d.resize();
         assert_eq!(d.radii, by_links);
     }
@@ -1752,9 +1797,7 @@ mod tests {
         d.move_to(places.clone());
         assert_ne!(d.positions[2], places[2], "out of the way");
 
-        d.size_by = Some(0);
         d.go_to_version(0);
-        assert_eq!(d.size_by, None, "no column is from the files");
         assert_eq!(d.positions[..3], places[..3]);
         assert_eq!(d.hidden, [false, false, false, true]);
         assert_eq!(d.draw_links, [[0, 1], [1, 2]]);

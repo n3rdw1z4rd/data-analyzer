@@ -1,13 +1,15 @@
-//! How everything is arranged and looks, as settings that boxes in the node graph
+//! How everything is arranged and looks. Colors and sizes are kept in their boxes, which are
+//! about the nodes that come in. The rest are settings that boxes in the node graph
 //! show and change. The app keeps the settings; the boxes are where they're edited.
 //! That way a tool can change them too, and the boxes always say what's going on.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use da_analysis::axes::Part;
-use da_analysis::filter::Analysis;
+use da_analysis::filter::{Analysis, Appearance, ColorBy, SizeBy};
 use da_core::Values;
 use eframe::egui;
+use egui_snarl::NodeId;
 
 use super::App;
 use super::analyses::{Choices, Listed, Summary};
@@ -17,19 +19,16 @@ use super::files::FolderBox;
 use super::legend::Entry;
 use super::searching::Searching;
 use super::words::with_commas;
+use crate::color::COLORS;
 use crate::dataset::{Along, Arrangement, Dataset, Source};
+use crate::dataset::{LEAST_SIZE, MOST_SIZE};
 use crate::timeline::Timeline;
 
-/// What decides the nodes' colours.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum ColourBy {
-    Nothing,
-    /// What's different from the version it's compared with.
-    Change,
-    Column(String),
-}
+/// What a box is called that leaves colors or sizes alone.
+const AS_IS: &str = "leave as is";
+const AS_IS_HINT: &str = "Keeps what a box before it decided";
 
-/// Every setting that a box shows. Columns go by name, because their numbers change
+/// Settings that are the same for every node. Columns go by name, because their numbers change
 /// when results are added or taken out.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Looks {
@@ -38,9 +37,6 @@ pub(super) struct Looks {
     along: [String; 3],
     spread: bool,
     pub time: Option<String>,
-    colour: ColourBy,
-    /// A column, or the number of links.
-    size: Option<String>,
     percent: f32,
     hide_unlinked: bool,
 }
@@ -93,9 +89,9 @@ pub(super) struct Controls<'a> {
     pub scrolled: egui::Vec2,
     /// Where they were drawn, among the boxes.
     pub folder_list: Option<egui::Rect>,
-    /// What the colours mean, and whether to show all of them.
-    pub legend: Vec<Entry>,
-    pub legend_open: bool,
+    /// What the colors of each box mean, and which boxes show all of theirs.
+    pub legends: HashMap<NodeId, Vec<Entry>>,
+    pub legends_open: HashSet<NodeId>,
     /// The moment being looked at.
     pub timeline: Option<Timeline>,
     /// The tools' settings, and what they have to say.
@@ -267,12 +263,30 @@ impl Controls<'_> {
         }
     }
 
-    /// Choosing colours, sizes and which links to draw.
-    pub fn look(&mut self, ui: &mut egui::Ui) {
+    /// Choosing the color and size of the nodes that come in.
+    pub fn appearance(&mut self, ui: &mut egui::Ui, node: NodeId, look: &mut Appearance) {
         let d = self.dataset;
-        ui.horizontal(|ui| colour_choice(ui, d, &mut self.looks.colour));
-        self.legend(ui);
-        ui.horizontal(|ui| size_choice(ui, d, &mut self.looks.size));
+        ui.horizontal(|ui| color_choice(ui, d, &mut look.color));
+        match &mut look.color {
+            ColorBy::Custom(color) => {
+                ui.horizontal(|ui| {
+                    ui.color_edit_button_srgb(color)
+                        .on_hover_text("Click to choose the color");
+                });
+            }
+            _ => self.legend(ui, node),
+        }
+        ui.horizontal(|ui| size_choice(ui, d, &mut look.size));
+        if let SizeBy::Custom(size) = &mut look.size {
+            let value = egui::DragValue::new(size).range(LEAST_SIZE..=MOST_SIZE);
+            ui.add(value.speed(0.02).max_decimals(2))
+                .on_hover_text("Drag, or click and type. 1 is the usual size.");
+        }
+    }
+
+    /// Choosing which links to draw, and whether nodes without any show.
+    pub fn links_shown(&mut self, ui: &mut egui::Ui) {
+        let d = self.dataset;
         if !d.draw_links.is_empty() {
             ui.horizontal(|ui| {
                 ui.label("% of links");
@@ -300,19 +314,13 @@ impl App {
             along: d.along.map(|along| d.write_along(along)),
             spread: d.spread,
             time: self.timeline.as_ref().map(|t| name(t.column)),
-            colour: match (self.colouring.by_change, self.colouring.column) {
-                (true, _) => ColourBy::Change,
-                (_, Some(column)) => ColourBy::Column(name(column)),
-                _ => ColourBy::Nothing,
-            },
-            size: d.size_by.map(name),
             percent: self.links_percent,
             hide_unlinked: d.hides_unlinked(),
         })
     }
 
     /// Make the settings like this, doing only what's needed for that. Anything that
-    /// isn't there any more is left alone.
+    /// isn't there anymore is left alone.
     pub(super) fn apply_looks(&mut self, ctx: &egui::Context, new: &Looks, undoing: bool) {
         let Some(now) = self.looks() else { return };
         self.links_percent = new.percent;
@@ -342,18 +350,6 @@ impl App {
                 Arrangement::Axes => self.arrange_on_axes(ctx, along),
             }
         }
-        if new.size != now.size {
-            let column = new.size.as_ref().map(|name| self.column_named(name));
-            // A column that's gone is no reason to size by links instead.
-            if let (Some(d), None | Some(Some(_))) = (&mut self.dataset, column) {
-                d.size_by = column.flatten();
-                d.resize();
-                self.recolour();
-            }
-        }
-        if new.colour != now.colour {
-            self.colour_by(&new.colour);
-        }
         if new.time != now.time {
             match &new.time {
                 None => self.set_time(None),
@@ -369,22 +365,6 @@ impl App {
     fn column_named(&self, name: &str) -> Option<usize> {
         let columns = &self.dataset.as_ref()?.network.columns;
         columns.iter().position(|c| c.name == name)
-    }
-
-    /// Colour nodes by something else.
-    fn colour_by(&mut self, by: &ColourBy) {
-        let Some(d) = &self.dataset else { return };
-        let colouring = match by {
-            ColourBy::Nothing => d.colouring(None),
-            ColourBy::Change if d.compared().is_some() => d.colouring_by_change(),
-            ColourBy::Change => return,
-            ColourBy::Column(name) => match self.column_named(name) {
-                Some(column) => d.colouring(Some(column)),
-                None => return,
-            },
-        };
-        self.colouring = colouring;
-        self.recolour();
     }
 
     /// Do what a box asked for.
@@ -418,47 +398,67 @@ impl App {
     }
 }
 
-/// Which detail decides the nodes' colours.
-fn colour_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut ColourBy) {
+/// What decides the nodes' colors.
+fn color_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut ColorBy) {
     let shown = match chosen {
-        ColourBy::Change => "what's different",
-        ColourBy::Column(name) => name,
-        ColourBy::Nothing => "nothing",
+        ColorBy::Same => AS_IS,
+        ColorBy::Nothing => "nothing",
+        ColorBy::Change => "what's different",
+        ColorBy::Column(name) => name,
+        ColorBy::Custom(_) => "custom color",
     };
-    ui.label("Colour by");
-    egui::ComboBox::from_id_salt("colour by")
+    ui.label("Color by");
+    egui::ComboBox::from_id_salt("color by")
         .selected_text(shown.to_string())
         .show_ui(ui, |ui| {
-            if d.compared().is_some() {
-                ui.selectable_value(chosen, ColourBy::Change, "what's different");
+            ui.selectable_value(chosen, ColorBy::Same, AS_IS)
+                .on_hover_text(AS_IS_HINT);
+            ui.selectable_value(chosen, ColorBy::Nothing, "nothing");
+            let is_custom = matches!(chosen, ColorBy::Custom(_));
+            if ui.selectable_label(is_custom, "custom color").clicked() && !is_custom {
+                *chosen = ColorBy::Custom(COLORS[0]);
             }
-            ui.selectable_value(chosen, ColourBy::Nothing, "nothing");
+            if d.compared().is_some() {
+                ui.selectable_value(chosen, ColorBy::Change, "what's different");
+            }
             let widest = details::widest(&d.network.columns);
             for column in &d.network.columns {
-                let is_it = matches!(chosen, ColourBy::Column(c) if *c == column.name);
+                let is_it = matches!(chosen, ColorBy::Column(c) if *c == column.name);
                 if matches!(column.values, Values::Text(_))
                     && details::line(ui, is_it, &column.name, column.values.example(), widest)
                 {
-                    *chosen = ColourBy::Column(column.name.clone());
+                    *chosen = ColorBy::Column(column.name.clone());
                 }
             }
         });
 }
 
 /// What decides how large nodes are.
-fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
+fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
+    let shown = match chosen {
+        SizeBy::Same => AS_IS,
+        SizeBy::Links => "links",
+        SizeBy::Column(name) => name,
+        SizeBy::Custom(_) => "custom value",
+    };
     ui.label("Size by");
     egui::ComboBox::from_id_salt("size by")
-        .selected_text(chosen.clone().unwrap_or("links".into()))
+        .selected_text(shown.to_string())
         .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, None, "links");
+            ui.selectable_value(chosen, SizeBy::Same, AS_IS)
+                .on_hover_text(AS_IS_HINT);
+            ui.selectable_value(chosen, SizeBy::Links, "links");
+            let is_custom = matches!(chosen, SizeBy::Custom(_));
+            if ui.selectable_label(is_custom, "custom value").clicked() && !is_custom {
+                *chosen = SizeBy::Custom(1.0);
+            }
             let widest = details::widest(&d.network.columns);
             for column in &d.network.columns {
-                let is_it = chosen.as_ref() == Some(&column.name);
+                let is_it = matches!(chosen, SizeBy::Column(c) if *c == column.name);
                 if matches!(column.values, Values::Number(_))
                     && details::line(ui, is_it, &column.name, column.values.example(), widest)
                 {
-                    *chosen = Some(column.name.clone());
+                    *chosen = SizeBy::Column(column.name.clone());
                 }
             }
         });
@@ -490,7 +490,7 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
         Along::Links => "from links".into(),
         Along::Column { column, part, .. } => title(column, part),
     };
-    // Going by the column alone, since the scale has its own tick box.
+    // Going by the column alone, since the scale has its own check box.
     let is_chosen = |c: usize, p: Part| matches!(*choice, Along::Column { column, part, .. } if (column, part) == (c, p));
     let mut picked = None;
     egui::ComboBox::new(("axis", i), name)

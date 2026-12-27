@@ -35,18 +35,19 @@ pub struct Filter {
 pub struct Placed {
     /// The place of its corner.
     pub at: [f32; 2],
-    /// The colour of the nodes it passes on, if it gives them one: red, green and blue.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub colour: Option<[u8; 3]>,
+    /// The color of the nodes it passes on, if it gives them one: red, green and blue.
+    // Rust: `alias` also reads projects from before the app used American spelling.
+    #[serde(default, alias = "colour", skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
     /// What it does.
     pub step: Step,
 }
 
 impl Placed {
-    /// A box that leaves colours alone.
+    /// A box that leaves colors alone.
     pub fn new(at: [f32; 2], step: Step) -> Self {
-        let colour = None;
-        Self { at, colour, step }
+        let color = None;
+        Self { at, color, step }
     }
 }
 
@@ -73,7 +74,7 @@ fn is_first(output: &usize) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Step {
     /// Begin with some nodes. There's an output for each of [`Start::ALL`].
-    Start(StartColours),
+    Start(StartColors),
     /// Keep only files in this folder, or in folders inside it. Empty lets everything
     /// through.
     Folder(String),
@@ -100,9 +101,9 @@ pub enum Step {
     /// Where the app shows what to play through, such as time. Nodes just pass through.
     #[serde(rename = "Axes")]
     FourthAxis,
-    /// Where the app shows colours, sizes and which links it draws. Nodes just pass
-    /// through.
-    Look,
+    /// Give the nodes that come in a color and a size. They all pass through. Of several
+    /// along the wires, the last one that decides something has its way.
+    Appearance(Appearance),
     /// Where the app looks for something among the nodes, and says what it found. They
     /// just pass through, with what was found as new details.
     Analyze(Analysis),
@@ -144,10 +145,60 @@ impl Analysis {
     ];
 }
 
-/// The colours that some outputs of the first box give to their nodes.
+/// How the nodes that get to a box look.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    /// What decides their colors.
+    pub color: ColorBy,
+    /// What decides their sizes.
+    pub size: SizeBy,
+}
+
+impl Appearance {
+    /// For the first box of its kind, with none before it to go by.
+    pub fn first() -> Self {
+        Self {
+            color: ColorBy::Nothing,
+            size: SizeBy::Links,
+        }
+    }
+}
+
+/// What decides the colors of nodes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorBy {
+    /// They stay as a box before it made them.
+    #[default]
+    Same,
+    /// All are gray.
+    Nothing,
+    /// What's different from the version it's compared with.
+    Change,
+    /// A column, by its name.
+    Column(String),
+    /// All get this one: red, green and blue.
+    Custom([u8; 3]),
+}
+
+/// What decides the sizes of nodes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum SizeBy {
+    /// They stay as a box before it made them.
+    #[default]
+    Same,
+    /// How many links they have.
+    Links,
+    /// A column, by its name.
+    Column(String),
+    /// All are this large. 1 is the size of nodes in a network without links.
+    Custom(f32),
+}
+
+/// The colors that some outputs of the first box give to their nodes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct StartColours {
+pub struct StartColors {
     /// For what's selected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<[u8; 3]>,
@@ -288,12 +339,14 @@ pub enum Combine {
 /// What happens to the nodes at the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Show {
-    /// The rest turns grey.
+    /// The rest turns gray.
     FadeRest,
     /// The rest isn't shown.
     HideRest,
-    /// They get this colour: red, green and blue.
-    Colour([u8; 3]),
+    /// They get this color: red, green and blue.
+    // Rust: projects saved before the app used American spelling still say "Colour".
+    #[serde(alias = "Colour")]
+    Color([u8; 3]),
 }
 
 /// What a filter works on.
@@ -324,10 +377,10 @@ pub type Outcome = Result<Vec<bool>, String>;
 pub struct Effect {
     /// Whether each node is shown.
     pub shown: Vec<bool>,
-    /// Whether each node keeps its colour.
+    /// Whether each node keeps its color.
     pub bright: Vec<bool>,
-    /// The colour that each node was given, if any.
-    pub colours: Vec<Option<[u8; 3]>>,
+    /// The color that each node was given, if any.
+    pub colors: Vec<Option<[u8; 3]>>,
 }
 
 impl Step {
@@ -340,9 +393,9 @@ impl Step {
         }
     }
 
-    /// Whether it's only a place for settings, which are the same for every node.
+    /// Whether it's a place for settings: how nodes are arranged and look.
     pub fn is_settings(&self) -> bool {
-        matches!(self, Self::Layout | Self::FourthAxis | Self::Look)
+        matches!(self, Self::Layout | Self::FourthAxis | Self::Appearance(_))
     }
 
     /// Whether everything that comes in goes out again.
@@ -356,8 +409,8 @@ impl Step {
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
-    /// them a colour. The first box has one for each output instead.
-    pub fn can_colour(&self) -> bool {
+    /// them a color. The first box has one for each output instead.
+    pub fn can_color(&self) -> bool {
         self.outputs() == 1 && !self.is_passing()
     }
 
@@ -413,7 +466,7 @@ impl Filter {
         let place = |x, step| Placed::new([x, 0.0], step);
         Self {
             boxes: vec![
-                place(0.0, Step::Start(StartColours::default())),
+                place(0.0, Step::Start(StartColors::default())),
                 place(260.0, Step::Show(Show::FadeRest)),
             ],
             wires: vec![Wire {
@@ -450,7 +503,10 @@ impl Filter {
             }
         }
         let arrange = self.boxes.len();
-        for (step, right) in [(Step::Layout, 240.0), (Step::Look, 480.0)] {
+        for (step, right) in [
+            (Step::Layout, 240.0),
+            (Step::Appearance(Appearance::first()), 480.0),
+        ] {
             let at = [x + right, y];
             self.boxes.push(Placed::new(at, step));
         }
@@ -584,7 +640,7 @@ impl Filter {
             })
     }
 
-    /// Links can't decide which links there are: that could go round in circles forever.
+    /// Links can't decide which links there are: that could go around in circles forever.
     fn can_come_before_links(
         &self,
         at: usize,
@@ -618,7 +674,7 @@ impl Filter {
         Ok(())
     }
 
-    /// Whether another wire from one box to another would go round in a circle.
+    /// Whether another wire from one box to another would go around in a circle.
     pub fn would_loop(&self, from: usize, to: usize) -> bool {
         // It would if there's a way from `to` to `from` already.
         let mut seen = vec![false; self.boxes.len()];
@@ -661,7 +717,7 @@ impl Filter {
                 return Err("a wire is there twice");
             }
             if so_far.would_loop(wire.from, wire.to) {
-                return Err("its wires go round in a circle");
+                return Err("its wires go around in a circle");
             }
             so_far.wires.push(*wire);
         }
@@ -669,7 +725,7 @@ impl Filter {
     }
 
     /// What comes out of each output of each box. Boxes at the end have what got there.
-    /// Wires mustn't go round in a circle.
+    /// Wires mustn't go around in a circle.
     pub fn evaluate(&self, world: &World) -> Vec<Vec<Outcome>> {
         let mut done: Vec<Option<Vec<Outcome>>> = vec![None; self.boxes.len()];
         for i in 0..self.boxes.len() {
@@ -718,7 +774,7 @@ impl Filter {
     /// How many boxes come before each, at most.
     pub fn depths(&self) -> Vec<usize> {
         let mut depths = vec![0; self.boxes.len()];
-        // Each round gets at least one more box right, and wires never go round.
+        // Each round gets at least one more box right, and wires never go around.
         for _ in 0..self.boxes.len() {
             let mut is_done = true;
             for wire in &self.wires {
@@ -734,8 +790,31 @@ impl Filter {
         depths
     }
 
+    /// Every box that decides how nodes look, and the nodes that come in, given what came
+    /// out of each box. In the order of the wires, so later ones go over earlier ones.
+    /// Boxes are numbered by their place in [`Filter::boxes`].
+    pub fn appearances<'a>(
+        &'a self,
+        outcomes: &'a [Vec<Outcome>],
+    ) -> Vec<(usize, &'a Appearance, &'a [bool])> {
+        let depths = self.depths();
+        let boxes = self.boxes.iter().enumerate();
+        let mut found: Vec<_> = boxes
+            .filter_map(|(i, b)| match (&b.step, &outcomes[i][0]) {
+                // Without a wire, nothing comes in.
+                (Step::Appearance(look), Ok(nodes)) if self.wires.iter().any(|w| w.to == i) => {
+                    Some((i, look, &nodes[..]))
+                }
+                _ => None,
+            })
+            .collect();
+        // Rust: this keeps the order of equals.
+        found.sort_by_key(|&(i, ..)| depths[i]);
+        found
+    }
+
     /// What it all does to the picture, given what came out of each box. A node with
-    /// colours from several boxes gets that of the last one along the wires.
+    /// colors from several boxes gets that of the last one along the wires.
     pub fn effect(&self, outcomes: &[Vec<Outcome>]) -> Effect {
         let mut effect = Effect::default();
         let both = |all: &mut Vec<bool>, nodes: &[bool]| {
@@ -751,17 +830,17 @@ impl Filter {
         order.sort_by_key(|&i| depths[i]);
         for i in order {
             let placed = &self.boxes[i];
-            if let Step::Start(colours) = &placed.step {
-                let given = [None, colours.selection, colours.pins];
-                for (outcome, colour) in outcomes[i].iter().zip(given) {
-                    if let (Ok(nodes), Some(colour)) = (outcome, colour) {
-                        effect.paint(nodes, colour);
+            if let Step::Start(colors) = &placed.step {
+                let given = [None, colors.selection, colors.pins];
+                for (outcome, color) in outcomes[i].iter().zip(given) {
+                    if let (Ok(nodes), Some(color)) = (outcome, color) {
+                        effect.paint(nodes, color);
                     }
                 }
                 continue;
             }
             let Ok(nodes) = &outcomes[i][0] else { continue };
-            let colour = match &placed.step {
+            let color = match &placed.step {
                 Step::Show(Show::FadeRest) => {
                     both(&mut effect.bright, nodes);
                     None
@@ -770,11 +849,11 @@ impl Filter {
                     both(&mut effect.shown, nodes);
                     None
                 }
-                Step::Show(Show::Colour(colour)) => Some(*colour),
-                step => placed.colour.filter(|_| step.can_colour()),
+                Step::Show(Show::Color(color)) => Some(*color),
+                step => placed.color.filter(|_| step.can_color()),
             };
-            if let Some(colour) = colour {
-                effect.paint(nodes, colour);
+            if let Some(color) = color {
+                effect.paint(nodes, color);
             }
         }
         effect
@@ -782,12 +861,12 @@ impl Filter {
 }
 
 impl Effect {
-    /// Give nodes a colour, instead of any they had.
-    fn paint(&mut self, nodes: &[bool], colour: [u8; 3]) {
-        self.colours.resize(nodes.len(), None);
-        let all = self.colours.iter_mut().zip(nodes);
+    /// Give nodes a color, instead of any they had.
+    fn paint(&mut self, nodes: &[bool], color: [u8; 3]) {
+        self.colors.resize(nodes.len(), None);
+        let all = self.colors.iter_mut().zip(nodes);
         all.filter(|(_, is_in)| **is_in)
-            .for_each(|(c, _)| *c = Some(colour));
+            .for_each(|(c, _)| *c = Some(color));
     }
 
     /// Whether it changes anything for nodes that are in the version.
@@ -798,7 +877,7 @@ impl Effect {
                 .zip(absent)
                 .all(|(is_in, absent)| *is_in || *absent)
         };
-        is_all(&self.shown) && is_all(&self.bright) && self.colours.iter().all(Option::is_none)
+        is_all(&self.shown) && is_all(&self.bright) && self.colors.iter().all(Option::is_none)
     }
 
     /// Whether a node is shown.
@@ -806,7 +885,7 @@ impl Effect {
         self.shown.get(node as usize).copied().unwrap_or(true)
     }
 
-    /// Whether a node is shown and keeps its colour.
+    /// Whether a node is shown and keeps its color.
     pub fn passes(&self, node: u32) -> bool {
         self.shows(node) && self.bright.get(node as usize).copied().unwrap_or(true)
     }
@@ -893,7 +972,7 @@ impl Step {
             }
             Self::Layout
             | Self::FourthAxis
-            | Self::Look
+            | Self::Appearance(_)
             | Self::Analyze(_)
             | Self::Link(_)
             | Self::History(_)
@@ -1207,7 +1286,7 @@ mod tests {
         };
         // From the start, by some step, to a box that makes links.
         let within = |step| {
-            let start = Step::Start(StartColours::default());
+            let start = Step::Start(StartColors::default());
             let filter = Filter {
                 boxes: vec![place(start), place(step), place(link())],
                 wires: vec![wire(0, 1), wire(1, 2)],
@@ -1216,10 +1295,10 @@ mod tests {
             let (_, last) = makings.into_iter().find(|(i, _)| *i == 2).unwrap();
             last.map(|m| m.within)
         };
-        assert_eq!(within(Step::Look), Ok(None));
+        assert_eq!(within(Step::Layout), Ok(None));
         assert_eq!(within(link()), Ok(None));
         assert_eq!(within(kind("kind")), Ok(Some(vec![true, false])));
-        // These would go round in circles.
+        // These would go around in circles.
         assert!(within(kind("found")).is_err());
         let grow = Grow {
             along: Follow::Links,
@@ -1296,7 +1375,7 @@ mod tests {
     /// The same, but beginning at one of the start's outputs.
     fn run_from(start: Start, steps: &[Step], world: &World) -> Result<Vec<usize>, String> {
         let mut filter = Filter::default();
-        let first = Step::Start(StartColours::default());
+        let first = Step::Start(StartColors::default());
         for (i, step) in std::iter::once(&first).chain(steps).enumerate() {
             filter.boxes.push(Placed::new([0.0; 2], step.clone()));
             if i > 0 {
@@ -1483,7 +1562,7 @@ mod tests {
             ..world(&network)
         };
         assert_eq!(
-            run(&[Step::Start(StartColours::default())], &world),
+            run(&[Step::Start(StartColors::default())], &world),
             Ok(vec![0, 1, 2, 3])
         );
         assert_eq!(
@@ -1571,32 +1650,66 @@ mod tests {
     }
 
     #[test]
-    fn the_last_box_along_the_wires_decides_the_colour() {
+    fn appearance_is_only_for_what_comes_in() {
         let network = network();
         let world = world(&network);
-        let colours = |filter: &Filter| filter.effect(&filter.evaluate(&world)).colours;
+        let look = |color| {
+            let size = SizeBy::Same;
+            Step::Appearance(Appearance { color, size })
+        };
+        let mut filter = example(Show::FadeRest);
+        // After the box that keeps some, in the middle of a wire, and loose.
+        filter.boxes.extend(
+            [ColorBy::Nothing, ColorBy::Change, ColorBy::Same]
+                .map(|color| Placed::new([0.0; 2], look(color))),
+        );
+        let wire = |from, to| Wire {
+            from,
+            output: 0,
+            to,
+            input: 0,
+        };
+        filter.wires.extend([wire(4, 6), wire(1, 5)]);
+        assert_eq!(filter.check(), Ok(()));
+        let outcomes = filter.evaluate(&world);
+        let found = filter.appearances(&outcomes);
+        let boxes: Vec<usize> = found.iter().map(|f| f.0).collect();
+        assert_eq!(
+            boxes,
+            [5, 6],
+            "in the order of the wires, without the loose one"
+        );
+        assert_eq!(found[0].2, outcomes[1][0].as_deref().unwrap());
+        assert!(found[0].2.contains(&false));
+    }
+
+    #[test]
+    fn the_last_box_along_the_wires_decides_the_color() {
+        let network = network();
+        let world = world(&network);
+        let colors = |filter: &Filter| filter.effect(&filter.evaluate(&world)).colors;
         let mut filter = example(Show::FadeRest);
         let (red, blue) = (Some([255, 0, 0]), Some([0, 0, 255]));
         // Box 1 leads to box 2, which adds more nodes.
-        filter.boxes[1].colour = red;
-        let first = colours(&filter);
+        filter.boxes[1].color = red;
+        let first = colors(&filter);
         assert!(first.contains(&red) && first.contains(&None));
-        filter.boxes[2].colour = blue;
+        filter.boxes[2].color = blue;
         assert!(
-            !colours(&filter).contains(&red),
+            !colors(&filter).contains(&red),
             "it passes on the same ones"
         );
-        filter.boxes[2].colour = None;
-        filter.boxes[4].colour = blue;
+        filter.boxes[2].color = None;
+        filter.boxes[4].color = blue;
         assert_eq!(
-            colours(&filter)[0],
+            colors(&filter)[0],
             blue,
             "the first in the list, but last by wire"
         );
         // Boxes that pass everything on can't have one.
         let mut usual = Filter::usual();
-        usual.boxes.iter_mut().for_each(|b| b.colour = red);
-        assert!(colours(&usual).is_empty());
+        usual.boxes.iter_mut().for_each(|b| b.color = red);
+        assert!(colors(&usual).is_empty());
     }
 
     #[test]
@@ -1613,9 +1726,9 @@ mod tests {
         assert_eq!((&hidden.shown, hidden.bright.len()), (&expected, 0));
         assert!(!hidden.shows(2));
         let red = Some([255, 0, 0]);
-        let coloured = effect(&example(Show::Colour([255, 0, 0])));
-        assert_eq!(coloured.colours, [red, red, None, None, None]);
-        assert!(!coloured.is_nothing(world.absent));
+        let colored = effect(&example(Show::Color([255, 0, 0])));
+        assert_eq!(colored.colors, [red, red, None, None, None]);
+        assert!(!colored.is_nothing(world.absent));
 
         for (how, nodes) in [(Combine::Both, 1), (Combine::Either, 3)] {
             let mut filter = example(Show::FadeRest);
@@ -1648,7 +1761,7 @@ mod tests {
         startless.add_settings();
         assert_eq!(startless, old);
         old.boxes
-            .push(Placed::new([0.0; 2], Step::Start(StartColours::default())));
+            .push(Placed::new([0.0; 2], Step::Start(StartColors::default())));
         old.wires.push(Wire {
             from: 5,
             output: 0,
@@ -1670,11 +1783,11 @@ mod tests {
     fn several_wires_add_up() {
         let network = network();
         let world = world(&network);
-        let colours = StartColours {
+        let colors = StartColors {
             selection: Some([1; 3]),
             pins: None,
         };
-        let steps = [Step::Start(colours), Step::Show(Show::FadeRest)];
+        let steps = [Step::Start(colors), Step::Show(Show::FadeRest)];
         let place = |step| Placed::new([0.0; 2], step);
         let wire = |start: Start| Wire {
             from: 0,
@@ -1686,8 +1799,8 @@ mod tests {
             boxes: steps.map(place).to_vec(),
             wires: vec![wire(Start::Selection), wire(Start::Pins)],
         };
-        // Each output has its own nodes, and gives them its own colour.
-        let given = filter.effect(&filter.evaluate(&world)).colours;
+        // Each output has its own nodes, and gives them its own color.
+        let given = filter.effect(&filter.evaluate(&world)).colors;
         assert_eq!(given, [None, Some([1; 3]), None, None, None]);
         assert_eq!(filter.check(), Ok(()));
         let end = |world: &World| filter.evaluate(world).pop().unwrap().remove(0);

@@ -73,8 +73,8 @@ impl OrbitCamera {
     }
 
     /// Show all of a sphere.
-    pub fn frame(&mut self, centre: Vec3, radius: f32, aspect: f32) {
-        self.focus = centre;
+    pub fn frame(&mut self, center: Vec3, radius: f32, aspect: f32) {
+        self.focus = center;
         // The narrower direction decides.
         let half = ((FOV_Y / 2.0).tan() * aspect.min(1.0)).atan();
         self.distance = (radius.max(0.01) / half.sin()) * 1.05;
@@ -124,7 +124,7 @@ impl OrbitCamera {
         (camera.yaw, camera.pitch)
     }
 
-    /// Turn toward a yaw and pitch the short way round, as smoothly as [`Self::approach`].
+    /// Turn toward a yaw and pitch the short way around, as smoothly as [`Self::approach`].
     /// Returns whether it has arrived.
     pub fn turn(&mut self, yaw: f32, pitch: f32, dt: f32) -> bool {
         use std::f32::consts::{PI, TAU};
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn the_focus_is_centred() {
+    fn the_focus_is_centered() {
         let c = OrbitCamera {
             focus: Vec3::new(3.0, -2.0, 9.0),
             ..Default::default()
@@ -259,10 +259,10 @@ mod tests {
             ..Default::default()
         };
         let size = Vec2::new(400.0, 200.0);
-        let (centre, scale) = c.to_screen(Vec3::ZERO, size).unwrap();
-        assert!((centre - Vec2::new(200.0, 100.0)).length() < 1e-3);
+        let (center, scale) = c.to_screen(Vec3::ZERO, size).unwrap();
+        assert!((center - Vec2::new(200.0, 100.0)).length() < 1e-3);
         let (up_right, _) = c.to_screen(Vec3::new(1.0, 2.0, 0.0), size).unwrap();
-        assert!((up_right - centre - Vec2::new(scale, -2.0 * scale)).length() < 1e-2);
+        assert!((up_right - center - Vec2::new(scale, -2.0 * scale)).length() < 1e-2);
         assert_eq!(c.to_screen(Vec3::Z * 11.0, size), None, "behind the eye");
     }
 

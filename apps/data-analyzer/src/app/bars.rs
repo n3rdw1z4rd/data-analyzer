@@ -45,7 +45,7 @@ impl App {
             if self.unsaved.found && self.saving.is_none() {
                 ui.weak("·");
                 ui.colored_label(ui.visuals().warn_fg_color, "Unsaved changes");
-                let hint = "Saves everything in a project file: colours, filters, pins and the rest";
+                let hint = "Saves everything in a project file: colors, filters, pins and the rest";
                 if ui.small_button("Save").on_hover_text(hint).clicked() {
                     let ctx = ui.ctx().clone();
                     self.save(&ctx, false);

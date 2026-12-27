@@ -247,9 +247,9 @@ impl App {
 
     /// Where a folder's circle is on screen, and its radius.
     pub(super) fn ring(&self, folder: usize, rect: egui::Rect) -> Option<(egui::Pos2, f32)> {
-        let (centre, radius) = self.dataset.as_ref()?.ball(folder)?;
+        let (center, radius) = self.dataset.as_ref()?.ball(folder)?;
         let size = Vec2::new(rect.width(), rect.height());
-        let (at, scale) = self.camera.to_screen(centre, size)?;
+        let (at, scale) = self.camera.to_screen(center, size)?;
         Some((rect.min + egui::vec2(at.x, at.y), radius * scale))
     }
 
@@ -279,11 +279,11 @@ impl App {
             if shown[i] == 0 || (is_shell && !is_selected) {
                 continue;
             }
-            let Some((centre, radius)) = self.ring(i, rect) else {
+            let Some((center, radius)) = self.ring(i, rect) else {
                 continue;
             };
             if is_selected || (radius > 28.0 && radius < largest) {
-                seen.push((radius, centre, i));
+                seen.push((radius, center, i));
             }
         }
         // The selected one first, so it always gets its name, then those that stand out.
@@ -293,9 +293,9 @@ impl App {
             rank(a.2).cmp(&rank(b.2)).then(b.0.total_cmp(&a.0))
         });
         let font = egui::FontId::monospace(13.0);
-        for (radius, centre, i) in seen.into_iter().take(MAX_FOLDERS) {
+        for (radius, center, i) in seen.into_iter().take(MAX_FOLDERS) {
             let (is_selected, is_hovered) = (selected == Some(i), self.hovered_folder == Some(i));
-            let colour = match bright[i] {
+            let color = match bright[i] {
                 _ if is_selected => egui::Color32::WHITE,
                 0 => egui::Color32::from_gray(95),
                 _ => egui::Color32::from_rgb(170, 190, 220),
@@ -305,11 +305,11 @@ impl App {
                 (_, true) => (1.5, 0.7),
                 _ => (1.0, 0.25),
             };
-            let ring = egui::Stroke::new(width, colour.gamma_multiply(strength));
-            painter.circle_stroke(centre, radius, ring);
+            let ring = egui::Stroke::new(width, color.gamma_multiply(strength));
+            painter.circle_stroke(center, radius, ring);
             let name = format!("{}/", files.folders[i].name());
-            let text = painter.layout_no_wrap(name, font.clone(), colour);
-            let top = centre - egui::vec2(0.0, radius);
+            let text = painter.layout_no_wrap(name, font.clone(), color);
+            let top = center - egui::vec2(0.0, radius);
             let area = egui::Align2::CENTER_BOTTOM.anchor_size(top, text.size());
             let area = area.expand2(egui::vec2(3.0, 0.0));
             if !rect.contains_rect(area) || taken.iter().any(|(t, _)| t.intersects(area)) {
@@ -320,7 +320,7 @@ impl App {
                 false => egui::Color32::from_black_alpha(130),
             };
             painter.rect_filled(area, 3.0, backing);
-            painter.galley(area.min + egui::vec2(3.0, 0.0), text, colour);
+            painter.galley(area.min + egui::vec2(3.0, 0.0), text, color);
             taken.push((area, i));
         }
         taken

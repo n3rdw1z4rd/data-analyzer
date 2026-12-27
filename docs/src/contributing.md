@@ -49,7 +49,7 @@ mdbook serve docs --open
 | Every push | Build the app for Linux, attached to the run for 14 days |
 | Every push | Build the docs, to catch broken ones |
 | Push to `main` | Publish the docs |
-| Started by hand | The same as a push, with macOS and Windows too if ticked |
+| Started by hand | The same as a push, with macOS and Windows too if checked |
 
 To start it by hand, open the
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml)

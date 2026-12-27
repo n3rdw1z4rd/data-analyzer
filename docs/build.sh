@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 # Broken links between items are errors, not surprises for readers.
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
-# mdBook empties its output folder, so the reference goes in afterwards.
+# mdBook empties its output folder, so the reference goes in afterward.
 mdbook build docs
 cp -R target/doc target/site/api
 

@@ -172,7 +172,7 @@ impl LayoutJob {
 }
 
 impl Drop for LayoutJob {
-    /// Nobody is waiting any more, so don't keep the processor busy.
+    /// Nobody is waiting anymore, so don't keep the processor busy.
     fn drop(&mut self) {
         self.stop();
     }

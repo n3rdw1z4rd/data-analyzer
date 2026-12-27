@@ -183,7 +183,7 @@ pub fn cuts(graph: &Graph) -> Cuts {
 /// Which nodes are next to each other. No directions, repeats or links from a
 /// node to itself.
 struct Near {
-    /// Node `n`'s neighbours are at `offsets[n]..offsets[n + 1]`.
+    /// Node `n`'s neighbors are at `offsets[n]..offsets[n + 1]`.
     offsets: Vec<usize>,
     nodes: Vec<u32>,
 }
@@ -240,7 +240,7 @@ impl Near {
         let mut bridges = Vec::new();
         let (mut clock, mut parts) = (0, 0);
         // Each node on the way down, where it was reached from, and how many of
-        // its neighbours were looked at. A list, because calling a function for
+        // its neighbors were looked at. A list, because calling a function for
         // every step down could run out of stack.
         let mut way: Vec<(u32, u32, usize)> = Vec::new();
         let mut order: Vec<u32> = Vec::new();

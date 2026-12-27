@@ -98,7 +98,7 @@ fn median(values: &mut [f32]) -> Option<f32> {
 }
 
 /// Turn a scene's frame times into one row.
-fn summarise(name: &'static str, frames: &mut [f32], gpu: &mut [f32], links: u32) -> Row {
+fn summarize(name: &'static str, frames: &mut [f32], gpu: &mut [f32], links: u32) -> Row {
     frames.sort_unstable_by(f32::total_cmp);
     let n = frames.len().max(1);
     Row {
@@ -163,7 +163,7 @@ impl Bench {
         }
         if t > settle + MEASURE_S {
             let name = STAGES[self.stage].name;
-            self.rows.push(summarise(
+            self.rows.push(summarize(
                 name,
                 &mut self.frames_ms,
                 &mut self.gpu_ms,
@@ -225,12 +225,12 @@ mod tests {
     #[test]
     fn summaries_are_right() {
         let mut frames: Vec<f32> = (1..=200).map(|v| v as f32).collect();
-        let r = summarise("x", &mut frames, &mut [3.0, 1.0, 2.0], 7);
+        let r = summarize("x", &mut frames, &mut [3.0, 1.0, 2.0], 7);
         assert_eq!(
             (r.avg_ms, r.p99_ms, r.max_ms, r.gpu_ms),
             (100.5, 198.0, 200.0, Some(2.0))
         );
-        let none = summarise("x", &mut [], &mut [], 0);
+        let none = summarize("x", &mut [], &mut [], 0);
         assert_eq!((none.fps(), none.gpu_ms), (0.0, None));
     }
 
@@ -239,7 +239,7 @@ mod tests {
         let verdict = |ms: [f32; 2]| {
             let mut b = Bench::new();
             for (name, ms) in [("a", ms[0]), ("b", ms[1]), ("c", 1.0)] {
-                b.rows.push(summarise(name, &mut [ms], &mut [], 0));
+                b.rows.push(summarize(name, &mut [ms], &mut [], 0));
             }
             b.report("", "", [1, 1]).contains(": met")
         };

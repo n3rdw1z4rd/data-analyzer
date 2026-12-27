@@ -91,9 +91,9 @@ impl Oddities {
         };
         why += &format!(", where about {usual} would be usual.");
         why += &match link.shared {
-            0 => " They have no neighbours in common.".to_string(),
-            1 => " They have 1 neighbour in common.".to_string(),
-            n => format!(" They have {n} neighbours in common."),
+            0 => " They have no neighbors in common.".to_string(),
+            1 => " They have 1 neighbor in common.".to_string(),
+            n => format!(" They have {n} neighbors in common."),
         };
         why
     }
@@ -218,7 +218,7 @@ mod tests {
             why.starts_with("The only link between a and d, where about "),
             "{why}"
         );
-        assert!(why.ends_with("no neighbours in common."), "{why}");
+        assert!(why.ends_with("no neighbors in common."), "{why}");
         assert_eq!(n.columns[odd.columns[0]].values.show(159), "1");
         assert_eq!(n.columns[odd.columns[0]].values.show(1), "");
         assert_eq!((odd.links_of(0).count(), odd.links_of(1).count()), (1, 0));

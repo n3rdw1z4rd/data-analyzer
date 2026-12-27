@@ -5,7 +5,7 @@ use eframe::egui;
 use super::{App, panel};
 use crate::pins::Spot;
 
-/// The colour of pins, in the 3D view and beside notes.
+/// The color of pins, in the 3D view and beside notes.
 pub(super) const GOLD: egui::Color32 = egui::Color32::from_rgb(0xff, 0xd7, 0x4a);
 
 impl App {
@@ -132,8 +132,8 @@ impl App {
                 }
                 Spot::Link(_) => {}
                 Spot::Folder(folder) => {
-                    if let Some((centre, radius)) = self.ring(folder, rect) {
-                        painter.circle_stroke(centre, radius + 2.0, stroke);
+                    if let Some((center, radius)) = self.ring(folder, rect) {
+                        painter.circle_stroke(center, radius + 2.0, stroke);
                     }
                 }
             }

@@ -1,9 +1,19 @@
 //! Reads the node graph of a project, also one from an older version of the app.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use da_analysis::filter::{Filter, Start, StartColours, Step};
+use da_analysis::filter::{Appearance, Filter, Start, StartColors, Step};
 use da_analysis::linking::{Linker, Same};
+
+/// The settings of a project, by the names they have now. Some had British spelling.
+pub fn view(view: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let named = view.into_iter().map(|(name, value)| match &name[..] {
+        "colour by" => ("color by".into(), value),
+        "colour by change" => ("color by change".into(), value),
+        _ => (name, value),
+    });
+    named.collect()
+}
 
 /// The boxes and wires in a project's text. `None` if it makes no sense.
 pub fn read(text: &str) -> Option<Filter> {
@@ -19,6 +29,11 @@ pub fn read(text: &str) -> Option<Filter> {
         });
         if let Some(step) = connect {
             *step = toml::Value::try_from(Step::Link(Linker::Same(Same::default()))).ok()?;
+        }
+        // One box decided how all nodes look. The project says elsewhere how.
+        if let Some(step) = b.get_mut("step").filter(|s| s.as_str() == Some("Look")) {
+            let first = Step::Appearance(Appearance::first());
+            *step = toml::Value::try_from(first).ok()?;
         }
         let start = b.get_mut("step").and_then(|step| step.get_mut("Start"));
         let Some(start) = start else { continue };
@@ -45,16 +60,16 @@ fn one_start(filter: &mut Filter, kinds: &HashMap<usize, Start>) {
     let Some(kept) = Start::ALL.into_iter().find_map(first) else {
         return;
     };
-    let mut colours = StartColours::default();
+    let mut colors = StartColors::default();
     for (&i, kind) in kinds {
-        let colour = filter.boxes[i].colour.take();
+        let color = filter.boxes[i].color.take();
         match kind {
             Start::Everything => {}
-            Start::Selection => colours.selection = colours.selection.or(colour),
-            Start::Pins => colours.pins = colours.pins.or(colour),
+            Start::Selection => colors.selection = colors.selection.or(color),
+            Start::Pins => colors.pins = colors.pins.or(color),
         }
     }
-    filter.boxes[kept].step = Step::Start(colours);
+    filter.boxes[kept].step = Step::Start(colors);
     for wire in &mut filter.wires {
         if let Some(kind) = kinds.get(&wire.from) {
             (wire.from, wire.output) = (kept, kind.output());
@@ -84,6 +99,8 @@ fn one_start(filter: &mut Filter, kinds: &HashMap<usize, Start>) {
 
 #[cfg(test)]
 mod tests {
+    use da_analysis::filter::Show;
+
     use super::*;
 
     #[test]
@@ -100,12 +117,12 @@ mod tests {
         let filter = read(&text).unwrap();
         assert_eq!(filter.check(), Ok(()));
         assert_eq!(filter.boxes.len(), 3);
-        let colours = StartColours {
+        let colors = StartColors {
             selection: Some([1, 2, 3]),
             pins: None,
         };
-        assert_eq!(filter.boxes[1].step, Step::Start(colours));
-        assert!(filter.boxes.iter().all(|b| b.colour.is_none()));
+        assert_eq!(filter.boxes[1].step, Step::Start(colors));
+        assert!(filter.boxes.iter().all(|b| b.color.is_none()));
         let wires: Vec<_> = filter
             .wires
             .iter()
@@ -114,6 +131,22 @@ mod tests {
         assert_eq!(wires, [(1, 1, 0), (1, 0, 2), (1, 2, 0), (2, 0, 0)]);
         // Written as it is now, it stays the same.
         assert_eq!(read(&toml::to_string(&filter).unwrap()), Some(filter));
+    }
+
+    #[test]
+    fn reads_what_was_spelled_another_way() {
+        let text = "wires = []\n[[boxes]]\nat = [0.0, 0.0]\nstep = \"Look\"\n\
+                    [[boxes]]\nat = [0.0, 0.0]\nstep.Show.Colour = [1, 2, 3]\n";
+        let steps: Vec<Step> = read(text)
+            .unwrap()
+            .boxes
+            .into_iter()
+            .map(|b| b.step)
+            .collect();
+        let first = Step::Appearance(Appearance::first());
+        assert_eq!(steps, [first, Step::Show(Show::Color([1, 2, 3]))]);
+        let old = BTreeMap::from([("colour by".to_string(), "kind".to_string())]);
+        assert_eq!(view(old)["color by"], "kind");
     }
 
     #[test]

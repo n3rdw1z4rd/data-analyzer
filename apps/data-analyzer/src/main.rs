@@ -8,7 +8,7 @@
 
 mod app;
 mod bench;
-mod colour;
+mod color;
 mod columns;
 mod comparison;
 mod dataset;

@@ -488,7 +488,7 @@ mod tests {
 
     use super::*;
 
-    /// A path in a folder of its own, removed afterwards.
+    /// A path in a folder of its own, removed afterward.
     struct Temporary(PathBuf);
 
     impl Temporary {

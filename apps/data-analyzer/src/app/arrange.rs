@@ -36,7 +36,7 @@ impl App {
         d.along = [Along::Links; 3];
         // Coordinates don't matter now, so neither does a lack of them.
         d.set_missing(vec![false; d.positions.len()]);
-        self.recolour();
+        self.recolor();
     }
 
     /// Put nodes back where they were before links stopped deciding that. If those
@@ -101,7 +101,7 @@ impl App {
         if d.place_on_globe() {
             self.layout = None;
             self.turn = None;
-            self.camera.face(d.centre);
+            self.camera.face(d.center);
             self.start_moving(from);
         }
     }
@@ -156,7 +156,7 @@ impl App {
         self.hovered = None;
         self.sight.forget();
         self.picked_at = None;
-        self.recolour();
+        self.recolor();
         self.fit();
     }
 
@@ -189,7 +189,7 @@ impl App {
         let Some(d) = &self.dataset else { return };
         self.timeline = column.and_then(|c| Timeline::new(c, &d.network.columns.get(c)?.values));
         self.boxes.make_room(&Step::FourthAxis);
-        self.recolour();
+        self.recolor();
     }
 
     /// Lines, ticks and titles for the axes, drawn over the picture.
@@ -203,18 +203,18 @@ impl App {
             let (at, _) = self.camera.to_screen(place.into(), size)?;
             Some(rect.min + egui::vec2(at.x, at.y))
         };
-        let grey = egui::Color32::from_gray(200);
+        let gray = egui::Color32::from_gray(200);
         let line = egui::Stroke::new(1.5, egui::Color32::from_gray(150));
         let font = egui::FontId::monospace(11.0);
         let origin = d.origin();
         let mut taken: Vec<egui::Rect> = Vec::new();
-        let mut write = |at: egui::Pos2, text: &str, colour| {
-            let text = painter.layout_no_wrap(text.to_string(), font.clone(), colour);
+        let mut write = |at: egui::Pos2, text: &str, color| {
+            let text = painter.layout_no_wrap(text.to_string(), font.clone(), color);
             let area = egui::Align2::CENTER_CENTER.anchor_size(at, text.size());
             if taken.iter().all(|t| !t.intersects(area)) {
                 let backing = egui::Color32::from_black_alpha(150);
                 painter.rect_filled(area.expand(2.0), 2.0, backing);
-                painter.galley(area.min, text, colour);
+                painter.galley(area.min, text, color);
                 taken.push(area);
             }
         };
@@ -262,9 +262,9 @@ impl App {
                     }
                 }
                 if let (Some(a), Some(b)) = (on_screen(on_line), on_screen(outside)) {
-                    painter.circle_filled(a, 2.0, grey);
+                    painter.circle_filled(a, 2.0, gray);
                     let short: String = text.chars().take(16).collect();
-                    write(b, &short, grey);
+                    write(b, &short, gray);
                 }
             }
         }

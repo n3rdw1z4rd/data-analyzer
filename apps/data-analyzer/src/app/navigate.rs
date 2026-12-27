@@ -1,5 +1,5 @@
 //! Where the camera looks. It always orbits and zooms around something: the
-//! selected nodes or folder, or the centre of the network when nothing is selected.
+//! selected nodes or folder, or the center of the network when nothing is selected.
 
 use da_analysis::alike::Alike;
 use eframe::egui;
@@ -24,7 +24,7 @@ const SEVERAL_ROOM: f32 = 1.15;
 const MARGIN: f32 = 1.12;
 /// The eye is at least this far from a whole network, even a single node.
 const SMALLEST: f32 = 5.0;
-/// The eye stays this many times a selected node's radius away from its centre.
+/// The eye stays this many times a selected node's radius away from its center.
 const CLOSEST: f32 = 4.0;
 
 impl App {
@@ -32,8 +32,8 @@ impl App {
     fn anchor(&self) -> Option<Vec3> {
         let d = self.dataset.as_ref()?;
         let folder = self.container.as_ref().and_then(|c| d.ball(c.folder));
-        let around = folder.map_or(d.centre, |(centre, _)| centre);
-        let around = self.middle().map_or(around, |(centre, _)| centre);
+        let around = folder.map_or(d.center, |(center, _)| center);
+        let around = self.middle().map_or(around, |(center, _)| center);
         Some(self.selected.map_or(around, |node| d.place(node)))
     }
 
@@ -48,23 +48,23 @@ impl App {
         if let Some(node) = self.selected {
             let radius = reach(d, node, self.settings.node_scale, &self.matching.alike);
             camera.frame(d.place(node), radius, aspect);
-        } else if let Some((centre, radius)) =
+        } else if let Some((center, radius)) =
             self.container.as_ref().and_then(|c| d.ball(c.folder))
         {
-            camera.frame(centre, radius * FOLDER_ROOM, aspect);
-        } else if let Some((centre, radius)) = self.middle() {
+            camera.frame(center, radius * FOLDER_ROOM, aspect);
+        } else if let Some((center, radius)) = self.middle() {
             let sizes = self.several.nodes.iter().map(|&n| d.radii[n as usize]);
             let size = sizes.fold(0.0, f32::max) * self.settings.node_scale;
             let radius = (radius * SEVERAL_ROOM + size).max(size * ROOM);
-            camera.frame(centre, radius, aspect);
+            camera.frame(center, radius, aspect);
         } else {
-            camera.focus = d.centre;
+            camera.focus = d.center;
             let nodes = d.shown_places();
             let share = d.nearly_all();
-            let nodes = camera.distance_to_see(d.centre, nodes, share, aspect);
+            let nodes = camera.distance_to_see(d.center, nodes, share, aspect);
             // The axes have to fit as well, with their titles.
             let axes = d.axis_ends().into_iter();
-            let axes = camera.distance_to_see(d.centre, axes, 1.0, aspect);
+            let axes = camera.distance_to_see(d.center, axes, 1.0, aspect);
             let distance = nodes.unwrap_or(0.0).max(axes.unwrap_or(0.0));
             camera.distance = distance.max(SMALLEST) * MARGIN;
         }
@@ -81,7 +81,7 @@ impl App {
         }
     }
 
-    /// Glide to what's selected now, or back to the centre of the network.
+    /// Glide to what's selected now, or back to the center of the network.
     pub(super) fn look_at_selection(&mut self) {
         if self.auto_frame {
             self.fit();
@@ -98,7 +98,7 @@ impl App {
         self.look_at_selection();
     }
 
-    /// Select nothing and look at the whole network's centre.
+    /// Select nothing and look at the whole network's center.
     pub(super) fn clear_selection(&mut self) {
         if self.has_selection() {
             self.select(None);
@@ -158,7 +158,7 @@ impl App {
             _ => 0.0,
         };
         // Whatever the glide was heading for is zoomed too, so scrolling while
-        // it moves has the same effect as afterwards.
+        // it moves has the same effect as afterward.
         if let Some((_, distance)) = &mut self.glide {
             *distance = (*distance / factor).max(closest);
         }
@@ -195,7 +195,7 @@ impl App {
 /// The radius around a node that holds its direct connections and matches. For busy nodes,
 /// only the nearest nine in ten: a single distant one would shrink the rest.
 fn reach(dataset: &Dataset, node: u32, node_scale: f32, alike: &[Alike]) -> f32 {
-    let centre = dataset.place(node);
+    let center = dataset.place(node);
     let size = |n: u32| dataset.radii[n as usize] * node_scale;
     let g = &dataset.network.graph;
     let ids = g.outgoing(node).iter().chain(g.incoming(node));
@@ -210,7 +210,7 @@ fn reach(dataset: &Dataset, node: u32, node_scale: f32, alike: &[Alike]) -> f32 
     others.dedup();
     let mut distances: Vec<f32> = others
         .iter()
-        .map(|&n| centre.distance(dataset.place(n)) + size(n))
+        .map(|&n| center.distance(dataset.place(n)) + size(n))
         .collect();
     distances.sort_unstable_by(f32::total_cmp);
     let kept = match distances.len() {
@@ -232,7 +232,7 @@ mod tests {
     /// Node 0 at the origin, linked to nodes at these distances along x.
     fn star(distances: &[f32]) -> Dataset {
         let n = distances.len() as u32 + 1;
-        // Every link twice, once each way, and one from the centre to itself.
+        // Every link twice, once each way, and one from the center to itself.
         let mut links: Vec<[u32; 2]> = (1..n).flat_map(|i| [[0, i], [i, 0]]).collect();
         links.push([0, 0]);
         let network = Network::new(

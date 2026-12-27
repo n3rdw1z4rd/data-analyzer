@@ -66,7 +66,7 @@ impl Sample {
     /// - `int2`: one from -1000 to 1000.
     /// - `int3`: any that fits in 32 bits, so up to about 2.1 billion either way.
     /// - `float1` to `float3`: -1 to 1, with four decimals.
-    /// - `string1`: a colour, as six hexadecimal digits.
+    /// - `string1`: a color, as six hexadecimal digits.
     /// - `string2`: eight letters.
     /// - `string3`: a place, like `Point(-122.3321, 47.6062)`. As usual for these, x is the
     ///   longitude and y the latitude.
@@ -89,7 +89,7 @@ impl Sample {
             let part = self.numbers(3 + i, |rng| within(rng, 10_000) as f64 / 10_000.0);
             columns.push(column(format!("float{i}"), part));
         }
-        let colour = self.texts(7, |rng| format!("{:06x}", rng.below(1 << 24)));
+        let color = self.texts(7, |rng| format!("{:06x}", rng.below(1 << 24)));
         let letters = self.texts(8, |rng| {
             let letter = |_| char::from(b'a' + rng.below(26) as u8);
             (0..8).map(letter).collect()
@@ -101,7 +101,7 @@ impl Sample {
         });
         let moment = self.moments();
         for (name, texts) in [
-            ("string1", colour),
+            ("string1", color),
             ("string2", letters),
             ("string3", place),
             ("time_stamp", moment),

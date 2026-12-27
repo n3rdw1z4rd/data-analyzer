@@ -2,7 +2,7 @@
 //! would give.
 //!
 //! This is the Leiden method (Traag, Waltman and van Eck, 2019). Nodes move to
-//! whichever neighbouring group suits them best, groups become the nodes of a
+//! whichever neighboring group suits them best, groups become the nodes of a
 //! smaller network, and so on until nothing improves. Unlike the older Louvain
 //! method, no community can come out in unconnected pieces.
 //!
@@ -176,9 +176,9 @@ struct Found {
 
 /// A network where links have weights but no direction.
 struct Web {
-    /// Node `n`'s neighbours are at `offsets[n]..offsets[n + 1]`.
+    /// Node `n`'s neighbors are at `offsets[n]..offsets[n + 1]`.
     offsets: Vec<usize>,
-    neighbours: Vec<(u32, f64)>,
+    neighbors: Vec<(u32, f64)>,
     /// The weight of each node's links to itself.
     own: Vec<f64>,
     /// The weight of all of a node's links. Those to itself count twice, once for
@@ -215,23 +215,23 @@ impl Web {
             offsets[i] += offsets[i - 1];
         }
         let mut next = offsets.clone();
-        let mut neighbours = vec![(0, 0.0); offsets[count]];
+        let mut neighbors = vec![(0, 0.0); offsets[count]];
         for (a, b, weight) in links.filter(|(a, b, _)| a != b) {
             for (from, to) in [(a, b), (b, a)] {
-                neighbours[next[from as usize]] = (to, weight);
+                neighbors[next[from as usize]] = (to, weight);
                 next[from as usize] += 1;
             }
         }
         let weight: Vec<f64> = (0..count)
             .map(|n| {
-                let around = &neighbours[offsets[n]..offsets[n + 1]];
+                let around = &neighbors[offsets[n]..offsets[n + 1]];
                 2.0 * own[n] + around.iter().map(|(_, w)| w).sum::<f64>()
             })
             .collect();
         Self {
             total: weight.iter().sum(),
             offsets,
-            neighbours,
+            neighbors,
             own,
             weight,
         }
@@ -242,7 +242,7 @@ impl Web {
     }
 
     fn around(&self, node: u32) -> &[(u32, f64)] {
-        &self.neighbours[self.offsets[node as usize]..self.offsets[node as usize + 1]]
+        &self.neighbors[self.offsets[node as usize]..self.offsets[node as usize + 1]]
     }
 
     /// The modularity of these groups: the share of links inside them, less what
@@ -455,7 +455,7 @@ fn move_nodes(web: &Web, groups: &mut [u32], detail: f64, rng: &mut Pcg32) {
             empty.push(old);
         }
         groups[n] = new;
-        // Its neighbours may see things differently now.
+        // Its neighbors may see things differently now.
         for &(other, _) in web.around(node) {
             if groups[other as usize] != new && !is_queued[other as usize] {
                 is_queued[other as usize] = true;

@@ -84,7 +84,7 @@ impl Search {
     /// [`NONE`]. Links count once per pair of nodes, whichever way they point:
     /// there and back isn't twice as telling.
     pub fn run(&self, graph: &Graph, group: &[u32]) -> Odd {
-        let near = neighbours(graph);
+        let near = neighbors(graph);
         // Rust: `filter(..).max()` is `None` if no node is in a group.
         let last = group.iter().filter(|&&g| g != NONE).max();
         let Some(groups) = last.map(|&g| g as usize + 1) else {
@@ -113,7 +113,7 @@ impl Search {
         }
         across.sort_unstable();
         let pull = fit(&leaving);
-        // Rust: `chunk_by` gives slices whose neighbours are equal by the closure.
+        // Rust: `chunk_by` gives slices whose neighbors are equal by the closure.
         let tests = across.chunk_by(|x, y| x.0 == y.0).map(|links| {
             let [g, h] = links[0].0;
             let usual = pull[g as usize] * pull[h as usize];
@@ -204,7 +204,7 @@ impl Search {
 }
 
 /// Everyone each node is linked to, either way: sorted, once each, without itself.
-fn neighbours(graph: &Graph) -> Vec<Vec<u32>> {
+fn neighbors(graph: &Graph) -> Vec<Vec<u32>> {
     let links = graph.links();
     let near = (0..graph.node_count()).map(|n| {
         let to = graph.outgoing(n).iter().map(|&l| links[l as usize][1]);

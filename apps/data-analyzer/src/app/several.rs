@@ -112,7 +112,7 @@ impl App {
                 self.container = None;
                 self.scan();
                 // Their rings are part of how nodes look.
-                self.recolour();
+                self.recolor();
             }
         }
     }
@@ -226,9 +226,9 @@ impl App {
         let places: Vec<Vec3> = nodes.map(|&n| d.place(n)).collect();
         let low = places.iter().copied().reduce(Vec3::min)?;
         let high = places.iter().copied().reduce(Vec3::max)?;
-        let centre = (low + high) / 2.0;
-        let far = places.iter().map(|p| p.distance(centre));
-        Some((centre, far.fold(0.0, f32::max)))
+        let center = (low + high) / 2.0;
+        let far = places.iter().map(|p| p.distance(center));
+        Some((center, far.fold(0.0, f32::max)))
     }
 
     /// The most important things about the selected nodes, in a few lines.

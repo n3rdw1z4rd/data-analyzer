@@ -163,7 +163,7 @@ fn draws_nodes_where_they_are() {
 }
 
 #[test]
-fn nodes_can_move_and_change_colour() {
+fn nodes_can_move_and_change_color() {
     let Some(mut g) = gpu() else { return };
     g.load(&[[-20.0, 0.0, 0.0, 0.0]], &[RED], &[]);
     g.renderer.move_nodes(&g.queue, &[[0.0; 4]]);
@@ -376,7 +376,7 @@ fn chosen_links_show_even_when_links_are_hidden() {
 }
 
 #[test]
-fn chosen_links_can_have_their_own_colour() {
+fn chosen_links_can_have_their_own_color() {
     let Some(mut g) = gpu() else { return };
     let small = NodeStyle { radius: 0.5, ..RED };
     let nodes = [
@@ -400,7 +400,7 @@ fn chosen_links_can_have_their_own_colour() {
 }
 
 #[test]
-fn chosen_links_fade_towards_faded_nodes() {
+fn chosen_links_fade_toward_faded_nodes() {
     let Some(mut g) = gpu() else { return };
     let small = NodeStyle { radius: 0.5, ..RED };
     g.load(

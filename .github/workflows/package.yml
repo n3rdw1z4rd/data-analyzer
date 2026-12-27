@@ -1,5 +1,5 @@
 # Makes packages to install the app from. Start it by hand: Actions tab, Package app,
-# Run workflow. It always makes the Linux package; tick macOS or Windows for those.
+# Run workflow. It always makes the Linux package; check macOS or Windows for those.
 # The packages are attached to the run.
 name: Package app
 

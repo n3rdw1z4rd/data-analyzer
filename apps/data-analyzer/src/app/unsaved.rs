@@ -226,16 +226,16 @@ mod tests {
             let entries = entries.iter().map(|(a, b)| (a.to_string(), b.to_string()));
             without_passing(entries.collect())
         };
-        let before = view(&[("camera", "1"), ("version", "2"), ("colour by", "area")]);
+        let before = view(&[("camera", "1"), ("version", "2"), ("color by", "area")]);
         let moved = [
             ("camera", "5"),
             ("version", "3"),
             ("selected", "a"),
             ("layers outdated", "true"),
-            ("colour by", "area"),
+            ("color by", "area"),
         ];
         assert_eq!(before, view(&moved));
-        assert_ne!(before, view(&[("colour by", "folder")]));
-        assert_ne!(before, view(&[("colour by", "area"), ("pin 0", "a")]));
+        assert_ne!(before, view(&[("color by", "folder")]));
+        assert_ne!(before, view(&[("color by", "area"), ("pin 0", "a")]));
     }
 }

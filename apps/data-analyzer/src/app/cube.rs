@@ -213,7 +213,7 @@ mod tests {
         for _ in 0..2 {
             assert!(is_inside(&outline, at(2.0, 2.0)));
             assert!(!is_inside(&outline, at(8.0, 8.0)));
-            // The same the other way round.
+            // The same the other way around.
             outline.reverse();
         }
     }

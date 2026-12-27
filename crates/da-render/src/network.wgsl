@@ -106,7 +106,7 @@ fn node_fragment(in: Node) -> @location(0) vec4<f32> {
     let normal = vec3<f32>(in.uv, sqrt(max(1.0 - d * d, 0.0)));
     let light = 0.55 + 0.5 * max(dot(normal, vec3<f32>(-0.4, 0.55, 0.73)), 0.0);
     var color = in.color * light;
-    // A ring, not only a colour, marks the selected node.
+    // A ring, not only a color, marks the selected node.
     if (in.id == view.selected || is_marked(in.id)) && d > 0.68 {
         color = vec3<f32>(1.0);
     }
@@ -177,8 +177,8 @@ fn link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: 
 }
 
 // Links of what's selected: wider and in front of everything but that.
-// Each takes two entries: its ends, then its colour and which ends are faded.
-// Without a colour they're solid and near white.
+// Each takes two entries: its ends, then its color and which ends are faded.
+// Without a color they're solid and near white.
 @vertex
 fn chosen_link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: u32) -> Link {
     let width = max(view.link_width, 1.5 * view.pixel_ratio);

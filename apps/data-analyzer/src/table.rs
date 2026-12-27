@@ -19,10 +19,6 @@ enum Key {
     Detail(usize),
 }
 
-/// How strongly a row has the colour of its node, out of 255: enough to see, and faint
-/// enough to read.
-const TINT: u8 = 36;
-
 /// The table's state between frames.
 pub struct Table {
     /// What to look for in names and details. Upper and lower case are the same.
@@ -196,8 +192,8 @@ impl Table {
         network: &Network,
         selected: &[u32],
         about: &[About],
-        // The colour of a node in the 3D view.
-        colour_of: impl Fn(u32) -> [u8; 3],
+        // The color of a node in the 3D view.
+        color_of: impl Fn(u32) -> [u8; 3],
         // Puts what's at the top of the table there, after the tabs.
         bar: impl FnOnce(&mut egui::Ui, &mut dyn FnMut(&mut egui::Ui)),
     ) -> Events {
@@ -280,7 +276,7 @@ impl Table {
                             let is_counted =
                                 matches!(key, Key::Links | Key::LinksIn | Key::LinksOut);
                             let maker = about.and_then(|a| a.maker);
-                            // What isn't in the data is in a weaker colour.
+                            // What isn't in the data is in a weaker color.
                             let is_made = is_counted || maker.is_some();
                             let text = egui::RichText::new(format!("{text}{arrow}"));
                             let text = if is_made { text.weak() } else { text.strong() };
@@ -311,19 +307,12 @@ impl Table {
                         let node = self.rows[row.index()];
                         let is_selected = selected.binary_search(&node).is_ok();
                         row.set_selected(is_selected);
-                        let [r, g, b] = colour_of(node);
+                        let [r, g, b] = color_of(node);
                         for &(_, key) in &headings {
                             row.col(|ui| {
-                                if !is_selected {
-                                    // Up to the next cell, so the row is in one piece.
-                                    let cell = ui.max_rect();
-                                    let cell = cell.expand2(ui.spacing().item_spacing / 2.0);
-                                    let tint = egui::Color32::from_rgba_unmultiplied(r, g, b, TINT);
-                                    ui.painter().rect_filled(cell, 0.0, tint);
-                                }
                                 if key == Key::Name {
-                                    let colour = egui::Color32::from_rgb(r, g, b);
-                                    ui.label(egui::RichText::new("●").color(colour));
+                                    let color = egui::Color32::from_rgb(r, g, b);
+                                    ui.label(egui::RichText::new("●").color(color));
                                 }
                                 let text = cell(network, key, node);
                                 // Not selectable, so clicks reach the row.

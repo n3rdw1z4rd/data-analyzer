@@ -14,10 +14,6 @@ impl App {
         // It would be about the version that was shown until now.
         self.finding.stop();
         d.go_to_version(version);
-        match self.colouring.by_change {
-            true => self.colouring = d.colouring_by_change(),
-            false => self.colouring.follow(&d.network),
-        }
         self.version_changed();
     }
 
@@ -28,7 +24,7 @@ impl App {
         };
         table.absent.clone_from(&d.absent);
         table.links_changed(&d.network, !d.has_direction());
-        let styles = styles(d, &self.colouring, table, None, &self.several.nodes);
+        let styles = styles(d, &self.paint, table, None, &self.several.nodes);
         let shown =
             self.renderer
                 .set_network(&self.gpu.device, &d.positions, &styles, &d.links_to_draw());
@@ -41,6 +37,8 @@ impl App {
         self.sight.forget();
         self.picked_at = None;
         self.stale = true;
+        // Colors and sizes may be others now.
+        self.update_boxes();
         self.scan();
     }
 

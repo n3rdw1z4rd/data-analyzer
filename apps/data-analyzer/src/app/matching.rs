@@ -1,4 +1,4 @@
-//! Connecting the selected node to others with similar details. Ticks belong to
+//! Connecting the selected node to others with similar details. Checks belong to
 //! the details, not the node, so they stay while going from node to node.
 
 use std::collections::{BTreeMap, HashSet};
@@ -12,7 +12,7 @@ use eframe::egui;
 
 use super::App;
 use super::linkers::nearness;
-use crate::colour::{COLOURS, GONE_LINK, NEW_LINK, OTHER};
+use crate::color::{COLORS, GONE_LINK, NEW_LINK, OTHER};
 use crate::dataset::Dataset;
 
 /// Most lines drawn to matches. More would only make a solid blob.
@@ -27,8 +27,8 @@ const MAX_VALUE: usize = 200;
 struct Choice {
     field: Field,
     title: String,
-    /// Its colour's place in [`COLOURS`] while it's ticked.
-    ticked: Option<usize>,
+    /// Its color's place in [`COLORS`] while it's checked.
+    checked: Option<usize>,
     /// The nodes that match. `None` if the selected node has no value for this.
     found: Option<Vec<u32>>,
 }
@@ -37,16 +37,16 @@ struct Choice {
 #[derive(Default)]
 pub(super) struct Matching {
     choices: Vec<Choice>,
-    /// Whether nodes have to match on everything ticked, instead of anything.
+    /// Whether nodes have to match on everything checked, instead of anything.
     all: bool,
-    /// The nodes that match on what's ticked, most alike first.
+    /// The nodes that match on what's checked, most alike first.
     pub alike: Vec<Alike>,
     /// How many of them could be drawn just now, and how many are.
     lines: (usize, usize),
 }
 
 impl Matching {
-    /// Start with nothing ticked.
+    /// Start with nothing checked.
     pub fn new(dataset: &Dataset) -> Self {
         let columns = &dataset.network.columns;
         let choice = |&field: &Field| Choice {
@@ -55,7 +55,7 @@ impl Matching {
                 Source::Column(column) => columns[column].name.clone(),
                 Source::Place { .. } => "place".into(),
             },
-            ticked: None,
+            checked: None,
             found: None,
         };
         // Being placed with the same certainty, being as important or needing as many, says nothing
@@ -89,26 +89,26 @@ impl Matching {
         self.combine(network.names.len());
     }
 
-    /// Work out who matches on what's ticked.
+    /// Work out who matches on what's checked.
     fn combine(&mut self, count: usize) {
-        let ticked = self.choices.iter().filter(|c| c.ticked.is_some());
+        let checked = self.choices.iter().filter(|c| c.checked.is_some());
         // A detail this node doesn't have matches nobody.
-        let found: Vec<&[u32]> = ticked.map(|c| c.found.as_deref().unwrap_or(&[])).collect();
+        let found: Vec<&[u32]> = checked.map(|c| c.found.as_deref().unwrap_or(&[])).collect();
         self.alike = combine(&found, self.all, count);
     }
 
-    /// Tick or untick a detail. Ticking gives it the first colour not in use.
-    fn tick(&mut self, index: usize, on: bool) {
-        let is_free = |colour: &usize| self.choices.iter().all(|c| c.ticked != Some(*colour));
-        let colour = (0..).find(is_free);
-        self.choices[index].ticked = colour.filter(|_| on);
+    /// Check or uncheck a detail. Checking gives it the first color not in use.
+    fn check(&mut self, index: usize, on: bool) {
+        let is_free = |color: &usize| self.choices.iter().all(|c| c.checked != Some(*color));
+        let color = (0..).find(is_free);
+        self.choices[index].checked = color.filter(|_| on);
     }
 
-    fn ticked(&self) -> impl Iterator<Item = &Choice> {
-        self.choices.iter().filter(|c| c.ticked.is_some())
+    fn checked(&self) -> impl Iterator<Item = &Choice> {
+        self.choices.iter().filter(|c| c.checked.is_some())
     }
 
-    /// What's ticked, for a box that links all nodes like that.
+    /// What's checked, for a box that links all nodes like that.
     fn rule(&self) -> Same {
         let detail = |c: &Choice| Detail {
             column: match c.field.source {
@@ -118,7 +118,7 @@ impl Matching {
             within: c.field.within,
         };
         Same {
-            details: self.ticked().map(detail).collect(),
+            details: self.checked().map(detail).collect(),
             all: self.all,
         }
     }
@@ -136,9 +136,9 @@ impl Matching {
         // The more there are, the fainter, but always there.
         let opacity = (4.0 / (drawn.len().max(1) as f32).sqrt()).clamp(0.09, 0.9);
         let opacity = (opacity * 255.0) as u8;
-        let colours: Vec<[u8; 3]> = self.ticked().map(|c| colour(c.ticked)).collect();
+        let colors: Vec<[u8; 3]> = self.checked().map(|c| color(c.checked)).collect();
         let line = |a: &Alike| {
-            let [r, g, b] = colours[a.field];
+            let [r, g, b] = colors[a.field];
             ChosenLink {
                 ends: [node, a.node],
                 color: [r, g, b, opacity],
@@ -149,9 +149,9 @@ impl Matching {
         drawn.iter().rev().map(line).collect()
     }
 
-    /// Write down what's ticked, for project files.
+    /// Write down what's checked, for project files.
     pub fn save(&self, mut put: impl FnMut(&str, String)) {
-        for (i, c) in self.ticked().enumerate() {
+        for (i, c) in self.checked().enumerate() {
             let kind = match c.field.source {
                 Source::Column(_) => "column",
                 Source::Place { .. } => "place",
@@ -186,20 +186,20 @@ impl Matching {
                 if field.unit != Unit::Words {
                     field.within = within.unwrap_or(field.within);
                 }
-                self.tick(index, true);
+                self.check(index, true);
             }
         }
     }
 }
 
-/// Past the last colour, details share grey.
-fn colour(place: Option<usize>) -> [u8; 3] {
-    let colour = place.and_then(|p| COLOURS.get(p).copied());
-    colour.unwrap_or(OTHER)
+/// Past the last color, details share gray.
+fn color(place: Option<usize>) -> [u8; 3] {
+    let color = place.and_then(|p| COLORS.get(p).copied());
+    color.unwrap_or(OTHER)
 }
 
 impl App {
-    /// Compare the selected node with the others, and draw what's ticked.
+    /// Compare the selected node with the others, and draw what's checked.
     pub(super) fn scan(&mut self) {
         if let Some(d) = &self.dataset {
             self.matching.scan(&d.network, self.selected);
@@ -216,7 +216,7 @@ impl App {
             let is_shown = |n: u32| d.is_shown(n) && time.is_none_or(|t| t.shows(n));
             chosen = self.matching.lines(n, is_shown);
             // Real links last, so they're on top. Those that are lines already keep
-            // their colour, which says why they're there.
+            // their color, which says why they're there.
             let drawn: HashSet<u32> = chosen.iter().map(|l| l.ends[1]).collect();
             let g = &d.network.graph;
             let ids = g.outgoing(n).iter().chain(g.incoming(n));
@@ -265,7 +265,7 @@ impl App {
         // When comparing, links that came or went stand out: all of them, or those
         // of what's selected.
         let compared = self.dataset.as_ref().and_then(|d| d.compared());
-        if let Some(c) = compared.filter(|_| self.colouring.by_change) {
+        if let Some(c) = compared.filter(|_| self.paint.is_by_change()) {
             let is_it = |ends: &[u32; 2]| match (self.selected, &self.container) {
                 (Some(node), _) => ends.contains(&node),
                 (_, Some(c)) => ends.iter().any(|&n| c.inside[n as usize]),
@@ -294,7 +294,7 @@ impl App {
         self.stale = true;
     }
 
-    /// Everything known about the selected node, each detail with a tick box to
+    /// Everything known about the selected node, each detail with a check box to
     /// connect it to others.
     pub(super) fn details(&mut self, ui: &mut egui::Ui, node: u32) {
         let Some(d) = &self.dataset else { return };
@@ -302,8 +302,8 @@ impl App {
         if self.matching.choices.is_empty() {
             return;
         }
-        ui.weak("Tick a detail to connect nodes that share it.");
-        let mut ticks = None;
+        ui.weak("Check a detail to connect nodes that share it.");
+        let mut checks = None;
         // Which detail got another idea of "near".
         let mut moved = None;
         for (i, choice) in self.matching.choices.iter_mut().enumerate() {
@@ -322,7 +322,7 @@ impl App {
                     }
                 }
             };
-            let mut on = choice.ticked.is_some();
+            let mut on = choice.checked.is_some();
             // Details it doesn't have only matter if they're holding things up.
             if value.is_empty() && !on {
                 continue;
@@ -335,16 +335,16 @@ impl App {
                     .add_enabled(on || can_match, egui::Checkbox::without_text(&mut on))
                     .clicked()
                 {
-                    ticks = Some((i, on));
+                    checks = Some((i, on));
                 }
                 let mut text = egui::text::LayoutJob::default();
-                let mut add = |words: &str, colour: egui::Color32| {
+                let mut add = |words: &str, color: egui::Color32| {
                     let font = egui::TextStyle::Body.resolve(ui.style());
-                    text.append(words, 0.0, egui::TextFormat::simple(font, colour));
+                    text.append(words, 0.0, egui::TextFormat::simple(font, color));
                 };
                 let (weak, normal) = (ui.visuals().weak_text_color(), ui.visuals().text_color());
-                let [r, g, b] = colour(choice.ticked);
-                let title = match choice.ticked {
+                let [r, g, b] = color(choice.checked);
+                let title = match choice.checked {
                     Some(_) => egui::Color32::from_rgb(r, g, b),
                     None => weak,
                 };
@@ -365,7 +365,7 @@ impl App {
                 }
             });
             let has_gap = choice.field.unit != Unit::Words;
-            if choice.ticked.is_some() && has_gap && near(ui, i, &mut choice.field) {
+            if choice.checked.is_some() && has_gap && near(ui, i, &mut choice.field) {
                 moved = Some(i);
             }
         }
@@ -373,8 +373,8 @@ impl App {
         let mut changed = self.any_or_all(ui);
         let Some(d) = &self.dataset else { return };
         let network = &d.network;
-        if let Some((i, on)) = ticks {
-            self.matching.tick(i, on);
+        if let Some((i, on)) = checks {
+            self.matching.check(i, on);
             changed = true;
         }
         if let Some(i) = moved {
@@ -392,23 +392,23 @@ impl App {
         self.matches(ui);
     }
 
-    /// Whether nodes have to match on anything ticked or everything. Returns whether
+    /// Whether nodes have to match on anything checked or everything. Returns whether
     /// that changed.
     fn any_or_all(&mut self, ui: &mut egui::Ui) -> bool {
         let before = self.matching.all;
-        if self.matching.ticked().count() > 1 {
+        if self.matching.checked().count() > 1 {
             let all = &mut self.matching.all;
             ui.horizontal(|ui| {
                 ui.label("Match");
                 ui.selectable_value(all, false, "any");
                 ui.selectable_value(all, true, "all")
-                    .on_hover_text("Only nodes that match on everything ticked");
+                    .on_hover_text("Only nodes that match on everything checked");
             });
         }
         self.matching.all != before
     }
 
-    /// The button for a box that links everyone by what's ticked.
+    /// The button for a box that links everyone by what's checked.
     fn link_all(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let same = self.matching.rule();
@@ -431,7 +431,7 @@ impl App {
             "Link every node like this"
         };
         let button = ui.add_enabled(can.is_ok() && !is_there, egui::Button::new(title));
-        let hint = "Adds a Same Detail box to the node graph, with what's ticked here";
+        let hint = "Adds a Same Detail box to the node graph, with what's checked here";
         let button = button.on_hover_text(hint);
         if button
             .on_disabled_hover_text(can.err().unwrap_or("A box does that already"))
@@ -444,7 +444,7 @@ impl App {
     /// The nodes that match, to go to.
     fn matches(&mut self, ui: &mut egui::Ui) {
         let m = &self.matching;
-        if m.ticked().next().is_none() {
+        if m.checked().next().is_none() {
             return;
         }
         let (shown, drawn) = m.lines;
@@ -543,16 +543,16 @@ mod tests {
         let (d, mut m) = example();
         m.scan(&d.network, Some(0));
         assert!(m.alike.is_empty());
-        m.tick(0, true);
-        m.tick(1, true);
+        m.check(0, true);
+        m.check(1, true);
         m.scan(&d.network, Some(0));
         // Node 1 shares both, node 4 the rarer city, the others the shape.
         assert_eq!(nodes(&m), [1, 4, 2, 3]);
         let lines = m.lines(0, |n| n != 3);
         assert_eq!(m.lines, (3, 3));
         assert_eq!(lines[1].ends, [0, 4]);
-        assert_eq!(lines[1].color[..3], COLOURS[1]);
-        assert_eq!(lines[0].color[..3], COLOURS[0]);
+        assert_eq!(lines[1].color[..3], COLORS[1]);
+        assert_eq!(lines[0].color[..3], COLORS[0]);
         let names = |m: &Matching| m.rule().details.into_iter().filter_map(|d| d.column);
         assert_eq!(names(&m).collect::<Vec<_>>(), ["shape", "city"]);
         m.all = true;
@@ -567,22 +567,22 @@ mod tests {
     }
 
     #[test]
-    fn colours_are_reused() {
+    fn colors_are_reused() {
         let (_, mut m) = example();
-        m.tick(0, true);
-        m.tick(1, true);
-        m.tick(0, false);
-        m.tick(2, true);
-        let colours: Vec<_> = m.choices.iter().map(|c| c.ticked).collect();
-        assert_eq!(colours, [None, Some(1), Some(0)]);
-        assert_eq!(colour(Some(99)), OTHER);
+        m.check(0, true);
+        m.check(1, true);
+        m.check(0, false);
+        m.check(2, true);
+        let colors: Vec<_> = m.choices.iter().map(|c| c.checked).collect();
+        assert_eq!(colors, [None, Some(1), Some(0)]);
+        assert_eq!(color(Some(99)), OTHER);
     }
 
     #[test]
     fn ticks_survive_saving() {
         let (d, mut m) = example();
-        m.tick(1, true);
-        m.tick(2, true);
+        m.check(1, true);
+        m.check(2, true);
         m.choices[2].field.within = 1.5;
         m.all = true;
         let mut view = BTreeMap::new();
@@ -592,21 +592,21 @@ mod tests {
         let mut again = Matching::new(&d);
         again.restore(&view);
         assert!(again.all);
-        let ticked: Vec<_> = again
-            .ticked()
+        let checked: Vec<_> = again
+            .checked()
             .map(|c| (&c.title[..], c.field.within))
             .collect();
-        assert_eq!(ticked, [("city", 0.0), ("size", 1.5)]);
+        assert_eq!(checked, [("city", 0.0), ("size", 1.5)]);
         // Nonsense is skipped.
         view.insert("match 0".into(), "column|-5|gone".into());
         view.insert("match 1".into(), "column|NaN|size".into());
         let mut again = Matching::new(&d);
         let usual = again.choices[2].field.within;
         again.restore(&view);
-        let ticked: Vec<_> = again
-            .ticked()
+        let checked: Vec<_> = again
+            .checked()
             .map(|c| (&c.title[..], c.field.within))
             .collect();
-        assert_eq!(ticked, [("size", usual)]);
+        assert_eq!(checked, [("size", usual)]);
     }
 }

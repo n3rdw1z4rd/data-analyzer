@@ -53,10 +53,11 @@ mod windows;
 mod words;
 mod work;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use da_analysis::filter::{ColorBy, SizeBy};
 use da_core::generate::Planted;
 use da_core::sample::Sample;
 use da_render::{FrameInput, MARKED, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
@@ -64,7 +65,7 @@ use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
 
 use crate::bench::Bench;
-use crate::colour::{Colouring, FADED, best_column};
+use crate::color::{FADED, Paint, best_column};
 use crate::dataset::{Arrangement, Dataset, PROJECT, Source, UNDIRECTED};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
@@ -107,7 +108,8 @@ pub struct App {
 
     dataset: Option<Dataset>,
     table: Option<Table>,
-    colouring: Colouring,
+    /// The colors that boxes give to nodes.
+    paint: Paint,
     /// The column used as time, if one is.
     timeline: Option<Timeline>,
     /// Which details connect the selected node to others.
@@ -128,8 +130,8 @@ pub struct App {
     key_list: keys::List,
     /// Which list of differences is shown.
     compare_list: compare::List,
-    /// The column nodes were coloured by before comparing versions.
-    colour_before: Option<usize>,
+    /// What decided the colors before comparing versions.
+    color_before: Option<ColorBy>,
     /// The column whose groups to compare with for odd ones, if one was chosen.
     odd_by: Option<usize>,
     /// Which list of odd ones is showing.
@@ -168,8 +170,8 @@ pub struct App {
     sight: view::Sight,
     work: work::Work,
     boxes: boxes::Boxes,
-    /// The legend shows every colour, not only the main ones.
-    legend_open: bool,
+    /// The boxes whose legend shows every color, not only the main ones.
+    legends_open: HashSet<egui_snarl::NodeId>,
     card: card::Card,
     /// The small window that's open.
     window: Option<windows::Window>,
@@ -266,7 +268,7 @@ impl App {
             message: None,
             dataset: None,
             table: None,
-            colouring: Colouring::default(),
+            paint: Paint::default(),
             timeline: None,
             matching: matching::Matching::default(),
             linking: linkers::Linking::default(),
@@ -277,7 +279,7 @@ impl App {
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
             compare_list: compare::List::default(),
-            colour_before: None,
+            color_before: None,
             odd_by: None,
             odd_list: odd::List::Links,
             links_reversed: false,
@@ -299,7 +301,7 @@ impl App {
             sight: view::Sight::default(),
             work: work::Work::load(!bench),
             boxes: boxes::Boxes::default(),
-            legend_open: false,
+            legends_open: HashSet::new(),
             card: card::Card::default(),
             window: None,
             menu_open: false,
@@ -471,7 +473,6 @@ impl App {
                 put("version", v.now.to_string());
                 if let Some(c) = &v.compared {
                     put("compare with", c.base.to_string());
-                    put("colour by change", self.colouring.by_change.to_string());
                 }
             }
             if let Some(groups) = &d.groups {
@@ -485,9 +486,6 @@ impl App {
             }
             if let Some(layering) = &d.layering {
                 layering.save(&d.network, &mut put);
-            }
-            if let Some(column) = d.size_by {
-                put("size by", d.network.columns[column].name.clone());
             }
             self.matching.save(&mut put);
             values::save(&d.extracted, &mut put);
@@ -509,12 +507,8 @@ impl App {
                 put("time width", t.width.to_string());
                 put("time builds up", t.building.to_string());
             }
-            let column = match self.colouring.by_change {
-                true => self.colour_before,
-                false => self.colouring.column,
-            };
-            if let Some(c) = column {
-                put("colour by", d.network.columns[c].name.clone());
+            if let Some(ColorBy::Column(name)) = &self.color_before {
+                put("color by", name.clone());
             }
         }
         view
@@ -532,9 +526,9 @@ impl App {
         s.link_opacity = number("link opacity", 0.0, 1.0).unwrap_or(s.link_opacity);
         s.link_width = number("link width", 0.5, 4.0).unwrap_or(s.link_width);
         s.node_scale = number("node size", 0.2, 5.0).unwrap_or(s.node_scale);
-        let ticked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
-        self.show_names = ticked("names", self.show_names);
-        self.auto_frame = ticked("frame selection", self.auto_frame);
+        let checked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
+        self.show_names = checked("names", self.show_names);
+        self.auto_frame = checked("frame selection", self.auto_frame);
         if let Some(camera) = view.get("camera").and_then(|text| read_camera(text)) {
             self.camera = camera;
             self.glide = None;
@@ -555,7 +549,7 @@ impl App {
             }
             t.go_to(number("time at").unwrap_or(t.at));
             t.building = view.get("time builds up").is_none_or(|v| v != "false");
-            self.recolour();
+            self.recolor();
         }
         self.matching.restore(view);
         let selected = view.get("selected").and_then(|name| {
@@ -632,17 +626,8 @@ impl App {
 
     /// Replace what's in the window with another network.
     fn show(&mut self, ctx: &egui::Context, dataset: Dataset) -> Result<(), String> {
-        let colour_by = dataset
-            .view
-            .get("colour by")
-            .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
-            .or_else(|| best_column(&dataset.network, &dataset.summaries));
-        self.colour_before = colour_by;
-        let is_plain = (dataset.view.get("colour by change")).is_some_and(|v| v == "false");
-        let colouring = match dataset.compared() {
-            Some(_) if !is_plain => dataset.colouring_by_change(),
-            _ => dataset.colouring(colour_by),
-        };
+        // Until the boxes are worked out, before anything is drawn.
+        self.paint = Paint::default();
         let mut table = Table::new(&dataset.network, !dataset.has_direction());
         table.absent.clone_from(&dataset.absent);
         if let Some(title) = dataset.view.get(NAMES_ARE) {
@@ -652,7 +637,7 @@ impl App {
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
-            &styles(&dataset, &colouring, &table, None, &[]),
+            &styles(&dataset, &self.paint, &table, None, &[]),
             &dataset.links_to_draw(),
         )?;
         // Replacing a running layout also stops it.
@@ -665,9 +650,8 @@ impl App {
                 false,
             ));
         } else if dataset.arrangement == Arrangement::Globe {
-            self.camera.face(dataset.centre);
+            self.camera.face(dataset.center);
         }
-        self.colouring = colouring;
         self.table = Some(table);
         self.timeline = None;
         self.moving = None;
@@ -687,6 +671,8 @@ impl App {
         self.matching = matching::Matching::new(&dataset);
         if !dataset.is_again {
             self.boxes = boxes::Boxes::restore(&view);
+            self.legends_open.clear();
+            self.dress(&dataset);
             self.history_refused = false;
             if dataset.files.is_some() {
                 self.boxes.have_folders(&view);
@@ -718,12 +704,43 @@ impl App {
         Ok(())
     }
 
-    /// Give the nodes their colours again, after a search or another choice of
+    /// Have boxes say how nodes look, for data and projects that don't have such boxes.
+    fn dress(&mut self, dataset: &Dataset) {
+        let view = &dataset.view;
+        let named = |setting: &str| {
+            let name = view.get(setting)?;
+            let mut columns = dataset.network.columns.iter();
+            columns.any(|c| c.name == *name).then(|| name.clone())
+        };
+        let by_name = named("color by").map(ColorBy::Column);
+        let is_compared = dataset.compared().is_some();
+        if view.contains_key(boxes::HAS_APPEARANCE) {
+            self.color_before = by_name.filter(|_| is_compared);
+            return;
+        }
+        let best = || {
+            let column = best_column(&dataset.network, &dataset.summaries)?;
+            Some(ColorBy::Column(
+                dataset.network.columns[column].name.clone(),
+            ))
+        };
+        let color = by_name.or_else(best).unwrap_or(ColorBy::Nothing);
+        self.color_before = is_compared.then(|| color.clone());
+        let is_plain = view.get("color by change").is_some_and(|v| v == "false");
+        let color = match is_compared && !is_plain {
+            true => ColorBy::Change,
+            false => color,
+        };
+        let size = named("size by").map_or(SizeBy::Links, SizeBy::Column);
+        self.boxes.dress(color, size);
+    }
+
+    /// Give the nodes their colors again, after a search or another choice of
     /// column.
-    fn recolour(&mut self) {
+    fn recolor(&mut self) {
         if let (Some(d), Some(table)) = (&self.dataset, &self.table) {
             let time = self.timeline.as_ref();
-            let styles = styles(d, &self.colouring, table, time, &self.several.nodes);
+            let styles = styles(d, &self.paint, table, time, &self.several.nodes);
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
@@ -736,16 +753,16 @@ impl App {
         self.choose(node.map(Spot::Node));
     }
 
-    /// Whether a node keeps its colour: neither a search nor the node graph leaves it
+    /// Whether a node keeps its color: neither a search nor the node graph leaves it
     /// out.
     fn stands_out(&self, node: u32) -> bool {
         self.table.as_ref().is_none_or(|t| t.finds(node))
     }
 
-    /// The colour a node has now.
-    fn colour_of(&self, node: u32) -> [u8; 3] {
+    /// The color a node has now.
+    fn color_of(&self, node: u32) -> [u8; 3] {
         match (&self.dataset, &self.table) {
-            (Some(d), Some(table)) => colour_of(d, &self.colouring, table, node),
+            (Some(d), Some(table)) => color_of(d, &self.paint, table, node),
             _ => FADED,
         }
     }
@@ -774,7 +791,7 @@ impl App {
             self.free = card::Free::default();
             self.camera.aside = 0.0;
             self.camera
-                .frame(dataset.centre, dataset.radius, self.aspect);
+                .frame(dataset.center, dataset.radius, self.aspect);
             self.camera.distance *= stage.distance;
             return;
         }
@@ -825,13 +842,13 @@ impl App {
             one => one,
         };
         // Only nodes that aren't faded have a row.
-        let colouring = &self.colouring;
-        let colour_of = |node: u32| given_colour(d, colouring, node);
-        let events = table.show(ui, &d.network, selected, &about, colour_of, |ui, more| {
+        let paint = &self.paint;
+        let color_of = |node: u32| given_color(d, paint, node);
+        let events = table.show(ui, &d.network, selected, &about, color_of, |ui, more| {
             work.bar(ui, more);
         });
         if events.search_changed {
-            self.recolour();
+            self.recolor();
         }
         if let Some(node) = events.go_to {
             self.go_to(node);
@@ -846,32 +863,32 @@ impl App {
     }
 }
 
-/// A node's colour, unless a search or the node graph fades it.
-fn colour_of(dataset: &Dataset, colouring: &Colouring, table: &Table, node: u32) -> [u8; 3] {
+/// A node's color, unless a search or the node graph fades it.
+fn color_of(dataset: &Dataset, paint: &Paint, table: &Table, node: u32) -> [u8; 3] {
     match table.finds(node) {
-        true => given_colour(dataset, colouring, node),
+        true => given_color(dataset, paint, node),
         false => FADED,
     }
 }
 
-/// The colour a box gives a node, or else the one that the legend explains.
-fn given_colour(dataset: &Dataset, colouring: &Colouring, node: u32) -> [u8; 3] {
-    let given = dataset.effect.colours.get(node as usize).copied().flatten();
-    given.unwrap_or_else(|| colouring.of(node))
+/// The color a box gives a node, or else the one that the legend explains.
+fn given_color(dataset: &Dataset, paint: &Paint, node: u32) -> [u8; 3] {
+    let given = dataset.effect.colors.get(node as usize).copied().flatten();
+    given.unwrap_or_else(|| paint.of(node))
 }
 
-/// How each node looks: its size, its colour unless a search fades it, and a mark if
+/// How each node looks: its size, its color unless a search fades it, and a mark if
 /// it's one of `several` that are selected, which are in order.
 fn styles(
     dataset: &Dataset,
-    colouring: &Colouring,
+    paint: &Paint,
     table: &Table,
     timeline: Option<&Timeline>,
     several: &[u32],
 ) -> Vec<NodeStyle> {
     let is_shown = |node: u32| dataset.is_shown(node) && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
-        let [r, g, b] = colour_of(dataset, colouring, table, node);
+        let [r, g, b] = color_of(dataset, paint, table, node);
         let alpha = match is_shown(node) {
             // No opacity hides it, and its links with it.
             false => 0,
@@ -949,7 +966,7 @@ impl eframe::App for App {
         }
         let played = self.timeline.as_mut().is_some_and(|t| t.step(dt.min(0.1)));
         if played {
-            self.recolour();
+            self.recolor();
         }
         let playing = self.step_versions(&ctx, dt.min(0.1));
         if self.step_moving() || played || playing {

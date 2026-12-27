@@ -15,20 +15,18 @@ A Linux build, and sometimes macOS and Windows ones, is also attached to each ru
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
 Downloading it needs a GitHub account.
 
-To have it in your Applications folder, with its own icon, see [Packages](packages.md).
-
 To install it like any other app, with its own icon, see [Packages](packages.md).
 
 ## Find your way around
 
-- **The menus** hold every command. Point at a grey one to see why it can't be used now.
+- **The menus** hold every command. Point at a gray one to see why it can't be used now.
 - **The card** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
 - **The cube** at the lower left of the 3D view turns along with it. Click a side to look from there, or
   one of its flat corners for a view at an angle. Drag it to orbit.
 - **The Work Panel** has two tabs. **Table** lists the nodes; point at a column's name to see what kind of
   detail it is, and how many are different or missing. **Node Graph** begins with what's open, in the
-  **Start** box, and decides how everything is [arranged, looks](#layout-4th-axis-and-look) and is [filtered](#filter-with-the-node-graph), and has
+  **Start** box, and decides how everything is [arranged, looks](#layout-4th-axis-and-appearance) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#tools-are-boxes) that find things.
   Its **4th Axis** box plays [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with the panel.
@@ -37,7 +35,7 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 
 The four small buttons next to the Work Panel's **×** put it at the left, the top, the bottom or the right of the
 window. Beside the 3D view, there's room for both. The app remembers the side for next time. Drag the panel's
-edge to give it more or less room, or double-click the edge to put it in the middle of the window. `Cmd+B` (Mac)
+edge to give it any size, from nothing to the whole window, or double-click the edge to put it in the middle of the window. `Cmd+B` (Mac)
 or `Ctrl+B` closes the panel and brings it back.
 
 Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
@@ -110,7 +108,7 @@ what each column holds. Point at its name in the **Table** tab to see that:
   year. If day and month could be either way around in the whole column, it's read as
   month first, and the app says so.
 - **Place**: columns called latitude and longitude (or lat, lon, lng).
-- **Category**: words that repeat, like countries. Good for colours.
+- **Category**: words that repeat, like countries. Good for colors.
 - **Text**: everything else.
 
 Empty cells, `NA`, `N/A`, `NULL` and `NaN` count as missing. A value that doesn't fit the
@@ -149,7 +147,7 @@ Rows are numbered from the first one below the headings.
 SQLite database, so other tools can read it too.
 
 **Unsaved changes** at the bottom, and a dot in the window's title, remind you when there's
-something to save: colours, arrangement, filters, analyses, links you made, pins and so on.
+something to save: colors, arrangement, filters, analyses, links you made, pins and so on.
 Looking around, selecting, searching and playing don't count. The app also asks before it closes or
 opens something else. If it has to close without asking, as with `Cmd+Q` on a Mac, it puts your changes
 aside and offers them back at the next start. A crash or a power cut can still lose them.
@@ -168,7 +166,7 @@ file becomes a node, just as it is on your disk. Boxes add the rest:
   needs a history. Commits with over 30 files are left out, since they say nothing about which belong together.
 
 Adding or removing a history reads the folder again, which can take a while for a large one. Your boxes, pins
-and colours stay. What tools found goes, since it was about other files.
+and colors stay. What tools found goes, since it was about other files.
 
 **Add** lists only the system and the languages that the folder has. If you open a folder inside a repository, its
 history is only about that folder. Hidden folders and those like `node_modules` and `target` are left out, except for files that
@@ -206,7 +204,7 @@ Nothing in a repository is run or changed.
 | With a history | commits, people, created, last changed, main author (who changed it most often), last author |
 | Without one | created, last saved, owner, permissions |
 
-Use them like any other column: search, sort, filter, colour, size, or put them on an axis.
+Use them like any other column: search, sort, filter, color, size, or put them on an axis.
 
 With a history the dates come from that, since the disk only knows when a file was fetched.
 "Created" is then the first commit that has the file. Without one, a date can also be **time**, in
@@ -261,12 +259,12 @@ to see how it differs. **More** on a node's card tells in which versions a node 
 
 ### Compare two versions
 
-In the **4th Axis** box, tick **Compare with** to see what's different between the version you're looking at and
+In the **4th Axis** box, check **Compare with** to see what's different between the version you're looking at and
 another. Type that one's number, choose **The one before**, or hold Shift and click on the
 bars. It stays the same while you go to other versions or play them.
 
-Colours show what appeared, what's gone and what was updated; what's gone is still drawn, in
-its old place. Links that came or went stand out in the same colours. A list next to
+Colors show what appeared, what's gone and what was updated; what's gone is still drawn, in
+its old place. Links that came or went stand out in the same colors. A list next to
 the boxes has it all, always from the earlier version to the later. Click a line to go there. **What's
 different** closes the list and brings it back.
 
@@ -281,16 +279,16 @@ What you find elsewhere is still about the version you're looking at, without wh
 ## Find connections
 
 Select a node and press **More** on its card to see everything known about it. Behind each detail is the
-number of other nodes that share it. Tick one, and lines go to all of them, in the colour
+number of other nodes that share it. Check one, and lines go to all of them, in the color
 of that detail's name.
 
 - **Words** match when they're the same, whatever their capitals.
-- **Dates, numbers and places** match when they're near. How near is up to you: tick one
+- **Dates, numbers and places** match when they're near. How near is up to you: check one
   and set **within**. A place is latitude and longitude together.
-- With several ticked, choose whether nodes have to match on **any** or **all** of them.
+- With several checked, choose whether nodes have to match on **any** or **all** of them.
 - **Matches** lists the nodes, most alike first. Sharing something rare counts for more:
   the same minute says a lot, the same country hardly anything.
-- Ticks stay on when you go to another node, so you can follow a trail by clicking.
+- Checks stay on when you go to another node, so you can follow a trail by clicking.
 
 At most 2,000 lines are drawn: the most alike, then an even sample of the rest. The
 numbers always count everyone, including nodes that aren't shown just now.
@@ -301,7 +299,7 @@ match thousands.
 These lines belong to the selected node, and aren't links: they don't affect the layout.
 
 Press **Link every node like this** to do the same for everyone. That puts a **Same Detail** box with your
-ticks in the node graph.
+checks in the node graph.
 
 ## Make links
 
@@ -324,18 +322,18 @@ links go. Choose one under **Add**:
 - **All tools and filters see the links**, wherever they are in the graph. So a box that makes links can't come after one
   that depends on links, such as **Near Selection** or a filter on what a tool found. It then says so.
 - **The card of a node** lists its links by the box that makes them. In the **Table**, the columns that count links come
-  last, in a weaker colour, because they aren't in your data. So do details that a box worked out, with its name
-  next to them. Each row has the colour of its node.
+  last, in a weaker color, because they aren't in your data. So do details that a box worked out, with its name
+  next to them. The dot in front of each name has the color of its node.
 
 About **Same Detail**:
 
 - Choose whether nodes have to match on **any** of the details or **all** of them.
 - A million links is the most. For more, choose something rarer, set a smaller distance, or match on **all**.
-- Rare matches make stronger links, so **% of links** in the **Look** box keeps those longest.
+- Rare matches make stronger links, so **% of links** in the **Result** box keeps those longest.
 - These links have no direction, so **Dependencies** leaves them out. For something that depends on something else, use
   **Points to Another Row**.
 - **by links** in the **Layout** box then groups nodes by what they share. Usually many nodes have no
-  links at all; tick **hide … without links** in the **Look** box to leave them out.
+  links at all; check **hide … without links** in the **Result** box to leave them out.
 
 Boxes are saved with the project, and make the same links when you open it. Projects from before get the boxes for the links
 they have.
@@ -351,10 +349,10 @@ they have.
 - **The box shows the first few results.** Click one to go there. **Show All** opens the whole list
   beside the graph.
 - **Results are details of the nodes**, so a **Filter** after the tool can use them, and so can
-  the table, colours and axes.
+  the table, colors and axes.
 - **After you've run a tool, it keeps up by itself** when what's wired in or its settings change, if it takes
   less than about half a second. Otherwise it says **out of date**, until you press **Run Again**. It also waits for
-  you if a filter before it uses its own results, since that could go round forever.
+  you if a filter before it uses its own results, since that could go around forever.
 
 There's one box of each tool. Taking it out leaves what it found.
 
@@ -374,7 +372,7 @@ links count for more. Direction doesn't matter.
   groups too, so a score near that means there's little to see, and the app says so.
 
 The result is two ordinary columns, **found community** and **community certainty**. You can
-colour by them, put them on an axis, search them and save them. They're marked as out of date
+color by them, put them on an axis, search them and save them. They're marked as out of date
 when the links or the nodes wired in change.
 
 Communities are a way of looking, not a fact: another level of detail gives other groups.
@@ -391,7 +389,7 @@ The **Key Nodes** box ranks nodes in three ways, and lists the links that someth
 - **Links:** the same for a single connection between two nodes.
 
 Click a line to go to that node. The node's card then says how much depends on it.
-Nodes are sized by paths afterwards; **Size by**, in the **Look** box, changes that to links or any
+Nodes are sized by paths afterward; **Size by**, in the **Appearance** box, changes that to links or any
 column of numbers.
 
 Only influence looks at the direction and strength of links. The others follow links both
@@ -470,9 +468,13 @@ and passes on others, and shows how many. The network changes as you build.
 | **To Time** | Reads [dates and times in text](#dates-and-times-in-text) |
 | **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
 | **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
-| **Look** | Colours, sizes, how many links show, and whether nodes without links do |
+| **Appearance** | The [color and size](#layout-4th-axis-and-appearance) of the nodes wired in |
 | **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
-| **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
+| **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
+
+**Layout**, **4th Axis**, **Appearance** and **Result** take any number of wires, and get the nodes of all of them. In other
+boxes a new wire replaces the old one. So does one that brings something where everything came in already. While you drag a wire, it's in front of the
+boxes, and afterward behind them.
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
 
@@ -487,31 +489,41 @@ Lists of details show the first value next to each name, to tell what's in it.
 "name contains `src/`" **and** "name does not contain `test/`". Click **and** to make it **or**: then one is
 enough. That goes for the whole box, so for a mix of both, use several boxes.
 
-### Colour what passes a box
+### Color what passes a box
 
-Boxes that can leave nodes out or add some have a ring next to their ×. Click it to choose a colour for
-the nodes the box passes on. Its wire gets that colour too, and the legend says which box it's from.
+Boxes that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
+the nodes the box passes on. Its wire gets that color too, and the legend says which box it's from.
 
-- **Several boxes with a colour:** a node gets that of the last box it passes along the wires.
+- **Several boxes with a color:** a node gets that of the last box it passes along the wires.
 - **Nodes left out further on** still fade or disappear.
-- **To colour without leaving anything out**, don't lead the box to **Result**.
-- **No Colour** goes back to what **Look** says.
+- **To color without leaving anything out**, don't lead the box to **Result**.
+- **No Color** goes back to what **Appearance** says. A color from a ring goes over that.
 
-**Layout**, **4th Axis**, **Look** and the tools pass every node on, so they have no ring.
+**Layout**, **4th Axis**, **Appearance** and the tools pass every node on, so they have no ring.
 
-### Layout, 4th Axis and Look
+### Layout, 4th Axis and Appearance
 
-A network opens with **Start**, **Layout**, **Look** and **Result** in a row. **Layout**, **4th Axis**
-and **Look** hold settings for the whole network:
+A network opens with **Start**, **Layout**, **Appearance** and **Result** in a row.
+
+**Appearance** gives a color and a size to the nodes wired into it, and leaves others alone. Use as many as you like:
+
+- **Color by** a detail, or choose **custom color** and pick one below it.
+- **Size by** links or a detail, or choose **custom value** and set it below. 1 is the size of nodes without links.
+- **leave as is** keeps what a box before it decided. New boxes begin with that.
+- **If a node goes through several**, the last one along the wires decides. To change only some, put a
+  **Filter** before the second box, and lead both to **Result**.
+- **Tools** like **Communities** change the first one.
+
+It also tells what the colors mean. It shows the main ones until you click **more**. While you
+filter, those with nothing left are faded and come last.
+
+**Layout** and **4th Axis** hold settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
 - There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the box back.
-- They follow along when something else changes a setting, like **Communities**.
+- They follow along when something else changes a setting, like **Dependencies**.
 - **Undo** takes back those changes too. **Use it** only switches the filtering off.
-
-**Look** also tells what the colours mean. It shows the main ones until you click **more**. While you
-filter, those with nothing left are faded and come last.
 
 ### Filter step by step
 
@@ -519,7 +531,7 @@ For example, to see what a change to one folder of a repository could reach, apa
 
 1. **Add > Filter**: `folder`, `is in folder`, `src/engine`.
 2. **Add > Follow Links**: `to what needs it`. Drag the number down to `all the way`.
-3. **Add > Filter**: tick `not`, then `name`, `contains`, `test`.
+3. **Add > Filter**: check `not`, then `name`, `contains`, `test`.
 
 ### Search inside files
 
@@ -591,10 +603,10 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
   patterns that repeat.
 - **Words** are evenly spaced, with the commonest first.
 - **log** makes each power of ten equally long, for numbers that run from tiny to huge.
-  It's ticked for you when a column needs it, and leaves out anything that isn't above 0.
+  It's checked for you when a column needs it, and leaves out anything that isn't above 0.
 - **Nodes without a value** for one of the axes are hidden and counted.
 - **pull apart** moves nodes at the same spot slightly, so you can see how many there
-  are. Untick it for exact places.
+  are. Uncheck it for exact places.
 
 ## Move through time
 
@@ -634,7 +646,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd+B` or `Ctrl+B` | Close or open the Work Panel |
 | `Cmd+,` or `Ctrl+,` | Settings |
 
-The view turns and zooms around the selected node, or around the centre of the network
+The view turns and zooms around the selected node, or around the center of the network
 when nothing is selected. Panning moves it aside until you press `F` or select something
 else.
 
@@ -646,7 +658,7 @@ more than 20, that's the nearest nine in ten. Turn off **View > Frame the Select
 the same distance instead.
 
 A search looks in names and details, and fades everything it doesn't find.
-Links fade towards those nodes, and so do folders, colours in the legend and lines in the lists that
+Links fade toward those nodes, and so do folders, colors in the legend and lines in the lists that
 have nothing left. The node graph does the same.
 
 Selected nodes and their links show through whatever is in front of them.
@@ -670,13 +682,13 @@ The card says how many links they have, between them and to others, and what the
 
 - **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
   Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
-- **Colour** is the detail chosen as **Colour by**. Its 24 commonest values get a
-  colour each; the rest are grey.
+- **Color** is the detail chosen as **Color by** in the **Appearance** box. Its 24 commonest values get a
+  color each; the rest are gray.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
 - **Size** grows with a node's number of links, unless **Size by** says otherwise.
 - **Names** are those of the largest nodes, what a search found, or the selected node's
-  neighbours.
+  neighbors.
 - **% of links** keeps the strongest. Lower it when the middle turns to haze.
 
 ## Sample data
@@ -692,13 +704,13 @@ seed always gives the same rows; it starts at 42.
 | **int2** | Whole numbers from -1000 to 1000 |
 | **int3** | Any whole number that fits in 32 bits: about -2.1 to 2.1 billion |
 | **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** box. |
-| **string1** | Six hexadecimal digits, which are a colour |
+| **string1** | Six hexadecimal digits, which are a color |
 | **string2** | Eight letters |
 | **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
 | **time_stamp** | A moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as plain text. Some come in [bursts](#bursts-of-time-stamps). |
 
-**Colours in the data:** if every value in a column is six hexadecimal digits, with or without a `#`, **Colour by**
-that column gives nodes exactly those colours.
+**Colors in the data:** if every value in a column is six hexadecimal digits, with or without a `#`, **Color by**
+that column gives nodes exactly those colors.
 
 ### Bursts of time stamps
 
@@ -753,7 +765,7 @@ Things to try:
 - Find `Jupiter` in the **Table** and select it, to see its moons around it.
 - Add a **Filter** where **kind** is `moon`, or a **Dependencies** box, which finds that moons need
   planets and planets need the Sun.
-- In **Layout**, choose **along axes** and put **distance (AU)** along x and **inclination** along y. Tick **log** for the distance.
+- In **Layout**, choose **along axes** and put **distance (AU)** along x and **inclination** along y. Check **log** for the distance.
   The belts and the gaps between them appear.
 - Set **% of links** to 100 to see the links of the asteroids too. At first only
   those of planets and moons show.

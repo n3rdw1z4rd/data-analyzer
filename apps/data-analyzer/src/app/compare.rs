@@ -1,6 +1,7 @@
-//! Comparing two versions: lists of what's different, and colours for it.
+//! Comparing two versions: lists of what's different, and colors for it.
 
 use da_analysis::communities::Search;
+use da_analysis::filter::ColorBy;
 use da_core::compare::Fate;
 use eframe::egui;
 
@@ -8,7 +9,7 @@ use super::analyses::Listed;
 use super::finding::{Kind, Task, What};
 use super::words::with_commas;
 use super::{App, panel};
-use crate::colour::{Colouring, swatch};
+use crate::color::{Coloring, swatch};
 use crate::comparison::Regrouped;
 
 /// Most lines in one list.
@@ -38,12 +39,14 @@ impl App {
         self.finding.stop();
         d.compare_with(base);
         if was.is_none() {
-            self.colour_before = self.colouring.column;
-            self.colouring = d.colouring_by_change();
-        } else if base.is_none() && self.colouring.by_change {
-            self.colouring = d.colouring(self.colour_before);
-        } else if self.colouring.by_change {
-            self.colouring = d.colouring_by_change();
+            let color = &mut self.boxes.first_look().color;
+            self.color_before = Some(std::mem::replace(color, ColorBy::Change));
+        } else if base.is_none() {
+            let before = self.color_before.take();
+            let color = &mut self.boxes.first_look().color;
+            if *color == ColorBy::Change {
+                *color = before.unwrap_or(ColorBy::Nothing);
+            }
         }
         if was.is_none() {
             self.analyses.listed = Some(Listed::Differences);
@@ -58,7 +61,7 @@ impl App {
             return;
         };
         let Some(c) = &v.compared else {
-            ui.weak("Tick Compare with to see what's different between two versions.");
+            ui.weak("Check Compare with to see what's different between two versions.");
             return;
         };
         let (from, to) = (c.base.min(v.now), c.base.max(v.now));
@@ -230,14 +233,14 @@ impl App {
     pub(super) fn node_change(&self, ui: &mut egui::Ui, node: u32) {
         let Some(d) = &self.dataset else { return };
         let Some(c) = d.compared() else { return };
-        let colours = Colouring::by_change(c);
+        let colors = Coloring::by_change(c);
         let mut line = |text: String| {
             ui.horizontal_top(|ui| {
-                swatch(ui, colours.of(node));
+                swatch(ui, colors.of(node));
                 ui.add(egui::Label::new(text).wrap());
             });
         };
-        if let Some(what) = colours.name_of(node) {
+        if let Some(what) = colors.name_of(node) {
             line(format!("Compared: {what}."));
         }
         // Of a node that came or went, every detail would be different.

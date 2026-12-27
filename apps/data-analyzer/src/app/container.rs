@@ -42,7 +42,7 @@ impl App {
         self.scan();
         if had_several {
             // Their rings are part of how nodes look.
-            self.recolour();
+            self.recolor();
         }
     }
 
@@ -142,7 +142,7 @@ impl App {
         });
     }
 
-    /// Everything about the selected folder, with links to its neighbours.
+    /// Everything about the selected folder, with links to its neighbors.
     pub(super) fn folder_section(&mut self, ui: &mut egui::Ui) {
         if let Some(c) = &self.container {
             self.pins_on(ui, Spot::Folder(c.folder));

@@ -1,5 +1,5 @@
 //! A tree of nested cubes for adding up the push of many points at once. A far
-//! group of points acts almost like one heavy point at its centre (Barnes and
+//! group of points acts almost like one heavy point at its center (Barnes and
 //! Hut's method), so n points need about n·log n steps instead of n².
 
 /// Cubes with this many points or fewer aren't split.
@@ -10,8 +10,8 @@ const MAX_DEPTH: u32 = 32;
 pub type Point = [f32; 3];
 
 struct Cube {
-    /// Centre of mass.
-    centre: Point,
+    /// Center of mass.
+    center: Point,
     mass: f32,
     /// Side length, squared.
     size2: f32,
@@ -59,17 +59,17 @@ impl Octree {
     /// Add the cube holding `range`, and everything inside it.
     fn add(&mut self, range: std::ops::Range<usize>, middle: Point, size: f32, depth: u32) {
         let mut mass = 0.0;
-        let mut centre = [0.0; 3];
+        let mut center = [0.0; 3];
         for (p, m) in &self.bodies[range.clone()] {
             mass += m;
             for i in 0..3 {
-                centre[i] += p[i] * m;
+                center[i] += p[i] * m;
             }
         }
         let leaf = range.len() <= LEAF || depth == MAX_DEPTH;
         let index = self.cubes.len();
         self.cubes.push(Cube {
-            centre: centre.map(|v| v / mass),
+            center: center.map(|v| v / mass),
             mass,
             size2: size * size,
             skip: 0,
@@ -150,7 +150,7 @@ impl Octree {
                 i = cube.skip as usize;
                 continue;
             }
-            let c = &cube.centre;
+            let c = &cube.center;
             let d2 = (0..3).fold(0.0, |s, i| s + (at[i] - c[i]) * (at[i] - c[i]));
             if cube.size2 < limit * d2 {
                 add(c, cube.mass);

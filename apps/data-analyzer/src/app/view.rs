@@ -157,7 +157,7 @@ impl App {
             return wanted;
         }
         // Keep frames coming, so their times mean something and the full
-        // picture appears by itself afterwards.
+        // picture appears by itself afterward.
         ctx.request_repaint();
 
         // Links cost more the more pixels they cover.
@@ -378,9 +378,9 @@ impl App {
             // doesn't redraw the whole network.
             if let Some((at, scale)) = self.camera.to_screen(d.place(n), size) {
                 let radius = d.radii[n as usize] * self.settings.node_scale * scale;
-                let centre = rect.min + egui::vec2(at.x, at.y);
+                let center = rect.min + egui::vec2(at.x, at.y);
                 let ring = egui::Stroke::new(1.5, egui::Color32::WHITE);
-                painter.circle_stroke(centre, radius.max(4.0) + 1.5, ring);
+                painter.circle_stroke(center, radius.max(4.0) + 1.5, ring);
             }
             let mut text = d.network.names[n as usize].clone();
             for column in d.network.columns.iter().take(MAX_DETAILS) {
@@ -398,7 +398,7 @@ impl App {
         }
     }
 
-    /// Which nodes deserve a name just now: the selection and its neighbours, or
+    /// Which nodes deserve a name just now: the selection and its neighbors, or
     /// what a search found, or the largest on screen. Pins too. Most important first.
     /// Those in plain sight come before the rest, and mostly only they get one. Also
     /// says for each whether it's a main one, or only there to click on.
@@ -440,7 +440,7 @@ impl App {
             }
             None => {
                 // When comparing, what's different matters more than what's large.
-                let compared = d.compared().filter(|_| self.colouring.by_change);
+                let compared = d.compared().filter(|_| self.paint.is_by_change());
                 let mut nodes = compared.map_or(Vec::new(), |c| {
                     [&c.appeared[..], &c.gone, &c.updated].concat()
                 });
@@ -508,11 +508,11 @@ impl App {
             if d.arrangement == Arrangement::Folders {
                 name = short_name(name);
             }
-            let colour = match is_main {
+            let color = match is_main {
                 true => egui::Color32::WHITE,
                 false => egui::Color32::from_gray(135),
             };
-            let text = painter.layout_no_wrap(name.into(), font.clone(), colour);
+            let text = painter.layout_no_wrap(name.into(), font.clone(), color);
             let area = egui::Align2::LEFT_CENTER.anchor_size(at, text.size());
             if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
                 continue;
@@ -524,7 +524,7 @@ impl App {
             };
             let area = area.expand2(egui::vec2(3.0, 0.0));
             painter.rect_filled(area, 3.0, backing);
-            painter.galley(area.min + egui::vec2(3.0, 0.0), text, colour);
+            painter.galley(area.min + egui::vec2(3.0, 0.0), text, color);
             taken.push(area);
             names.push((area, node));
         }

@@ -278,7 +278,7 @@ fn subversion() {
     let top = Scratch::new().unwrap();
     let (store, copy) = (top.0.join("store"), top.0.join("copy"));
     run(&top.0, &["svnadmin", "create", "store"], None);
-    // Dates can only be set afterwards, and only if a script allows it.
+    // Dates can only be set afterward, and only if a script allows it.
     let hook = store.join("hooks/pre-revprop-change");
     std::fs::write(&hook, "#!/bin/sh\nexit 0\n").unwrap();
     run(&top.0, &["chmod", "+x", hook.to_str().unwrap()], None);

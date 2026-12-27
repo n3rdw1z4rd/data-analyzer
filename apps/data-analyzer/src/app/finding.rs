@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
 
 use da_analysis::alike::{self, Field};
-use da_analysis::filter::Analysis;
+use da_analysis::filter::{Analysis, ColorBy, SizeBy};
 use da_core::{Network, Summary};
 use eframe::egui;
 
@@ -80,7 +80,7 @@ impl Running {
 }
 
 impl Drop for Running {
-    /// Nobody is waiting any more, so don't keep the processor busy.
+    /// Nobody is waiting anymore, so don't keep the processor busy.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
     }
@@ -256,7 +256,7 @@ impl App {
         d.summaries = found.summaries;
         d.fields = found.fields;
         let is_layers = matches!(found.what, What::Layers(_));
-        // Show it at once, if somebody asked: communities by colour, key nodes and layers by size.
+        // Show it at once, if somebody asked: communities by color, key nodes and layers by size.
         let columns = match found.what {
             What::Groups(groups) => {
                 let columns = vec![groups.column, groups.certainty];
@@ -264,9 +264,8 @@ impl App {
                 let column = &d.network.columns[groups.column].name;
                 self.boxes
                     .unpick(&Pick::Community(column.clone(), String::new()));
-                // Colours that went by the old ones have to change in any case.
-                if !by_itself || self.colouring.column == Some(groups.column) {
-                    self.colouring = d.colouring(Some(groups.column));
+                if !by_itself {
+                    self.boxes.first_look().color = ColorBy::Column(column.clone());
                 }
                 // What stood out from the old ones may not from these.
                 if let Some(odd) = d.oddities.as_mut().filter(|o| o.by == groups.column) {
@@ -278,7 +277,8 @@ impl App {
             What::Keys(keys) => {
                 let columns = keys.columns.to_vec();
                 if !by_itself {
-                    d.size_by = Some(keys.column(Measure::Paths));
+                    let column = &d.network.columns[keys.column(Measure::Paths)];
+                    self.boxes.first_look().size = SizeBy::Column(column.name.clone());
                 }
                 d.keys = Some(keys);
                 columns
@@ -290,7 +290,8 @@ impl App {
                 // In one big circle everyone is needed by nearly everyone, so all nodes
                 // would be huge.
                 if !by_itself && !layering.is_mostly_circular() {
-                    d.size_by = Some(layering.columns[2]);
+                    let column = &d.network.columns[layering.columns[2]];
+                    self.boxes.first_look().size = SizeBy::Column(column.name.clone());
                 }
                 d.layering = Some(layering);
                 columns
@@ -305,20 +306,19 @@ impl App {
                     c.regrouped = Some(moves);
                 }
                 self.compare_list = super::compare::List::Moved;
-                self.colouring = d.colouring_by_change();
+                self.boxes.first_look().color = ColorBy::Change;
                 Vec::new()
             }
         };
-        d.resize();
         table.update(&d.network);
 
-        // There may be more to match on now. What's ticked stays ticked.
-        let mut ticked = BTreeMap::new();
+        // There may be more to match on now. What's checked stays checked.
+        let mut checked = BTreeMap::new();
         self.matching.save(|name, value| {
-            ticked.insert(name.to_string(), value);
+            checked.insert(name.to_string(), value);
         });
         self.matching = Matching::new(d);
-        self.matching.restore(&ticked);
+        self.matching.restore(&checked);
 
         // An axis may use a column that was just replaced.
         let along = d.along;
@@ -328,7 +328,7 @@ impl App {
         if moves {
             self.arrange_on_axes(ctx, along);
         }
-        self.recolour();
+        self.recolor();
         self.scan();
         if is_layers && std::mem::take(&mut self.analyses.wants_layers) {
             self.arrange_in_layers(ctx);

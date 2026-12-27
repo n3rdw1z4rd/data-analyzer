@@ -6,15 +6,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use da_analysis::filter::{
-    Analysis, Combine, Effect, Field, Filter, Follow, Grow, Outcome, Placed, Search, Show, Start,
-    StartColours, Step, Test, These, Where, Wire, World,
+    Analysis, Appearance, ColorBy, Combine, Effect, Field, Filter, Follow, Grow, Outcome, Placed,
+    Search, Show, SizeBy, Start, StartColors, Step, Test, These, Where, Wire, World,
 };
 use da_analysis::layers::Toward;
 use da_analysis::linking::Linker;
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui::{self, emath::TSTransform};
 use egui_snarl::ui::{
-    AnyPins, BackgroundPattern, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget,
+    AnyPins, BackgroundPattern, PinInfo, PinWireInfo, SnarlPin, SnarlStyle, SnarlViewer,
+    SnarlWidget, WireLayer,
 };
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
@@ -27,10 +28,10 @@ use super::panel::closing_title;
 use super::tidy::{snap, tidy};
 use super::values::Reading;
 use super::words::with_commas;
-use super::work::Tab;
+use super::work::{Tab, any_size};
 use super::{App, scroll_both_ways};
 use super::{details, older, start};
-use crate::colour::COLOURS;
+use crate::color::{COLORS, Paint};
 use crate::dataset::Dataset;
 use crate::links::{HAS_HISTORY, HAS_LINKS};
 
@@ -54,6 +55,8 @@ const HAS_SETTINGS: &str = "node graph has settings";
 const HAS_TOOLS: &str = "node graph has tools";
 /// The same for the folders of a repository.
 const HAS_FOLDERS: &str = "node graph has folders";
+/// The same for boxes that each decide how some nodes look.
+pub(super) const HAS_APPEARANCE: &str = "node graph has appearance";
 /// What a project says if boxes are where someone put them.
 const BY_HAND: &str = "node graph by hand";
 /// Where a box has its first dot on the left, from its corner.
@@ -88,8 +91,8 @@ const MOST_VALUES: usize = 40;
 /// The boxes, and what came of them.
 pub(super) struct Boxes {
     snarl: Snarl<Step>,
-    /// The colours that boxes give to the nodes they pass on.
-    colours: HashMap<NodeId, [u8; 3]>,
+    /// The colors that boxes give to the nodes they pass on.
+    colors: HashMap<NodeId, [u8; 3]>,
     /// Whether they have any effect.
     pub on: bool,
     /// How many nodes come out of each box, or what's wrong with it.
@@ -129,6 +132,8 @@ pub(super) struct Boxes {
     wire_clicked: Option<(OutPinId, InPinId, egui::Pos2)>,
     /// Boxes that only make sense for what's open, such as its languages.
     pub offers: Vec<Step>,
+    /// The boxes that decide colors, in the order of the layers of the app's `Paint`.
+    pub painted: Vec<NodeId>,
 }
 
 /// Something chosen from the menu of a box or wire.
@@ -242,7 +247,7 @@ impl Basis {
 
 /// Whether two filters do the same, wherever their boxes are.
 fn same_logic(a: &Filter, b: &Filter) -> bool {
-    let is_same = |(a, b): (&Placed, &Placed)| (&a.step, a.colour) == (&b.step, b.colour);
+    let is_same = |(a, b): (&Placed, &Placed)| (&a.step, a.color) == (&b.step, b.color);
     a.wires == b.wires
         && a.boxes.len() == b.boxes.len()
         && a.boxes.iter().zip(&b.boxes).all(is_same)
@@ -258,7 +263,7 @@ impl Boxes {
     fn new(filter: Filter, on: bool) -> Self {
         let snarl = to_snarl(&filter);
         Self {
-            colours: colours_in(&snarl, &filter),
+            colors: colors_in(&snarl, &filter),
             snarl,
             on,
             outcomes: HashMap::new(),
@@ -281,7 +286,33 @@ impl Boxes {
             menu_at: egui::Pos2::ZERO,
             wire_clicked: None,
             offers: Vec::new(),
+            painted: Vec::new(),
         }
+    }
+
+    /// How the first box for that makes nodes look. Others only change some of them, or go
+    /// over it on purpose, so this is the one for tools to change.
+    pub fn first_look(&mut self) -> &mut Appearance {
+        let (filter, ids) = self.filter();
+        let depths = filter.depths();
+        let is_look = |i: &usize| matches!(filter.boxes[*i].step, Step::Appearance(_));
+        let is_loose = |i: usize| !filter.wires.iter().any(|w| w.to == i);
+        let all = (0..ids.len()).filter(is_look);
+        let first = all.min_by_key(|&i| (is_loose(i), depths[i]));
+        let id = first.map_or_else(
+            || self.add(Step::Appearance(Appearance::first())),
+            |i| ids[i],
+        );
+        match &mut self.snarl[id] {
+            Step::Appearance(look) => look,
+            _ => unreachable!("it was found or made as one"),
+        }
+    }
+
+    /// Say how nodes look, for what's from before boxes did.
+    pub fn dress(&mut self, color: ColorBy, size: SizeBy) {
+        *self.first_look() = Appearance { color, size };
+        self.settle();
     }
 
     /// The boxes as they were saved. If they make no sense, the usual ones.
@@ -327,28 +358,28 @@ impl Boxes {
         }
     }
 
-    /// The boxes with their colours, and which is which.
+    /// The boxes with their colors, and which is which.
     fn filter(&self) -> (Filter, Vec<NodeId>) {
         let (mut filter, ids) = to_filter(&self.snarl);
         for (b, id) in filter.boxes.iter_mut().zip(&ids) {
-            b.colour = self.colours.get(id).copied();
+            b.color = self.colors.get(id).copied();
         }
         (filter, ids)
     }
 
-    /// What to call a colour in the legend: what the boxes that give it do.
-    pub fn colour_name(&self, colour: [u8; 3]) -> String {
+    /// What to call a color in the legend: what the boxes that give it do.
+    pub fn color_name(&self, color: [u8; 3]) -> String {
         let mut names: Vec<String> = Vec::new();
         for (id, step) in self.snarl.node_ids() {
-            if let Step::Start(colours) = step {
-                let given = [(colours.selection, "the selection"), (colours.pins, "pins")];
-                let given = given.iter().filter(|(c, _)| *c == Some(colour));
+            if let Step::Start(colors) = step {
+                let given = [(colors.selection, "the selection"), (colors.pins, "pins")];
+                let given = given.iter().filter(|(c, _)| *c == Some(color));
                 names.extend(given.map(|(_, name)| name.to_string()));
                 continue;
             }
             let gives = match step {
-                Step::Show(Show::Colour(given)) => *given == colour,
-                step => step.can_colour() && self.colours.get(&id) == Some(&colour),
+                Step::Show(Show::Color(given)) => *given == color,
+                step => step.can_color() && self.colors.get(&id) == Some(&color),
             };
             let name = describe(step);
             if gives && !names.contains(&name) {
@@ -363,6 +394,7 @@ impl Boxes {
         // Without any, there shouldn't be links when it's opened again.
         put(HAS_LINKS, "true".into());
         put(HAS_HISTORY, "true".into());
+        put(HAS_APPEARANCE, "true".into());
         let (mut filter, _) = self.filter();
         if !self.by_hand {
             // Where they are then depends on the window, which is no change to save.
@@ -480,11 +512,10 @@ impl Boxes {
     }
 
     /// Put a box right before another one. It takes over all wires that led there.
-    fn insert_before(&mut self, end: NodeId, step: Step) {
+    fn insert_before(&mut self, end: NodeId, step: Step) -> NodeId {
         let input = |node| InPinId { node, input: 0 };
-        let Some(at) = self.snarl.get_node_info(end).map(|b| b.pos) else {
-            return;
-        };
+        let at = self.snarl.get_node_info(end).map(|b| b.pos);
+        let at = at.unwrap_or(egui::Pos2::ZERO);
         let wires = self.snarl.in_pin(input(end)).remotes;
         let width = step_width(&step);
         let node = self.snarl.insert_node(at, step);
@@ -497,6 +528,7 @@ impl Boxes {
         }
         self.snarl.connect(OutPinId { node, output: 0 }, input(end));
         self.fit = true;
+        node
     }
 
     /// Put a box into the wire between `from` and `to`. Without `to`, it takes over every
@@ -695,7 +727,7 @@ impl Boxes {
         self.by_hand = by_hand;
         self.fit |= filter.boxes.len() != self.last.boxes.len();
         self.snarl = to_snarl(&filter);
-        self.colours = colours_in(&self.snarl, &filter);
+        self.colors = colors_in(&self.snarl, &filter);
         self.wire_clicked = None;
         // Numbers of boxes may stand for others now.
         self.sizes.clear();
@@ -931,13 +963,13 @@ impl Boxes {
         }
         self.snarl.remove_node(node);
         // Its number may go to another box.
-        self.colours.remove(&node);
+        self.colors.remove(&node);
         self.sizes.remove(&node);
     }
 
     /// Add a box. One that passes nodes on goes right before the end, if it's clear
     /// where that is; others go in the middle of what's in view.
-    fn add(&mut self, step: Step) {
+    fn add(&mut self, step: Step) -> NodeId {
         let ends = self.snarl.nodes_ids_data();
         let mut ends = ends.filter(|(_, b)| matches!(b.value, Step::Show(_)));
         let end = match (ends.next(), ends.next()) {
@@ -945,12 +977,10 @@ impl Boxes {
             _ => None,
         };
         match end {
-            Some(end) if step.inputs() == 1 && step.outputs() == 1 => {
-                self.insert_before(end, step);
-            }
+            Some(end) if step.inputs() == 1 && step.outputs() == 1 => self.insert_before(end, step),
             _ => {
                 let middle = self.to_screen.inverse() * self.canvas.center();
-                self.snarl.insert_node(middle, step);
+                self.snarl.insert_node(middle, step)
             }
         }
     }
@@ -976,11 +1006,11 @@ fn to_snarl(filter: &Filter) -> Snarl<Step> {
 }
 
 /// The boxes as the analysis knows them, and which each one is on screen.
-/// The colours that boxes have, once they're in `snarl`.
-fn colours_in(snarl: &Snarl<Step>, filter: &Filter) -> HashMap<NodeId, [u8; 3]> {
+/// The colors that boxes have, once they're in `snarl`.
+fn colors_in(snarl: &Snarl<Step>, filter: &Filter) -> HashMap<NodeId, [u8; 3]> {
     let ids = snarl.node_ids().map(|(id, _)| id);
     let all = ids.zip(&filter.boxes);
-    all.filter_map(|(id, b)| Some((id, b.colour?))).collect()
+    all.filter_map(|(id, b)| Some((id, b.color?))).collect()
 }
 
 fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
@@ -1017,14 +1047,14 @@ impl App {
         // Working it all out again takes a moment, so only for what makes a difference.
         let uses = |start: Start| {
             filter.boxes.iter().enumerate().any(|(i, b)| match b.step {
-                Step::Start(colours) => {
-                    let colour = match start {
+                Step::Start(colors) => {
+                    let color = match start {
                         Start::Everything => None,
-                        Start::Selection => colours.selection,
-                        Start::Pins => colours.pins,
+                        Start::Selection => colors.selection,
+                        Start::Pins => colors.pins,
                     };
                     let leaves = |w: &Wire| (w.from, w.output) == (i, start.output());
-                    colour.is_some() || filter.wires.iter().any(leaves)
+                    color.is_some() || filter.wires.iter().any(leaves)
                 }
                 Step::Near(_) => start == Start::Selection,
                 _ => false,
@@ -1116,6 +1146,18 @@ impl App {
             _ => None,
         });
         self.boxes.passed = passed.collect();
+        let looks = basis.filter.appearances(&outcomes);
+        let (painted, paint) = paint(d, &looks, &ids);
+        let sizes = looks
+            .iter()
+            .map(|(_, look, nodes)| (look.size.clone(), nodes.to_vec()));
+        let sizes: Vec<(SizeBy, Vec<bool>)> = sizes.collect();
+        let is_restyled = paint != self.paint || sizes != d.sizes;
+        (self.boxes.painted, self.paint) = (painted, paint);
+        if sizes != d.sizes {
+            d.sizes = sizes;
+            d.resize();
+        }
         let effect = Some(basis.filter.effect(&outcomes));
         let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
         let effect = effect.unwrap_or_default();
@@ -1130,6 +1172,9 @@ impl App {
         self.boxes.from = Some(basis);
         if d.effect == effect {
             self.rewire(wired);
+            if is_restyled {
+                self.recolor();
+            }
             return;
         }
         table.passes = if effect.shown.is_empty() && effect.bright.is_empty() {
@@ -1141,7 +1186,7 @@ impl App {
         d.effect = effect;
         table.update(&d.network);
         self.rewire(wired);
-        self.recolour();
+        self.recolor();
     }
 
     /// The node graph, with buttons above it.
@@ -1164,7 +1209,9 @@ impl App {
                         | Step::History(_) => {
                             boxes.add_first(step);
                         }
-                        step => boxes.add(step),
+                        step => {
+                            boxes.add(step);
+                        }
                     }
                 }
             });
@@ -1188,7 +1235,7 @@ impl App {
                 boxes.tidy_up();
             }
             ui.checkbox(&mut boxes.on, "Use it")
-                .on_hover_text("Untick to see every node again, and keep the boxes");
+                .on_hover_text("Uncheck to see every node again, and keep the boxes");
             // Not worth a line of its own, where lines wrap.
             if !ui.layout().main_wrap() {
                 let hint = "Drag from dot to dot to connect. Right-click for more.";
@@ -1225,37 +1272,40 @@ impl App {
                 true => egui::Panel::bottom((name, "below")).default_size(room.y * 0.4),
                 false => egui::Panel::right(name).default_size(width),
             };
-            panel.resizable(true).show(ui, |ui| match listed {
-                Listed::Tool(analysis) => self.found_list(ui, analysis),
-                Listed::Search(node) => self.lines_found(ui, node),
-                Listed::HiddenPairs => {
-                    if closing_title(ui, "Hidden pairs", "Close this list") {
-                        self.analyses.listed = None;
+            let panel = panel.resizable(true).size_range(0.0..=f32::INFINITY);
+            panel.show(ui, |ui| {
+                any_size(ui, |ui| match listed {
+                    Listed::Tool(analysis) => self.found_list(ui, analysis),
+                    Listed::Search(node) => self.lines_found(ui, node),
+                    Listed::HiddenPairs => {
+                        if closing_title(ui, "Hidden pairs", "Close this list") {
+                            self.analyses.listed = None;
+                        }
+                        self.pairs_list(ui);
                     }
-                    self.pairs_list(ui);
-                }
-                Listed::Pins => {
-                    if closing_title(ui, "Pins and notes", "Close this list") {
-                        self.analyses.listed = None;
+                    Listed::Pins => {
+                        if closing_title(ui, "Pins and notes", "Close this list") {
+                            self.analyses.listed = None;
+                        }
+                        self.pins_section(ui);
                     }
-                    self.pins_section(ui);
-                }
-                Listed::Problems => {
-                    if closing_title(ui, "To check", "Close this list") {
-                        self.analyses.listed = None;
+                    Listed::Problems => {
+                        if closing_title(ui, "To check", "Close this list") {
+                            self.analyses.listed = None;
+                        }
+                        self.problems_list(ui);
                     }
-                    self.problems_list(ui);
-                }
-                Listed::Differences => {
-                    if closing_title(ui, "What's different", "Close this list") {
-                        self.analyses.listed = None;
+                    Listed::Differences => {
+                        if closing_title(ui, "What's different", "Close this list") {
+                            self.analyses.listed = None;
+                        }
+                        scroll_both_ways(ui, |ui| self.compare_section(ui));
                     }
-                    scroll_both_ways(ui, |ui| self.compare_section(ui));
-                }
+                })
             });
         }
 
-        let legend = self.legend_entries();
+        let legends = self.legends();
         let folders = self.folder_box();
         let started = [
             self.dataset.as_ref().map_or(0, Dataset::node_count),
@@ -1267,9 +1317,9 @@ impl App {
             return;
         };
         let moment = window(self.timeline.as_ref());
-        let was_open = self.legend_open;
+        let were_open = self.legends_open.clone();
         let canvas = ui.available_rect_before_wrap();
-        // Filling the window, a list next to it, or not any more. Dragging an edge goes
+        // Filling the window, a list next to it, or not anymore. Dragging an edge goes
         // in smaller steps.
         let change = canvas.size() - boxes.canvas.size();
         let is_resized = change.abs().max_elem() > MUCH_LARGER;
@@ -1318,8 +1368,8 @@ impl App {
                 scrolled,
                 folder_list: None,
                 wish: None,
-                legend,
-                legend_open: self.legend_open,
+                legends,
+                legends_open: std::mem::take(&mut self.legends_open),
                 timeline: self.timeline.take(),
                 choices: choices.clone(),
                 summaries,
@@ -1330,7 +1380,7 @@ impl App {
             },
             outcomes: &boxes.outcomes,
             passed: &boxes.passed,
-            colours: &mut boxes.colours,
+            colors: &mut boxes.colors,
             to_screen: &mut boxes.to_screen,
             shift,
             fit: fits.then(|| fitting(boxes.canvas, &boxes.snarl, &boxes.fitted)),
@@ -1344,7 +1394,15 @@ impl App {
             change: None,
             removed: Vec::new(),
         };
+        // Wires go behind boxes, except while one is being dragged. It would be hard to see
+        // where that goes.
+        let is_dragging = ui.data_mut(|data| data.remove_temp::<bool>(wire_dragged()));
+        let wire_layer = match is_dragging {
+            Some(true) => WireLayer::AboveNodes,
+            _ => WireLayer::BehindNodes,
+        };
         let style = SnarlStyle {
+            wire_layer: Some(wire_layer),
             collapsible: Some(false),
             max_scale: Some(1.0),
             min_scale: Some(SMALLEST),
@@ -1367,7 +1425,7 @@ impl App {
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
         self.timeline = viewer.controls.timeline;
-        self.legend_open = viewer.controls.legend_open;
+        self.legends_open = viewer.controls.legends_open;
         let list = viewer.controls.folder_list;
         boxes.folder_list = list.map(|list| boxes.to_screen * list);
 
@@ -1380,7 +1438,7 @@ impl App {
             room.is_none_or(|room| (*size - *room).max_elem() > SLACK)
         });
         boxes.fit |= outgrown && (fits || !boxes.by_hand);
-        boxes.fit |= has_grown || self.legend_open != was_open;
+        boxes.fit |= has_grown || self.legends_open != were_open;
         if boxes.fit {
             ui.ctx().request_repaint();
         }
@@ -1407,7 +1465,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         if window(self.timeline.as_ref()) != moment {
-            self.recolour();
+            self.recolor();
         }
         let ctx = ui.ctx().clone();
         if let Some(before) = go_back {
@@ -1466,10 +1524,30 @@ impl App {
     }
 }
 
+/// The colors that boxes give, and which boxes those are. `looks` are in the order of the
+/// wires.
+fn paint(
+    d: &Dataset,
+    looks: &[(usize, &Appearance, &[bool])],
+    ids: &[NodeId],
+) -> (Vec<NodeId>, Paint) {
+    let mut painted = Vec::new();
+    let mut layers = Vec::new();
+    for (i, look, nodes) in looks {
+        if let Some(coloring) = d.coloring_by(&look.color) {
+            painted.push(ids[*i]);
+            layers.push((coloring, *nodes));
+        }
+    }
+    (painted, Paint::new(d.network.names.len(), layers))
+}
+
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Layout | Step::Look | Step::Search(_) | Step::Values(_) | Step::Times(_) => TALL_BOX,
+        Step::Layout | Step::Appearance(_) | Step::Search(_) | Step::Values(_) | Step::Times(_) => {
+            TALL_BOX
+        }
         Step::Link(Linker::PointsTo(_) | Linker::Same(_)) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         Step::Folder(_) => FOLDER_BOX,
@@ -1490,12 +1568,13 @@ fn has(snarl: &Snarl<Step>, step: &Step) -> bool {
     snarl.nodes().any(|s| s == step)
 }
 
-/// Whether another box like this makes sense. Settings are the same for every node, and
+/// Whether another box like this makes sense. Some settings are the same for every node, and
 /// what a tool found is kept once, so one box is enough for those.
 fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
     match step {
         // It has an output for every way to begin.
         Step::Start(_) => !snarl.nodes().any(|s| matches!(s, Step::Start(_))),
+        Step::Appearance(_) => true,
         step => !step.is_passing() || !has(snarl, step),
     }
 }
@@ -1562,12 +1641,12 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
             "Read dates and times in text, like 2022-08-29T06:03:07Z",
         ),
         (
-            Step::Start(StartColours::default()),
+            Step::Start(StartColors::default()),
             "Begin with everything, the selection or pins",
         ),
         (
-            Step::Show(Show::Colour([255, 215, 74])),
-            "Fade, hide or colour",
+            Step::Show(Show::Color([255, 215, 74])),
+            "Fade, hide or color",
         ),
         (
             Step::Layout,
@@ -1577,7 +1656,10 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
             Step::FourthAxis,
             "Play through a detail, such as a date, or through versions",
         ),
-        (Step::Look, "Colours, sizes and links, for all nodes"),
+        (
+            Step::Appearance(Appearance::default()),
+            "The color and size of the nodes that come in",
+        ),
     ];
     let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
     let linkers = linkers::all().map(|(linker, hint)| (Step::Link(linker), hint));
@@ -1620,7 +1702,7 @@ fn title(step: &Step) -> &'static str {
         Step::Times(_) => "To Time",
         Step::Layout => "Layout",
         Step::FourthAxis => "4th Axis",
-        Step::Look => "Look",
+        Step::Appearance(_) => "Appearance",
         Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Link(linker) => linkers::title(linker),
         Step::History(system) => histories::title(system),
@@ -1661,7 +1743,7 @@ struct Viewer<'a> {
     controls: Controls<'a>,
     outcomes: &'a HashMap<NodeId, Result<usize, String>>,
     passed: &'a HashMap<NodeId, Vec<bool>>,
-    colours: &'a mut HashMap<NodeId, [u8; 3]>,
+    colors: &'a mut HashMap<NodeId, [u8; 3]>,
     to_screen: &'a mut TSTransform,
     /// How far the panel moved.
     shift: egui::Vec2,
@@ -1679,11 +1761,11 @@ struct Viewer<'a> {
     started: [usize; 3],
     /// A wire that was right-clicked.
     wire_clicked: Option<(OutPinId, InPinId)>,
-    /// Something chosen from a menu, to do afterwards.
+    /// Something chosen from a menu, to do afterward.
     change: Option<Change>,
-    /// A box got taller, so they may not fit any more.
+    /// A box got taller, so they may not fit anymore.
     has_grown: bool,
-    /// Boxes to take out afterwards.
+    /// Boxes to take out afterward.
     removed: Vec<NodeId>,
 }
 
@@ -1709,12 +1791,12 @@ impl SnarlViewer<Step> for Viewer<'_> {
         snarl: &mut Snarl<Step>,
     ) {
         ui.strong(title(&snarl[node]));
-        if snarl[node].can_colour() {
-            let mut colour = self.colours.get(&node).copied();
-            if colour_button(ui, &mut colour) {
-                match colour {
-                    Some(colour) => self.colours.insert(node, colour),
-                    None => self.colours.remove(&node),
+        if snarl[node].can_color() {
+            let mut color = self.colors.get(&node).copied();
+            if color_button(ui, &mut color) {
+                match color {
+                    Some(color) => self.colors.insert(node, color),
+                    None => self.colors.remove(&node),
                 };
             }
         }
@@ -1756,14 +1838,14 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
-        if let Step::Start(colours) = &mut snarl[pin.id.node] {
-            return self.start_output(ui, Start::ALL[pin.id.output], colours);
+        if let Step::Start(colors) = &mut snarl[pin.id.node] {
+            return self.start_output(ui, Start::ALL[pin.id.output], colors);
         }
         if let Some(Ok(count)) = self.outcomes.get(&pin.id.node) {
             self.show_count(ui, *count);
         }
-        let colour = self.colours.get(&pin.id.node);
-        match colour.filter(|_| snarl[pin.id.node].can_colour()) {
+        let color = self.colors.get(&pin.id.node);
+        match color.filter(|_| snarl[pin.id.node].can_color()) {
             Some(&[r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
             None => dot(),
         }
@@ -1811,13 +1893,18 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Invert => {}
                 Step::Layout => self.controls.layout(ui),
                 Step::FourthAxis => self.controls.fourth_axis(ui),
-                Step::Look => self.controls.look(ui),
+                Step::Appearance(look) => self.controls.appearance(ui, node, look),
                 Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
                 Step::Link(linker) => self.controls.linker(ui, linker),
                 Step::History(system) => self.controls.history(ui, system),
                 Step::Values(from) => self.controls.read_text(ui, Reading::Numbers, from),
                 Step::Times(from) => self.controls.read_text(ui, Reading::Times, from),
-                Step::Show(show) => show_result(ui, show),
+                Step::Show(show) => {
+                    show_result(ui, show);
+                    if !matches!(show, Show::Color(_)) {
+                        self.controls.links_shown(ui);
+                    }
+                }
             }
             match (self.outcomes.get(&node), &snarl[node]) {
                 // It says so itself.
@@ -1921,8 +2008,8 @@ impl SnarlViewer<Step> for Viewer<'_> {
             if let Some(old) = snarl.get_node_info(node) {
                 let (at, step) = (old.pos + egui::vec2(40.0, 40.0), old.value.clone());
                 let copy = snarl.insert_node(at, step);
-                if let Some(&colour) = self.colours.get(&node) {
-                    self.colours.insert(copy, colour);
+                if let Some(&color) = self.colors.get(&node) {
+                    self.colors.insert(copy, color);
                 }
             }
             ui.close();
@@ -1953,14 +2040,9 @@ impl Viewer<'_> {
             .on_hover_text("How many nodes it passes on");
     }
 
-    /// One of the ways to begin: what it's called, how many nodes that is, and a colour
+    /// One of the ways to begin: what it's called, how many nodes that is, and a color
     /// for them.
-    fn start_output(
-        &mut self,
-        ui: &mut egui::Ui,
-        start: Start,
-        colours: &mut StartColours,
-    ) -> PinInfo {
+    fn start_output(&mut self, ui: &mut egui::Ui, start: Start, colors: &mut StartColors) -> Dot {
         if start == Start::Pins {
             let hint = "Lists all pins, with their notes";
             if ui.small_button("List").on_hover_text(hint).clicked() {
@@ -1968,16 +2050,16 @@ impl Viewer<'_> {
             }
         }
         ui.label(start::name_of(start));
-        let colour = match start {
+        let color = match start {
             Start::Everything => None,
-            Start::Selection => Some(&mut colours.selection),
-            Start::Pins => Some(&mut colours.pins),
+            Start::Selection => Some(&mut colors.selection),
+            Start::Pins => Some(&mut colors.pins),
         };
         let mut given = None;
-        if let Some(colour) = colour {
+        if let Some(color) = color {
             // Each needs its own, since both are in the same box.
-            ui.push_id(start.output(), |ui| colour_button(ui, colour));
-            given = *colour;
+            ui.push_id(start.output(), |ui| color_button(ui, color));
+            given = *color;
         }
         self.show_count(ui, self.started[start.output()]);
         match given {
@@ -2132,19 +2214,19 @@ fn show_grow(ui: &mut egui::Ui, grow: &mut Grow, keep: &str) {
 }
 
 fn show_result(ui: &mut egui::Ui, show: &mut Show) {
-    let mut colour = match show {
-        Show::Colour(colour) => *colour,
+    let mut color = match show {
+        Show::Color(color) => *color,
         _ => [255, 215, 74],
     };
     ui.horizontal(|ui| {
         let choices = [
             (Show::FadeRest, "fade the rest"),
             (Show::HideRest, "hide the rest"),
-            (Show::Colour(colour), "colour these"),
+            (Show::Color(color), "color these"),
         ];
         choice(ui, "result", show, &choices);
-        if matches!(show, Show::Colour(_)) && ui.color_edit_button_srgb(&mut colour).changed() {
-            *show = Show::Colour(colour);
+        if matches!(show, Show::Color(_)) && ui.color_edit_button_srgb(&mut color).changed() {
+            *show = Show::Color(color);
         }
     });
 }
@@ -2162,27 +2244,55 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, now: &mut T, all: &[
 }
 
 /// What wires are attached to.
-fn dot() -> PinInfo {
+struct Dot(PinInfo);
+
+fn dot() -> Dot {
     dot_in(egui::Color32::from_gray(170))
 }
 
-fn dot_in(colour: egui::Color32) -> PinInfo {
-    PinInfo::circle().with_fill(colour).with_wire_color(colour)
+fn dot_in(color: egui::Color32) -> Dot {
+    Dot(PinInfo::circle().with_fill(color).with_wire_color(color))
 }
 
-/// Shows the colour that a box gives, or an empty ring, and lets it be chosen. Returns
+impl SnarlPin for Dot {
+    fn draw(
+        self,
+        snarl_style: &SnarlStyle,
+        style: &egui::Style,
+        rect: egui::Rect,
+        painter: &egui::Painter,
+    ) -> PinWireInfo {
+        // The library doesn't tell when someone drags a wire, but that always begins here.
+        let ctx = painter.ctx();
+        if let Some(pressed) = ctx.input(|i| i.pointer.press_origin()) {
+            let to_boxes = ctx.layer_transform_from_global(painter.layer_id());
+            let pressed = to_boxes.map_or(pressed, |to_boxes| to_boxes * pressed);
+            if rect.contains(pressed) {
+                ctx.data_mut(|data| data.insert_temp(wire_dragged(), true));
+            }
+        }
+        self.0.draw(snarl_style, style, rect, painter)
+    }
+}
+
+/// Where to remember that a wire is being dragged.
+fn wire_dragged() -> egui::Id {
+    egui::Id::unique("wire dragged")
+}
+
+/// Shows the color that a box gives, or an empty ring, and lets it be chosen. Returns
 /// whether it changed.
-fn colour_button(ui: &mut egui::Ui, colour: &mut Option<[u8; 3]>) -> bool {
-    let before = *colour;
-    let button = dot_button(ui, *colour).on_hover_text("Colour the nodes that it passes on");
+fn color_button(ui: &mut egui::Ui, color: &mut Option<[u8; 3]>) -> bool {
+    let before = *color;
+    let button = dot_button(ui, *color).on_hover_text("Color the nodes that it passes on");
     egui::Popup::menu(&button)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            for row in COLOURS.chunks(8) {
+            for row in COLORS.chunks(8) {
                 ui.horizontal(|ui| {
                     for choice in row {
                         if dot_button(ui, Some(*choice)).clicked() {
-                            *colour = Some(*choice);
+                            *color = Some(*choice);
                             ui.close();
                         }
                     }
@@ -2190,30 +2300,30 @@ fn colour_button(ui: &mut egui::Ui, colour: &mut Option<[u8; 3]>) -> bool {
             }
             ui.separator();
             ui.menu_button("Other", |ui| {
-                let [r, g, b] = colour.unwrap_or(COLOURS[0]);
+                let [r, g, b] = color.unwrap_or(COLORS[0]);
                 let mut other = egui::Color32::from_rgb(r, g, b);
                 let opaque = egui::color_picker::Alpha::Opaque;
                 if egui::color_picker::color_picker_color32(ui, &mut other, opaque) {
-                    *colour = Some([other.r(), other.g(), other.b()]);
+                    *color = Some([other.r(), other.g(), other.b()]);
                 }
             });
             if ui
-                .add_enabled(colour.is_some(), egui::Button::new("No Colour"))
+                .add_enabled(color.is_some(), egui::Button::new("No Color"))
                 .clicked()
             {
-                *colour = None;
+                *color = None;
                 ui.close();
             }
         });
-    *colour != before
+    *color != before
 }
 
-/// A round button in a colour, or a ring without one.
-fn dot_button(ui: &mut egui::Ui, colour: Option<[u8; 3]>) -> egui::Response {
+/// A round button in a color, or a ring without one.
+fn dot_button(ui: &mut egui::Ui, color: Option<[u8; 3]>) -> egui::Response {
     let (rect, button) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
     let line = ui.style().interact(&button).fg_stroke;
     let radius = 6.0;
-    match colour {
+    match color {
         Some([r, g, b]) => {
             let fill = egui::Color32::from_rgb(r, g, b);
             ui.painter().circle_filled(rect.center(), radius, fill);
@@ -2243,8 +2353,9 @@ fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
         || (step.is_passing() && before().iter().all(|w| is_everything(snarl, *w)))
 }
 
-/// Connect two boxes, unless that would go round in a circle. A result takes any number
-/// of wires. Elsewhere a new one replaces the old, unless there are several already.
+/// Connect two boxes, unless that would go around in a circle. A result takes any number
+/// of wires, and so do boxes for settings. Elsewhere a new one replaces the old, unless there
+/// are several already.
 fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
     let (filter, ids) = to_filter(snarl);
     let number = |node| ids.iter().position(|id| *id == node);
@@ -2253,7 +2364,8 @@ fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
     };
     if !filter.would_loop(a, b) {
         let old = snarl.in_pin(to).remotes;
-        if matches!(snarl[to.node], Step::Show(_)) || old.len() > 1 {
+        let step = &snarl[to.node];
+        if matches!(step, Step::Show(_)) || step.is_settings() || old.len() > 1 {
             // Everything and something is still everything, so that gives way.
             for old in old {
                 if is_everything(snarl, old) {
@@ -2313,7 +2425,7 @@ mod tests {
         boxes.add(Step::Where(Where::default()));
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
         // These have no clear place, so they're left loose.
-        boxes.add(Step::Start(StartColours::default()));
+        boxes.add(Step::Start(StartColors::default()));
         boxes.add(Step::Show(Show::HideRest));
         boxes.add(Step::Invert);
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
@@ -2370,7 +2482,7 @@ mod tests {
         for tool in [Analysis::Communities, Analysis::KeyNodes, Analysis::Odd] {
             assert!(settles(&boxes, tool), "{tool:?}");
         }
-        // Keeping nodes by what a later tool finds would go round and round.
+        // Keeping nodes by what a later tool finds would go around and around.
         boxes.add_first(Step::Where(Where {
             field: Field::Column("paths".into()),
             ..Where::default()
@@ -2462,7 +2574,7 @@ mod tests {
         boxes.inject(out(0), Some(input(1)), Step::Layout);
         assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0), (0, 2, 0), (0, 3, 0)]);
         // After a box, and so into all of its wires.
-        boxes.inject_beside(ids[0], Step::Look);
+        boxes.inject_beside(ids[0], Step::FourthAxis);
         let all = [(2, 1, 0), (3, 1, 0), (4, 2, 0), (4, 3, 0), (0, 4, 0)];
         assert_eq!(wires(&boxes), all);
         // Nothing comes after the result, so that goes before it.
@@ -2557,6 +2669,45 @@ mod tests {
     }
 
     #[test]
+    fn several_boxes_can_decide_how_nodes_look() {
+        let mut boxes = Boxes::default();
+        let (color, size) = (ColorBy::Column("kind".into()), SizeBy::Links);
+        boxes.dress(color.clone(), size.clone());
+        let looks = |boxes: &Boxes| -> Vec<Appearance> {
+            let all = boxes.filter().0.boxes.into_iter();
+            all.filter_map(|b| match b.step {
+                Step::Appearance(look) => Some(look),
+                _ => None,
+            })
+            .collect()
+        };
+        assert_eq!(looks(&boxes), [Appearance { color, size }]);
+        // A new one changes nothing yet, and tools go on with the first.
+        boxes.add(Step::Appearance(Appearance::default()));
+        boxes.first_look().size = SizeBy::Custom(2.0);
+        assert_eq!(looks(&boxes)[0].size, SizeBy::Custom(2.0));
+        assert_eq!(looks(&boxes)[1], Appearance::default());
+        // Both a filter and a box for looks can lead to it.
+        let (_, ids) = boxes.filter();
+        let is_look = |id: &NodeId| matches!(boxes.snarl[*id], Step::Appearance(_));
+        let last = *ids.iter().rfind(|id| is_look(id)).unwrap();
+        let to = InPinId {
+            node: last,
+            input: 0,
+        };
+        for _ in 0..2 {
+            let node = boxes
+                .snarl
+                .insert_node(egui::Pos2::ZERO, Step::Folder("a".into()));
+            join(&mut boxes.snarl, OutPinId { node, output: 0 }, to);
+        }
+        assert!(boxes.snarl.in_pin(to).remotes.len() >= 2);
+        let opened = Boxes::restore(&view_of(&boxes));
+        assert_eq!(looks(&opened), looks(&boxes));
+        assert_eq!(opened.filter().0.wires, boxes.filter().0.wires);
+    }
+
+    #[test]
     fn tidying_is_no_change_to_save_and_can_be_undone() {
         let mut boxes = Boxes {
             canvas: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 900.0)),
@@ -2566,7 +2717,7 @@ mod tests {
         boxes.prepare_fit();
         assert_eq!(
             view_of(&boxes).keys().collect::<Vec<_>>(),
-            [HAS_HISTORY, HAS_LINKS]
+            [HAS_APPEARANCE, HAS_HISTORY, HAS_LINKS]
         );
         let far = egui::pos2(500.0, 700.0);
         boxes.snarl.get_node_info_mut(moved).unwrap().pos = far;
@@ -2600,7 +2751,7 @@ mod tests {
         let mut boxes = Boxes::default();
         assert_eq!(
             view_of(&boxes).keys().collect::<Vec<_>>(),
-            [HAS_HISTORY, HAS_LINKS]
+            [HAS_APPEARANCE, HAS_HISTORY, HAS_LINKS]
         );
         boxes.add(Step::Where(Where {
             field: Field::Column("a \"b\"\n= c".into()),
@@ -2615,7 +2766,7 @@ mod tests {
             steps: 3,
             keep: false,
         }));
-        boxes.add(Step::Show(Show::Colour([1, 2, 3])));
+        boxes.add(Step::Show(Show::Color([1, 2, 3])));
         boxes.on = false;
         boxes.by_hand = true;
         let again = Boxes::restore(&view_of(&boxes));
@@ -2628,7 +2779,7 @@ mod tests {
     }
 
     #[test]
-    fn colours_stay_with_their_box() {
+    fn colors_stay_with_their_box() {
         let mut boxes = plain();
         boxes.add(Step::Search(Search {
             text: "log(".into(),
@@ -2639,23 +2790,23 @@ mod tests {
         boxes.remember(&boxes.filter().0, None);
         // Not right after adding it, since that would be one change.
         boxes.changed -= Duration::from_secs(10);
-        boxes.colours.insert(ids[2], [1, 2, 3]);
+        boxes.colors.insert(ids[2], [1, 2, 3]);
         boxes.remember(&boxes.filter().0, None);
-        assert_eq!(boxes.colour_name([1, 2, 3]), "\"log(\"");
+        assert_eq!(boxes.color_name([1, 2, 3]), "\"log(\"");
         boxes.by_hand = true;
 
         let again = Boxes::restore(&view_of(&boxes));
         assert_eq!(again.filter().0, boxes.filter().0);
-        assert_eq!(again.filter().0.boxes[2].colour, Some([1, 2, 3]));
-        // A box that takes its place doesn't take its colour.
+        assert_eq!(again.filter().0.boxes[2].color, Some([1, 2, 3]));
+        // A box that takes its place doesn't take its color.
         let mut other = again;
         other.take_out(other.filter().1[2]);
         other.add(Step::Invert);
-        assert!(other.filter().0.boxes.iter().all(|b| b.colour.is_none()));
-        // Giving a colour can be undone by itself.
+        assert!(other.filter().0.boxes.iter().all(|b| b.color.is_none()));
+        // Giving a color can be undone by itself.
         boxes.undo();
         assert_eq!(boxes.filter().0.boxes.len(), 4);
-        assert!(boxes.colours.is_empty());
+        assert!(boxes.colors.is_empty());
     }
 
     #[test]
@@ -2676,7 +2827,7 @@ mod tests {
         let mut boxes = Boxes::default();
         let ids = to_filter(&boxes.snarl).1;
         let (end, look) = (ids[1], ids[3]);
-        assert_eq!(boxes.snarl[look], Step::Look);
+        assert!(matches!(boxes.snarl[look], Step::Appearance(_)));
         let filter = boxes.snarl.insert_node(egui::Pos2::ZERO, Step::Invert);
         let out = |node| OutPinId { node, output: 0 };
         let input = |node| InPinId { node, input: 0 };
@@ -2692,15 +2843,18 @@ mod tests {
             let mut all = boxes.snarl.nodes_ids_data();
             all.find(|(_, b)| b.value == step).unwrap().1.pos.x
         };
-        let gap = |boxes: &Boxes| at(boxes, Step::Look) - at(boxes, Step::Layout);
-        let start = at(&boxes, Step::Start(StartColours::default()));
+        let gap = |boxes: &Boxes| {
+            let look = Step::Appearance(Appearance::first());
+            at(boxes, look) - at(boxes, Step::Layout)
+        };
+        let start = at(&boxes, Step::Start(StartColors::default()));
         boxes.make_room(&Step::Layout);
         let wide = gap(&boxes);
         assert!(wide >= step_width(&Step::Layout));
         // Once is enough, and what comes before stays where it is.
         boxes.make_room(&Step::Layout);
         assert_eq!(gap(&boxes), wide);
-        assert_eq!(at(&boxes, Step::Start(StartColours::default())), start);
+        assert_eq!(at(&boxes, Step::Start(StartColors::default())), start);
     }
 
     #[test]
@@ -2718,7 +2872,10 @@ mod tests {
     #[test]
     fn one_box_for_each_kind_of_setting() {
         let mut boxes = Boxes::default();
-        assert!(!can_add(&boxes.snarl, &Step::Look));
+        assert!(can_add(
+            &boxes.snarl,
+            &Step::Appearance(Appearance::default())
+        ));
         assert!(can_add(&boxes.snarl, &Step::FourthAxis) && can_add(&boxes.snarl, &Step::Invert));
         boxes.add_fourth_axis();
         boxes.add_fourth_axis();

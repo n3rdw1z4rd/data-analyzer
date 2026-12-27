@@ -16,7 +16,7 @@ pub(super) const CORNER: f32 = 22.0;
 const MAX_LISTED: usize = 200;
 
 impl App {
-    /// What was recognised in each column.
+    /// What was recognized in each column.
     pub(super) fn about_columns(&self) -> Vec<About> {
         let Some(d) = &self.dataset else {
             return Vec::new();
@@ -79,7 +79,7 @@ impl App {
         }
     }
 
-    /// Everything about the selected node, with links to its neighbours.
+    /// Everything about the selected node, with links to its neighbors.
     pub(super) fn selection_section(&mut self, ui: &mut egui::Ui, node: u32) {
         self.pins_on(ui, Spot::Node(node));
         let Some(d) = &self.dataset else { return };
@@ -213,6 +213,7 @@ impl App {
             if ui.button("Generate").clicked() {
                 let source = Source::Sample(self.sample.clone());
                 self.load(&ui.ctx().clone(), source);
+                self.window = None;
             }
         });
     }

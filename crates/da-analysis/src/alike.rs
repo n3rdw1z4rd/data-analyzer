@@ -5,9 +5,11 @@ use da_core::{Network, Summary, Values};
 use crate::place::is_on_earth;
 
 const HOUR: f64 = 3_600.0;
-/// Coordinates count as the same place within this many kilometres at first.
+/// Kilometers in a mile.
+pub const MILE: f64 = 1.609_344;
+/// Coordinates count as the same place within this many kilometers at first.
 const NEARBY: f64 = 50.0;
-/// Mean radius of the Earth, in kilometres.
+/// Mean radius of the Earth, in kilometers.
 pub(crate) const EARTH: f64 = 6_371.0;
 
 /// Where a detail comes from.
@@ -33,8 +35,8 @@ pub enum Unit {
     Number,
     /// Seconds.
     Seconds,
-    /// Kilometres.
-    Kilometres,
+    /// Kilometers.
+    Kilometers,
 }
 
 /// A detail that nodes can have in common.
@@ -73,7 +75,7 @@ pub fn fields(network: &Network, summaries: &[Summary]) -> Vec<Field> {
                         latitude,
                         longitude,
                     },
-                    unit: Unit::Kilometres,
+                    unit: Unit::Kilometers,
                     within: NEARBY,
                 });
             }
@@ -187,7 +189,7 @@ fn is_same_text(a: &str, b: &str) -> bool {
     a == b || a.to_lowercase() == b.to_lowercase()
 }
 
-/// Kilometres between two places, each a latitude and longitude in degrees.
+/// Kilometers between two places, each a latitude and longitude in degrees.
 pub fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     // The haversine formula, which stays exact for short distances.
     let [lat_a, lon_a, lat_b, lon_b] = [a.0, a.1, b.0, b.1].map(f64::to_radians);
@@ -308,7 +310,7 @@ mod tests {
                 latitude: 0,
                 longitude: 2,
             },
-            unit: Unit::Kilometres,
+            unit: Unit::Kilometers,
             within: NEARBY,
         };
         assert_eq!(field.matches(&n, 0), Some(vec![1]));

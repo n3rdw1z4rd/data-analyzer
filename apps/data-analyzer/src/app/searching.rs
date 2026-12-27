@@ -51,7 +51,7 @@ struct Looking {
     stop: Arc<AtomicBool>,
 }
 
-// Nobody is waiting any more, so don't keep the processor busy.
+// Nobody is waiting anymore, so don't keep the processor busy.
 impl Drop for Reading {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -380,7 +380,7 @@ impl Shown {
 fn highlighted(ui: &egui::Ui, line: &Line) -> egui::text::LayoutJob {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let visuals = ui.visuals();
-    let format = |colour| egui::TextFormat::simple(font.clone(), colour);
+    let format = |color| egui::TextFormat::simple(font.clone(), color);
     let mut job = egui::text::LayoutJob::default();
     let number = format!("{:>5}  ", line.number);
     job.append(&number, 0.0, format(visuals.weak_text_color()));

@@ -1,6 +1,6 @@
 //! Boxes that make links, each in its own way, and showing the links they make.
 
-use da_analysis::alike::{Field, Source, Unit};
+use da_analysis::alike::{Field, MILE, Source, Unit};
 use da_analysis::linking::{Detail, Linker, Making, PointsTo, Same, can_point};
 use da_core::language;
 use eframe::egui;
@@ -91,7 +91,7 @@ fn in_words(detail: &Detail) -> String {
     let name = detail.column.as_deref().unwrap_or("place");
     match detail.within {
         0.0 => name.into(),
-        within if detail.column.is_none() => format!("{name} within {within} km"),
+        within if detail.column.is_none() => format!("{name} within {:.1} miles", within / MILE),
         within => match GAPS.iter().find(|g| g.0 == within) {
             // For other numbers that's no more than a guess, so only for the longer ones.
             Some((_, gap)) if within >= 3_600.0 => format!("{name} within {gap}"),
@@ -281,10 +281,15 @@ pub(super) fn nearness(ui: &mut egui::Ui, i: usize, unit: Unit, within: &mut f64
             let speed = (*within / 50.0).max(0.01);
             ui.add(egui::DragValue::new(within).range(limits).speed(speed));
         }
-        Unit::Kilometres => {
+        Unit::Kilometers => {
             ui.label("within");
-            let value = egui::DragValue::new(within);
-            ui.add(value.range(0.0..=20_100.0).speed(1.0).suffix(" km"));
+            // Shown in miles, and kept in kilometers.
+            let mut miles = *within / MILE;
+            let value = egui::DragValue::new(&mut miles).max_decimals(1);
+            let value = value.range(0.0..=12_500.0).speed(1.0).suffix(" miles");
+            if ui.add(value).changed() {
+                *within = miles * MILE;
+            }
         }
         Unit::Seconds => {
             ui.label("within");
@@ -359,12 +364,9 @@ impl App {
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
         };
-        if self.colouring.by_change {
-            self.colouring = d.colouring_by_change();
-        }
         table.links_changed(&d.network, !d.has_direction());
         let time = self.timeline.as_ref();
-        let styles = styles(d, &self.colouring, table, time, &self.several.nodes);
+        let styles = styles(d, &self.paint, table, time, &self.several.nodes);
         let shown =
             self.renderer
                 .set_network(&self.gpu.device, &d.positions, &styles, &d.links_to_draw());
@@ -404,6 +406,7 @@ impl App {
             }
             _ => {}
         }
+        self.update_boxes();
         self.gather_again();
         self.connect();
     }

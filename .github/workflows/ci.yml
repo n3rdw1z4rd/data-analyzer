@@ -1,6 +1,6 @@
 # Tests and builds the app on Linux for every push, on GitHub's own runners (free for
 # a public repository). To include macOS or Windows, start it by hand: Actions tab,
-# CI, Run workflow, and tick them. The builds are attached to the run.
+# CI, Run workflow, and check them. The builds are attached to the run.
 # Packages to install are made by package.yml.
 name: CI
 

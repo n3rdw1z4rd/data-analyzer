@@ -15,7 +15,7 @@ pub(crate) const GOLDEN_ANGLE: f32 = 2.399_963;
 /// Places for nodes, and which of them have none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Places {
-    /// One per node. The centre for nodes without a place.
+    /// One per node. The center for nodes without a place.
     pub at: Vec<[f32; 4]>,
     /// Whether each node has no place, so shouldn't be shown.
     pub missing: Vec<bool>,

@@ -27,7 +27,7 @@ fn shorten(text: &str) -> String {
     format!("{}…", start.trim_end())
 }
 
-/// One line of a list, with the example in a weaker colour. Returns whether something
+/// One line of a list, with the example in a weaker color. Returns whether something
 /// else was chosen by clicking it.
 pub(super) fn line(
     ui: &mut egui::Ui,
@@ -42,7 +42,7 @@ pub(super) fn line(
     };
     let font = egui::TextStyle::Button.resolve(ui.style());
     let plain = |color| egui::TextFormat::simple(font.clone(), color);
-    // This one gets the colour of the button, which changes when it's chosen.
+    // This one gets the color of the button, which changes when it's chosen.
     let strong = plain(egui::Color32::PLACEHOLDER);
     let weak = plain(if is_chosen {
         egui::Color32::from_gray(200)

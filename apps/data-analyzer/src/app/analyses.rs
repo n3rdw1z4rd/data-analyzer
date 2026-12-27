@@ -243,7 +243,7 @@ impl App {
         self.analyses.wired = wired;
     }
 
-    /// Whether a tool found something that doesn't hold any more, or was looking for
+    /// Whether a tool found something that doesn't hold anymore, or was looking for
     /// something else.
     fn is_stale(&self, analysis: Analysis) -> bool {
         let Some(d) = &self.dataset else { return false };

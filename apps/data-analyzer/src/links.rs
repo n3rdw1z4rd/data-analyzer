@@ -311,7 +311,7 @@ impl Dataset {
         let columns: Vec<&str> = columns.collect();
         let same = rule.map(|rule| {
             let known = read_rule(&rule, &columns);
-            known.unwrap_or_else(|| ticked(&self.view))
+            known.unwrap_or_else(|| checked(&self.view))
         });
         let wires = self.view.remove("wires");
         let has_own = !self.own.links.is_empty() || !self.own_versions.is_empty();
@@ -428,8 +428,8 @@ fn read_gap(text: &str) -> Option<f64> {
     number.parse().ok()
 }
 
-/// The details that are ticked in a project.
-fn ticked(view: &BTreeMap<String, String>) -> Same {
+/// The details that are checked in a project.
+fn checked(view: &BTreeMap<String, String>) -> Same {
     let lines = (0..).map_while(|i| view.get(&format!("match {i}")));
     let detail = |text: &String| {
         let parts: Vec<&str> = text.splitn(3, '|').collect();

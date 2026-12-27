@@ -50,7 +50,7 @@ serde = { version = "1.0", features = ["derive"] }
 toml = "1.2"
 wgpu = "30.0"
 
-# Dependencies are built once and rarely change, so optimise them even in dev.
+# Dependencies are built once and rarely change, so optimize them even in dev.
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
