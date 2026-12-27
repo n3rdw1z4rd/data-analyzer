@@ -282,6 +282,8 @@ Real data often has no links. Finding them comes before analysing them.
      tool works on whatever is wired into it, and a project keeps how it got its results.
      - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
        legend that chooses the colours, and names only for nodes that can be seen.
+     - **Done:** the legend and the timeline are in the **Look** and **4th Axis** boxes.
+     - Next: files and folders in a box too, and the node graph beside the 3D view instead of below it.
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
        filtered by.
      - **Done:** boxes for arranging, axes and time, and looks, instead of the bar and a menu. Their
@@ -362,7 +364,7 @@ After the boxes, because most of this is boxes too.
 2. Then WebSockets, Kafka and MQTT.
 
 New nodes have to appear without moving the others much, old ones have to leave so that memory
-doesn't run out, and analyses have to keep up without starting over. The Timeline tab can hold a
+doesn't run out, and analyses have to keep up without starting over. The 4th Axis box can hold a
 stream still and go back in it.
 
 ## Milestones

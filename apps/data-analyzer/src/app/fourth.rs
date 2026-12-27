@@ -1,0 +1,239 @@
+//! The box for the fourth axis: going through time, or from version to version.
+
+use da_core::Values;
+use eframe::egui;
+
+use super::analyses::Listed;
+use super::looks::{Controls, Wish};
+use crate::dataset::Dataset;
+use crate::timeline::Timeline;
+use crate::versions::Versions;
+
+/// How wide the bars are, and with them the box.
+const WIDTH: f32 = 420.0;
+/// How high the bars are.
+const HEIGHT: f32 = 48.0;
+
+/// What decides which nodes show at this moment, to notice when that changes.
+pub(super) fn window(timeline: Option<&Timeline>) -> Option<(f64, f64, bool)> {
+    timeline.map(|t| (t.at, t.width, t.building))
+}
+
+impl Controls<'_> {
+    /// Choosing what to play through, and playing it.
+    pub fn fourth_axis(&mut self, ui: &mut egui::Ui) {
+        let d = self.dataset;
+        // Going through versions takes the place of time.
+        if let Some(v) = d.several_versions() {
+            ui.set_max_width(WIDTH);
+            ui.add_enabled_ui(!self.busy, |ui| self.versions(ui, v));
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(!self.busy, |ui| time_choice(ui, d, &mut self.looks.time));
+            if let Some(t) = &mut self.timeline
+                && play_button(ui, t.playing)
+            {
+                t.toggle();
+            }
+        });
+        if let Some(t) = &mut self.timeline {
+            ui.set_max_width(WIDTH);
+            time(ui, d, t);
+            return;
+        }
+        let is_text = |values: &Values| matches!(values, Values::Text(_));
+        if d.network.columns.iter().all(|c| is_text(&c.values)) {
+            ui.weak("There are no dates or numbers. To Time reads dates in text.");
+        }
+        if d.in_git.is_some() && d.versions.is_none() {
+            let button = ui.add_enabled(!self.busy, egui::Button::new("Load its history"));
+            let hint = "Reads every version of this file from its Git repository";
+            if button.on_hover_text(hint).clicked() {
+                self.wish = Some(Wish::LoadHistory);
+            }
+        }
+    }
+
+    /// Going through versions, and choosing which to compare.
+    fn versions(&mut self, ui: &mut egui::Ui, v: &Versions) {
+        ui.horizontal(|ui| {
+            if play_button(ui, v.playing) {
+                self.wish = Some(Wish::PlayVersions);
+            }
+            let hint = "Or press the left and right arrow keys";
+            let back = ui.add_enabled(v.now > 0, egui::Button::new("Back"));
+            if back.on_hover_text(hint).clicked() {
+                self.wish = Some(Wish::GoToVersion(v.now - 1));
+            }
+            let next = ui.add_enabled(v.now + 1 < v.count(), egui::Button::new("Next"));
+            if next.on_hover_text(hint).clicked() {
+                self.wish = Some(Wish::GoToVersion(v.now + 1));
+            }
+            ui.label(egui::RichText::new(v.describe()).strong());
+        });
+        // Commits can say a lot, so on a line of its own.
+        let about = format!("{}: {}", v.describe_change(), v.version().name);
+        ui.add(egui::Label::new(about).truncate());
+        self.version_track(ui, v);
+        let mut duration = v.duration;
+        if duration_choice(ui, &mut duration) {
+            self.wish = Some(Wish::PlayVersionsIn(duration));
+        }
+
+        let was = v.compared.as_ref().map(|c| c.base);
+        let mut base = was;
+        ui.horizontal(|ui| {
+            let mut compares = base.is_some();
+            let hint = "Shows what's different. Shift-click the bars to choose which.";
+            let tick = ui.checkbox(&mut compares, "Compare with");
+            if tick.on_hover_text(hint).changed() {
+                // From the start, or from here on if this is the start.
+                base = compares.then(|| if v.now == 0 { v.count() - 1 } else { 0 });
+            }
+            if let Some(base) = &mut base {
+                let mut number = *base + 1;
+                ui.add(egui::DragValue::new(&mut number).range(1..=v.count()));
+                *base = number - 1;
+                if v.now > 0 && ui.button("The one before").clicked() {
+                    *base = v.now - 1;
+                }
+            }
+        });
+        if let Some(base) = base {
+            ui.horizontal(|ui| {
+                if ui.button("What's different").clicked() {
+                    self.wish = Some(Wish::List(Listed::Differences));
+                }
+                let name = egui::RichText::new(v.name_of(base)).weak();
+                ui.add(egui::Label::new(name).truncate());
+            });
+        }
+        if base != was {
+            self.wish = Some(Wish::CompareWith(base));
+        }
+    }
+
+    /// How much every version changed, to click or drag on to go to one.
+    fn version_track(&mut self, ui: &mut egui::Ui, v: &Versions) {
+        let size = egui::vec2(WIDTH, HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+        let mut to = v.now;
+        if let Some(p) = response.interact_pointer_pos() {
+            let at = v.at_share((p.x - rect.left()) / rect.width());
+            if ui.input(|i| i.modifiers.shift) {
+                self.wish = Some(Wish::CompareWith(Some(at)));
+            } else {
+                to = at;
+                self.wish = Some(Wish::GoToVersion(at));
+            }
+        }
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+        let width = rect.width() / v.bars.len() as f32;
+        let now = v.bar_of(to);
+        let base = v.compared.as_ref().map(|c| v.bar_of(c.base));
+        for (i, &height) in v.bars.iter().enumerate() {
+            let left = rect.left() + i as f32 * width;
+            let column = egui::Rect::from_min_max(
+                egui::pos2(left, rect.top()),
+                egui::pos2(left + (width - 1.0).max(1.0), rect.bottom()),
+            );
+            let mut colour = ui.visuals().widgets.inactive.bg_fill;
+            if base == Some(i) {
+                painter.rect_filled(column, 0.0, ui.visuals().selection.bg_fill);
+            }
+            if i == now {
+                painter.rect_filled(column, 0.0, egui::Color32::from_gray(70));
+                colour = egui::Color32::WHITE;
+            }
+            let mut bar = column;
+            *bar.top_mut() = rect.bottom() - height * (rect.height() - 4.0);
+            painter.rect_filled(bar, 0.0, colour);
+        }
+    }
+}
+
+/// A picker for what's used as time.
+fn time_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
+    egui::ComboBox::from_id_salt("time")
+        .width(170.0)
+        .truncate()
+        .selected_text(chosen.clone().unwrap_or("not used".into()))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(chosen, None, "not used");
+            for column in &d.network.columns {
+                if !matches!(column.values, Values::Text(_)) {
+                    ui.selectable_value(chosen, Some(column.name.clone()), &column.name);
+                }
+            }
+        });
+}
+
+/// Returns whether it was clicked.
+fn play_button(ui: &mut egui::Ui, is_playing: bool) -> bool {
+    // As wide either way, so the rest doesn't shift.
+    ui.button(if is_playing { "Pause" } else { "Play " })
+        .clicked()
+}
+
+/// How long playing everything takes. Returns whether that changed.
+fn duration_choice(ui: &mut egui::Ui, seconds: &mut f32) -> bool {
+    let slider = egui::Slider::new(seconds, 3.0..=120.0);
+    ui.add(slider.text("seconds to play")).changed()
+}
+
+/// Everything to go through time with.
+fn time(ui: &mut egui::Ui, d: &Dataset, t: &mut Timeline) {
+    time_track(ui, t);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(t.describe()).strong());
+        let (count, missing) = (t.count(&d.hidden), t.missing());
+        ui.weak(match missing {
+            0 => format!("nodes shown: {count}"),
+            _ => format!("nodes shown: {count}, without a time: {missing}"),
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut t.building, true, "Build up");
+        ui.selectable_value(&mut t.building, false, "Moving window");
+        if !t.building {
+            let text = t.describe_width();
+            let widths = t.widths();
+            let slider = egui::Slider::new(&mut t.width, widths).logarithmic(true);
+            ui.add(slider.show_value(false).text(text));
+        }
+    });
+    duration_choice(ui, &mut t.duration);
+}
+
+/// How much there is at each time, to click or drag on to go there.
+fn time_track(ui: &mut egui::Ui, t: &mut Timeline) {
+    let size = egui::vec2(WIDTH, HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    if let Some(p) = response.interact_pointer_pos() {
+        t.go_to_share((p.x - rect.left()) / rect.width());
+        t.playing = false;
+    }
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+    let x = |share: f32| rect.left() + rect.width() * share;
+    let (start, end) = (t.start_share(), t.share());
+    let count = t.bars.len() as f32;
+    for (i, &height) in t.bars.iter().enumerate() {
+        let (left, right) = (i as f32 / count, (i + 1) as f32 / count);
+        let is_now = right > start && left <= end;
+        let colour = match is_now {
+            true => ui.visuals().selection.bg_fill,
+            false => ui.visuals().widgets.inactive.bg_fill,
+        };
+        let top = rect.bottom() - height * (rect.height() - 4.0);
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(x(left), top),
+            egui::pos2(x(right) - 1.0, rect.bottom()),
+        );
+        painter.rect_filled(bar, 0.0, colour);
+    }
+    let line = egui::Stroke::new(2.0, egui::Color32::WHITE);
+    painter.vline(x(end).min(rect.right() - 1.0), rect.y_range(), line);
+}

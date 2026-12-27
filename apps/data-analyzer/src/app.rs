@@ -23,8 +23,10 @@ mod compare;
 mod container;
 mod files;
 mod finding;
+mod fourth;
 mod keys;
 mod layers;
+mod legend;
 mod looks;
 mod matching;
 mod menu;
@@ -153,7 +155,6 @@ pub struct App {
     sight: view::Sight,
     bottom: bottom::Bottom,
     boxes: boxes::Boxes,
-    show_legend: bool,
     /// The legend shows every colour, not only the main ones.
     legend_open: bool,
     card: card::Card,
@@ -289,7 +290,6 @@ impl App {
                 fills: false,
             },
             boxes: boxes::Boxes::default(),
-            show_legend: true,
             legend_open: false,
             card: card::Card::default(),
             show_files: true,
@@ -694,6 +694,12 @@ impl App {
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
+        if dataset.several_versions().is_some() {
+            // That's where to go through them.
+            self.boxes.add_fourth_axis();
+            self.boxes.make_room(&da_analysis::filter::Step::FourthAxis);
+            self.boxes.settle();
+        }
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
@@ -947,6 +953,7 @@ impl eframe::App for App {
         // wide as the window, and the ones at the sides end where they begin.
         let fills = self.bottom.shown && self.bottom.fills && !measuring;
         if self.bottom.shown && !fills && !measuring {
+            let id = ui.scope_id().with_salt(egui::IdSalt::new("table"));
             egui::Panel::bottom("table")
                 .resizable(true)
                 // Room for the search, the headings and a row or two.
@@ -958,6 +965,7 @@ impl eframe::App for App {
                     ui.set_min_height(ui.available_height());
                     self.bottom_contents(ui);
                 });
+            split_in_half(&ctx, id);
         }
         if measuring {
             egui::Panel::left("speed")
@@ -1009,6 +1017,19 @@ impl eframe::App for App {
     /// On a Mac, Command+Q gets here without the window being asked to close.
     fn on_exit(&mut self) {
         self.rescue_changes();
+    }
+}
+
+/// Double-clicking the line above the bottom panel puts it halfway up the window.
+fn split_in_half(ctx: &egui::Context, panel: egui::Id) {
+    // As egui names a panel's edge.
+    let line = ctx.read_response(panel.with("__resize"));
+    if line.is_some_and(|line| line.double_clicked())
+        && let Some(mut state) = egui::PanelState::load(ctx, panel)
+    {
+        state.outer_rect.min.y = ctx.content_rect().center().y;
+        ctx.data_mut(|data| data.insert_persisted(panel, state));
+        ctx.request_repaint();
     }
 }
 

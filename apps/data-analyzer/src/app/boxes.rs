@@ -15,12 +15,14 @@ use eframe::egui::{self, emath::TSTransform};
 use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
-use super::App;
 use super::analyses::{self, Listed, Nodes};
 use super::bottom::Tab;
+use super::fourth::window;
 use super::looks::{Controls, Looks};
+use super::panel::closing_title;
 use super::rule::with_commas;
 use super::values::Reading;
+use super::{App, scroll_both_ways};
 use crate::colour::COLOURS;
 use crate::pins::Spot;
 
@@ -32,6 +34,8 @@ const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
 const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
 /// Tools list a few results.
 const TOOL_BOX: egui::Vec2 = egui::vec2(345.0, 200.0);
+/// Those with a timeline.
+const WIDE_BOX: egui::Vec2 = egui::vec2(545.0, 230.0);
 /// The only sign in a project of boxes for settings, which older ones don't have.
 const HAS_SETTINGS: &str = "node graph has settings";
 /// The same for tools.
@@ -237,7 +241,7 @@ impl Boxes {
         }
         if view.get("arrangement").is_some_and(|a| a == "axes") {
             // In older projects, x, y and z were in a box of their own.
-            boxes.make_room();
+            boxes.make_room(&Step::Layout);
             boxes.last = boxes.filter().0;
         }
         boxes
@@ -551,17 +555,17 @@ impl Boxes {
         texts.collect()
     }
 
-    /// Make room for x, y and z in the box for the layout, if what comes after is too near.
-    pub fn make_room(&mut self) {
+    /// Make room for all that a box can show, if what comes after is too near.
+    pub fn make_room(&mut self, step: &Step) {
         let mut boxes = self.snarl.nodes_ids_data();
-        let layout = boxes.find(|(_, b)| b.value == Step::Layout);
-        let Some((layout, left)) = layout.map(|(id, b)| (id, b.pos.x)) else {
+        let found = boxes.find(|(_, b)| b.value == *step);
+        let Some((found, left)) = found.map(|(id, b)| (id, b.pos.x)) else {
             return;
         };
-        let after = self.after(layout);
+        let after = self.after(found);
         let places = after.iter().filter_map(|&id| self.snarl.get_node_info(id));
         let next = places.map(|b| b.pos.x).reduce(f32::min);
-        let missing = next.map_or(0.0, |x| left + step_width(&Step::Layout) - x);
+        let missing = next.map_or(0.0, |x| left + step_width(step) - x);
         if missing <= 0.0 {
             return;
         }
@@ -571,6 +575,11 @@ impl Boxes {
             }
         }
         self.fit = true;
+    }
+
+    /// Count the boxes as they are now as nothing to undo.
+    pub fn settle(&mut self) {
+        self.last = self.filter().0;
     }
 
     /// Have a box for the fourth axis, and bring it into view.
@@ -839,9 +848,14 @@ impl App {
         let is_there = |listed: &Listed| match *listed {
             Listed::Tool(analysis) => self.boxes.has_tool(analysis),
             Listed::Search(node) => self.boxes.search_in(node).is_some(),
+            Listed::Differences => self
+                .dataset
+                .as_ref()
+                .is_some_and(|d| d.compared().is_some()),
         };
         if let Some(listed) = listed.filter(is_there) {
             let panel = match listed {
+                Listed::Differences => egui::Panel::right("differences").default_size(420.0),
                 Listed::Tool(_) => egui::Panel::right("found").default_size(330.0),
                 // Lines of code are long.
                 Listed::Search(_) => egui::Panel::right("lines").default_size(560.0),
@@ -849,13 +863,22 @@ impl App {
             panel.resizable(true).show(ui, |ui| match listed {
                 Listed::Tool(analysis) => self.found_list(ui, analysis),
                 Listed::Search(node) => self.lines_found(ui, node),
+                Listed::Differences => {
+                    if closing_title(ui, "What's different", "Close this list") {
+                        self.analyses.listed = None;
+                    }
+                    scroll_both_ways(ui, |ui| self.compare_section(ui));
+                }
             });
         }
 
+        let legend = self.legend_entries();
         // What was clicked in there may have changed the boxes.
         let (Some(d), boxes) = (&self.dataset, &mut self.boxes) else {
             return;
         };
+        let moment = window(self.timeline.as_ref());
+        let was_open = self.legend_open;
         let canvas = ui.available_rect_before_wrap();
         // Filling the window, a list next to it, or not any more. Dragging an edge goes
         // in smaller steps.
@@ -870,6 +893,9 @@ impl App {
                 dataset: d,
                 looks: looks.clone(),
                 wish: None,
+                legend,
+                legend_open: self.legend_open,
+                timeline: self.timeline.take(),
                 choices: choices.clone(),
                 summaries,
                 searching: &self.searching,
@@ -900,8 +926,10 @@ impl App {
         let mut removed = viewer.removed;
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
+        self.timeline = viewer.controls.timeline;
+        self.legend_open = viewer.controls.legend_open;
 
-        boxes.fit |= has_grown;
+        boxes.fit |= has_grown || self.legend_open != was_open;
 
         let is_over = ui.rect_contains_pointer(boxes.canvas);
         if is_over && !ui.ctx().egui_wants_keyboard_input() {
@@ -912,6 +940,9 @@ impl App {
         }
         for node in removed {
             boxes.take_out(node);
+        }
+        if window(self.timeline.as_ref()) != moment {
+            self.recolour();
         }
         let ctx = ui.ctx().clone();
         if let Some(before) = go_back {
@@ -926,7 +957,7 @@ impl App {
             self.apply_choices(new_choices);
         }
         if let Some(wish) = wish {
-            self.grant(wish);
+            self.grant(&ctx, wish);
         }
     }
 
@@ -973,13 +1004,9 @@ impl App {
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Layout
-        | Step::FourthAxis
-        | Step::Look
-        | Step::Search(_)
-        | Step::Values(_)
-        | Step::Times(_) => TALL_BOX,
+        Step::Layout | Step::Look | Step::Search(_) | Step::Values(_) | Step::Times(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
+        Step::FourthAxis => WIDE_BOX,
         Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
     }
@@ -1057,7 +1084,7 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         ),
         (
             Step::FourthAxis,
-            "A detail to play through in the Timeline, such as a date",
+            "Play through a detail, such as a date, or through versions",
         ),
         (Step::Look, "Colours, sizes and links, for all nodes"),
     ];
@@ -1936,11 +1963,11 @@ mod tests {
         };
         let gap = |boxes: &Boxes| at(boxes, Step::Look) - at(boxes, Step::Layout);
         let start = at(&boxes, Step::Start(Start::Everything));
-        boxes.make_room();
+        boxes.make_room(&Step::Layout);
         let wide = gap(&boxes);
         assert!(wide >= step_width(&Step::Layout));
         // Once is enough, and what comes before stays where it is.
-        boxes.make_room();
+        boxes.make_room(&Step::Layout);
         assert_eq!(gap(&boxes), wide);
         assert_eq!(at(&boxes, Step::Start(Start::Everything)), start);
     }

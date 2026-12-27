@@ -84,7 +84,7 @@ fn controls(ui: &mut egui::Ui) {
         ("Esc".into(), "clear the selection"),
         ("Left and right arrow".into(), "go to another version"),
         (
-            "Shift-click on the timeline".into(),
+            "Shift-click on the bars".into(),
             "choose which to compare with",
         ),
     ];

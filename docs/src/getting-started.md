@@ -22,29 +22,27 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 ## Find your way around
 
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
-- **The legend** in the corner tells what the colours mean. Choose what decides them there too.
-  It shows the main colours until you open it. While you filter, those with nothing left are
-  faded and come last.
 - **The panel on the left** has the files and folders of a repository. `Cmd+B` (Mac) or `Ctrl+B` closes it
   and brings it back.
 - **The card** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
-- **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
+- **The panel at the bottom** has three tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** decides how
   everything is [arranged, looks](#layout-4th-axis-and-look) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#tools-are-boxes) that find things.
-  **Timeline** is for [versions](#go-through-a-networks-history) and
-  [time](#move-through-time). **Larger** fills the window with it.
+  Its **4th Axis** box plays [versions](#go-through-a-networks-history) and
+  [time](#move-through-time). **Larger** fills the window with the panel.
 - **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
-  looking at. Click that to go to the timeline.
+  looking at. Click that to go to the **4th Axis** box.
 
-Drag the upper edge of the panel at the bottom to give it more or less room.
+Drag the upper edge of the panel at the bottom to give it more or less room. Double-click that edge to put it
+halfway up the window.
 
 Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
 when the view stops moving. Click a name to select its node, or a folder's name to select the
 folder.
 
-The small **×** in the corner of a panel, the card or the legend closes it. The **View** menu brings it
+The small **×** in the corner of a panel or the card closes it. The **View** menu brings it
 back, and hides names too.
 
 **File > Settings…**, or `Cmd+,` (Mac) and `Ctrl+,`, has how things are drawn, and measures how fast.
@@ -180,7 +178,7 @@ Nothing in a repository is run or changed.
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
-- **Play**, in the **Timeline** tab, replays the history by day, week, month or longer,
+- **Play**, in the **4th Axis** box, replays the history by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 #### What's known about a file
@@ -230,9 +228,9 @@ A network can have several versions, such as a project's dependencies over the y
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
-The **Timeline** tab then shows how much each version changed. **Play** goes through
+The **4th Axis** box then shows how much each version changed. **Play** goes through
 them. Click or drag on the bars to go to any. The left and right arrow keys go one at a time,
-whichever tab you're in. Nodes stay in the same place, so you can see what comes and goes.
+wherever you are. Nodes stay in the same place, so you can see what comes and goes.
 
 Everything else is about the version you're looking at: the table, the links and what you
 find. When you go to another one, what you found is marked as out of date; find it again
@@ -246,13 +244,14 @@ to see how it differs. **More** on a node's card tells in which versions a node 
 
 ### Compare two versions
 
-In the **Timeline** tab, tick **Compare with** to see what's different between the version you're looking at and
+In the **4th Axis** box, tick **Compare with** to see what's different between the version you're looking at and
 another. Type that one's number, choose **The one before**, or hold Shift and click on the
-row under the 3D view. It stays the same while you go to other versions or play them.
+bars. It stays the same while you go to other versions or play them.
 
 Colours show what appeared, what's gone and what was updated; what's gone is still drawn, in
-its old place. Links that came or went stand out in the same colours. The **Timeline** tab
-lists it all, always from the earlier version to the later. Click a line to go there.
+its old place. Links that came or went stand out in the same colours. A list next to
+the boxes has it all, always from the earlier version to the later. Click a line to go there. **What's
+different** closes the list and brings it back.
 
 **Compare communities** finds the groups in both versions, and lists the nodes that went to
 another. When a group splits, its largest part counts as the old one. The search is
@@ -463,8 +462,11 @@ and **Look** hold settings for the whole network:
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
 - There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the box back.
-- They follow along when something else changes a setting, like the legend or **Communities**.
+- They follow along when something else changes a setting, like **Communities**.
 - **Undo** takes back those changes too. **Use it** only switches the filtering off.
+
+**Look** also tells what the colours mean. It shows the main ones until you click **more**. While you
+filter, those with nothing left are faded and come last.
 
 ### Filter step by step
 
@@ -544,14 +546,14 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
 
 x, y and z say where nodes are. The fourth axis is one to move along, such as time. Add a **4th Axis**
 box, and choose a date or number column in it. The bars in the
-**Timeline** tab then show how much there is at each moment, with quiet times drawn a
+box then show how much there is at each moment, with quiet times drawn a
 little taller than they really are. Press **Play**, or drag along them. There are
 two ways to go through time:
 
 - **Build up** shows everything up to that moment.
 - **Moving window** shows only the latest stretch, as long as you choose.
 
-A link shows only while both its nodes do. Nodes without a time never show, and the tab
+A link shows only while both its nodes do. Nodes without a time never show, and the box
 counts them. Time doesn't move anything, so any arrangement can be played.
 
 ## Move around
@@ -636,10 +638,25 @@ seed always gives the same rows; it starts at 42.
 | **string1** | Six hexadecimal digits, which are a colour |
 | **string2** | Eight letters |
 | **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
-| **time_stamp** | A moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as plain text |
+| **time_stamp** | A moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as plain text. Some come in [bursts](#bursts-of-time-stamps). |
 
 **Colours in the data:** if every value in a column is six hexadecimal digits, with or without a `#`, **Colour by**
 that column gives nodes exactly those colours.
+
+### Bursts of time stamps
+
+About half of the rows are close together in time. In every 2,000 rows there are:
+
+| How close | How many | Rows in each, about |
+|---|---|---|
+| Exactly the same moment | 10 | 4 |
+| Within 1 minute | 5 | 40 |
+| Within 10 minutes | 5 | 40 |
+| Within an hour | 5 | 40 |
+| Within a day | 5 | 40 |
+| Within a week | 5 | 40 |
+
+The other rows are anywhere in those six years.
 
 ### Numbers in text
 
@@ -654,8 +671,8 @@ A **To Values** box reads the numbers out of text. Add one, and choose **string3
 ### Dates and times in text
 
 A **To Time** box does the same for dates. Add one and choose **time_stamp**: that makes a new detail,
-**time_stamp time**. Add a **4th Axis** box, choose it there, and press **Play** in the **Timeline**
-tab to see the rows appear one after the other. It also works along an axis and in filters.
+**time_stamp time**. Add a **4th Axis** box, choose it there, and press **Play**
+to see the rows appear one after the other. It also works along an axis and in filters.
 
 - It reads dates with or without a time, like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits.
 - Times with a time zone are turned into UTC.

@@ -14,6 +14,33 @@ const COLUMN: u64 = purpose("sample column");
 /// Most rows that can be asked for.
 pub const MOST_ROWS: u32 = 1_000_000;
 
+/// Where the bursts' own random numbers begin.
+const BURST: u32 = 11;
+/// After this many rows, there are new bursts.
+const ROWS_PER_BURST: u32 = 2_000;
+
+/// Rows that happen shortly after each other.
+struct Burst {
+    /// How long one lasts at most.
+    seconds: u32,
+    /// How many there are.
+    count: u32,
+    /// The share of rows in all of these together.
+    percent: u32,
+}
+
+#[rustfmt::skip]
+const BURSTS: [Burst; 6] = [
+    // At exactly the same moment: about four rows in each.
+    Burst { seconds: 0, count: 10, percent: 2 },
+    // The rest have about forty.
+    Burst { seconds: 60, count: 5, percent: 10 },
+    Burst { seconds: 600, count: 5, percent: 10 },
+    Burst { seconds: 3_600, count: 5, percent: 10 },
+    Burst { seconds: 86_400, count: 5, percent: 10 },
+    Burst { seconds: 604_800, count: 5, percent: 10 },
+];
+
 /// How many rows to make up.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sample {
@@ -42,6 +69,8 @@ impl Sample {
     /// - `string3`: a place, like `Point(-122.3321, 47.6062)`. As usual for these, x is the
     ///   longitude and y the latitude.
     /// - `time_stamp`: a moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as text.
+    ///   About half are in bursts: many within a minute, an hour or a week, and a few at
+    ///   exactly the same moment.
     pub fn generate(&self) -> Result<Network, String> {
         if self.rows == 0 || self.rows > MOST_ROWS {
             return Err(format!("there can be 1 to {MOST_ROWS} rows"));
@@ -65,9 +94,7 @@ impl Sample {
             let y = within(rng, 900_000) as f64 / 10_000.0;
             format!("Point({x:.4}, {y:.4})")
         });
-        let first = start_of_month(2020, 1);
-        let span = (start_of_month(2026, 1) - first) as u32;
-        let moment = self.texts(10, |rng| time_stamp(first + i64::from(rng.below(span))));
+        let moment = self.moments();
         for (name, texts) in [
             ("string1", colour),
             ("string2", letters),
@@ -79,6 +106,36 @@ impl Sample {
         let graph = Graph::new(self.rows, vec![]).map_err(|e| e.to_string())?;
         let names = (1..=self.rows).map(|n| n.to_string()).collect();
         Network::new(graph, names, vec![], columns)
+    }
+
+    /// Moments, of which some come in bursts.
+    fn moments(&self) -> Values {
+        let first = start_of_month(2020, 1);
+        let all = (start_of_month(2026, 1) - first) as u32;
+        let mut rng = self.stream(10);
+        let mut make = |row: u32| {
+            let choice = rng.below(100);
+            let (which, place) = (rng.next_u32(), rng.next_u32());
+            let mut end = 0;
+            let burst = BURSTS.iter().find(|burst| {
+                end += burst.percent;
+                choice < end
+            });
+            let Some(burst) = burst else {
+                return time_stamp(first + i64::from(place % all));
+            };
+            // Later rows have bursts of their own, so that these don't get ever larger.
+            let key = [
+                BURST,
+                burst.seconds,
+                row / ROWS_PER_BURST,
+                which % burst.count,
+            ];
+            let mut start = Pcg32::keyed(self.seed, COLUMN, &key.map(u64::from));
+            let start = start.below(all - burst.seconds);
+            time_stamp(first + i64::from(start + place % (burst.seconds + 1)))
+        };
+        Values::Text((0..self.rows).map(&mut make).collect::<Words>())
     }
 
     /// One column's own random numbers.
@@ -146,6 +203,41 @@ mod tests {
                 }
                 Values::Time(_) => panic!("there are no dates"),
             }
+        }
+    }
+
+    #[test]
+    fn some_moments_come_in_bursts() {
+        use crate::time::{DateOrder, parse};
+        let made = Sample::default().generate().unwrap();
+        let Values::Text(texts) = &made.columns[9].values else {
+            panic!("they're text");
+        };
+        let read = |t: &str| parse(t, DateOrder::DayFirst).unwrap();
+        let mut times: Vec<i64> = texts.iter().map(read).collect();
+        times.sort_unstable();
+        // How many moments have at least this many rows in the time after them.
+        let busy = |seconds: i64, rows: usize| {
+            let windows = times.windows(rows);
+            windows.filter(|w| w[rows - 1] - w[0] <= seconds).count()
+        };
+        assert!(busy(0, 3) >= 5, "some are equal");
+        for (seconds, rows) in [
+            (60, 20),
+            (600, 20),
+            (3_600, 20),
+            (86_400, 20),
+            (604_800, 25),
+        ] {
+            assert!(busy(seconds, rows) >= 5, "{seconds}");
+        }
+        // The rest are spread out over all years.
+        let years = (2020..2026).map(|y| start_of_month(y, 1));
+        for year in years {
+            let count = times
+                .iter()
+                .filter(|t| (year..year + 31_536_000).contains(t));
+            assert!(count.count() > 100);
         }
     }
 

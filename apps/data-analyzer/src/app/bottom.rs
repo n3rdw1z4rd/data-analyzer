@@ -2,8 +2,8 @@
 
 use eframe::egui;
 
+use super::App;
 use super::panel::{CORNER, corner_button};
-use super::{App, scroll_both_ways};
 
 /// What the panel at the bottom shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12,19 +12,17 @@ pub(super) enum Tab {
     Table,
     #[default]
     Graph,
-    Timeline,
 }
 
 impl Tab {
     /// All of them, from left to right.
-    pub const ALL: [Tab; 4] = [Tab::Network, Tab::Table, Tab::Graph, Tab::Timeline];
+    pub const ALL: [Tab; 3] = [Tab::Network, Tab::Table, Tab::Graph];
 
     pub fn title(self) -> &'static str {
         match self {
             Tab::Network => "Network",
             Tab::Table => "Table",
             Tab::Graph => "Node Graph",
-            Tab::Timeline => "Timeline",
         }
     }
 }
@@ -78,10 +76,8 @@ impl App {
             tab => {
                 ui.horizontal(|ui| self.bottom.tabs(ui));
                 ui.add_space(4.0);
-                match tab {
-                    _ if self.dataset.is_none() => {}
-                    Tab::Network => self.network_tab(ui),
-                    _ => self.timeline_tab(ui),
+                if tab == Tab::Network && self.dataset.is_some() {
+                    self.network_tab(ui);
                 }
             }
         }
@@ -100,42 +96,6 @@ impl App {
         });
     }
 
-    /// Playing versions or time, and comparing.
-    fn timeline_tab(&mut self, ui: &mut egui::Ui) {
-        let Some(d) = &self.dataset else { return };
-        if d.several_versions().is_some() {
-            if d.compared().is_none() {
-                // All the room there is, until there's something to list beside it.
-                scroll_both_ways(ui, |ui| self.version_controls(ui));
-                return;
-            }
-            // Side by side, since there's more width than height.
-            ui.columns_const(|[play, compare]| {
-                play.push_id("play", |ui| {
-                    scroll_both_ways(ui, |ui| self.version_controls(ui));
-                });
-                compare.push_id("compare", |ui| {
-                    scroll_both_ways(ui, |ui| self.compare_section(ui));
-                });
-            });
-        } else if self.timeline.is_some() {
-            self.time_controls(ui);
-        } else {
-            ui.weak("There's nothing to play yet. That takes one of these:");
-            ui.add_space(4.0);
-            ui.label("Versions: open several files at once, or a file in a Git repository.");
-            self.history_button(ui);
-            ui.add_space(4.0);
-            ui.label(
-                "A 4th axis: choose a date or number column for it. A To Time box reads dates in text.",
-            );
-            if ui.button("4th Axis").clicked() {
-                self.boxes.add_fourth_axis();
-                self.show_tab(Tab::Graph);
-            }
-        }
-    }
-
     /// Which version or moment is shown, as a way to where that's changed.
     pub(super) fn moment_status(&mut self, ui: &mut egui::Ui) {
         let versions = self.dataset.as_ref().and_then(|d| d.several_versions());
@@ -147,10 +107,11 @@ impl App {
         ui.weak("·");
         if ui
             .small_button(now)
-            .on_hover_text("Show the timeline")
+            .on_hover_text("Show the 4th Axis box")
             .clicked()
         {
-            self.show_tab(Tab::Timeline);
+            self.boxes.add_fourth_axis();
+            self.show_tab(Tab::Graph);
         }
     }
 }

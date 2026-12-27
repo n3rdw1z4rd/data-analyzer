@@ -13,9 +13,11 @@ use eframe::egui;
 use super::App;
 use super::analyses::{Choices, Listed, Summary};
 use super::boxes::Pick;
+use super::legend::Entry;
 use super::rule::with_commas;
 use super::searching::Searching;
 use crate::dataset::{Along, Arrangement, Dataset};
+use crate::timeline::Timeline;
 
 /// What decides the nodes' colours.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +36,7 @@ pub(super) struct Looks {
     /// What decides x, y and z, as project files say it.
     along: [String; 3],
     spread: bool,
-    time: Option<String>,
+    pub time: Option<String>,
     colour: ColourBy,
     /// A column, or the number of links.
     size: Option<String>,
@@ -54,6 +56,16 @@ pub(super) enum Wish {
     Stop,
     /// Show everything a box found, beside the graph.
     List(Listed),
+    /// Load earlier versions of the file.
+    LoadHistory,
+    /// Play the versions, or pause.
+    PlayVersions,
+    /// How many seconds playing them takes.
+    PlayVersionsIn(f32),
+    /// Look at another version.
+    GoToVersion(usize),
+    /// Compare with a version, or stop comparing.
+    CompareWith(Option<usize>),
     /// Ask where the files are.
     ChooseSource,
     /// Select a node and go there.
@@ -67,6 +79,11 @@ pub(super) struct Controls<'a> {
     pub dataset: &'a Dataset,
     pub looks: Looks,
     pub wish: Option<Wish>,
+    /// What the colours mean, and whether to show all of them.
+    pub legend: Vec<Entry>,
+    pub legend_open: bool,
+    /// The moment being looked at.
+    pub timeline: Option<Timeline>,
     /// The tools' settings, and what they have to say.
     pub choices: Choices,
     pub summaries: HashMap<Analysis, Summary>,
@@ -233,20 +250,11 @@ impl Controls<'_> {
         }
     }
 
-    /// Choosing what to play through.
-    pub fn fourth_axis(&mut self, ui: &mut egui::Ui) {
-        let d = self.dataset;
-        if d.several_versions().is_some() {
-            ui.weak("The versions");
-        } else {
-            ui.add_enabled_ui(!self.busy, |ui| time_choice(ui, d, &mut self.looks.time));
-        }
-    }
-
     /// Choosing colours, sizes and which links to draw.
     pub fn look(&mut self, ui: &mut egui::Ui) {
         let d = self.dataset;
         ui.horizontal(|ui| colour_choice(ui, d, &mut self.looks.colour));
+        self.legend(ui);
         ui.horizontal(|ui| size_choice(ui, d, &mut self.looks.size));
         if let Some(wires) = &mut self.looks.wires {
             ui.add_enabled_ui(!self.busy, |ui| {
@@ -371,20 +379,8 @@ impl App {
         self.recolour();
     }
 
-    /// The legend's own way to choose colours, the same as in the box.
-    pub(super) fn legend_colour(&mut self, ui: &mut egui::Ui) {
-        let (Some(d), Some(looks)) = (&self.dataset, self.looks()) else {
-            return;
-        };
-        let mut chosen = looks.colour.clone();
-        colour_choice(ui, d, &mut chosen);
-        if chosen != looks.colour {
-            self.colour_by(&chosen);
-        }
-    }
-
     /// Do what a box asked for.
-    pub(super) fn grant(&mut self, wish: Wish) {
+    pub(super) fn grant(&mut self, ctx: &egui::Context, wish: Wish) {
         match wish {
             Wish::FindLayers => {
                 self.analyses.wants_layers = true;
@@ -396,6 +392,15 @@ impl App {
                 let is_open = self.analyses.listed == Some(listed);
                 self.analyses.listed = (!is_open).then_some(listed);
             }
+            Wish::LoadHistory => self.load_history(ctx),
+            Wish::PlayVersions => self.play_versions(),
+            Wish::PlayVersionsIn(seconds) => {
+                if let Some(v) = self.dataset.as_mut().and_then(|d| d.versions.as_mut()) {
+                    v.duration = seconds;
+                }
+            }
+            Wish::GoToVersion(version) => self.choose_version(version),
+            Wish::CompareWith(base) => self.compare_with(base),
             Wish::ChooseSource => self.choose_source(),
             Wish::GoTo(node) => self.go_to(node),
             Wish::Pick(pick) => self.boxes.pick(&pick),
@@ -463,22 +468,6 @@ fn wires_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Wires) {
                          chance: it doesn't show that one affects the other.",
                     );
             });
-        });
-}
-
-/// The column used as time.
-fn time_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
-    egui::ComboBox::from_id_salt("time")
-        .width(170.0)
-        .truncate()
-        .selected_text(chosen.clone().unwrap_or("not used".into()))
-        .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, None, "not used");
-            for column in &d.network.columns {
-                if !matches!(column.values, Values::Text(_)) {
-                    ui.selectable_value(chosen, Some(column.name.clone()), &column.name);
-                }
-            }
         });
 }
 
