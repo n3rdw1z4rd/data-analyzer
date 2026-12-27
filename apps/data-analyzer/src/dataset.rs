@@ -259,7 +259,7 @@ pub struct Dataset {
     pub keys: Option<KeyNodes>,
     /// What's worth keeping, with notes.
     pub pins: Pins,
-    /// The numbers that boxes read out of text.
+    /// The numbers and times that boxes read out of text.
     pub extracted: Extracted,
     /// It was put aside when the app closed, and isn't saved yet.
     pub rescued: bool,
@@ -932,7 +932,7 @@ impl Dataset {
             return;
         }
         let place = |name: &String| self.network.columns.iter().position(|c| c.name == *name);
-        let found = self.extracted.iter().find_map(|(from, made)| {
+        let found = self.extracted.iter().find_map(|((_, from), made)| {
             let Values::Text(texts) = &self.network.columns[place(from)?].values else {
                 return None;
             };

@@ -5,6 +5,7 @@ use crate::graph::Graph;
 use crate::hash::purpose;
 use crate::network::{Column, Network, Values};
 use crate::rng::Pcg32;
+use crate::time::{start_of_month, time_stamp};
 use crate::words::Words;
 
 /// A stream of random numbers for each column, so that more rows, or another column,
@@ -40,6 +41,7 @@ impl Sample {
     /// - `string2`: eight letters.
     /// - `string3`: a place, like `Point(-122.3321, 47.6062)`. As usual for these, x is the
     ///   longitude and y the latitude.
+    /// - `time_stamp`: a moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as text.
     pub fn generate(&self) -> Result<Network, String> {
         if self.rows == 0 || self.rows > MOST_ROWS {
             return Err(format!("there can be 1 to {MOST_ROWS} rows"));
@@ -63,10 +65,14 @@ impl Sample {
             let y = within(rng, 900_000) as f64 / 10_000.0;
             format!("Point({x:.4}, {y:.4})")
         });
+        let first = start_of_month(2020, 1);
+        let span = (start_of_month(2026, 1) - first) as u32;
+        let moment = self.texts(10, |rng| time_stamp(first + i64::from(rng.below(span))));
         for (name, texts) in [
             ("string1", colour),
             ("string2", letters),
             ("string3", place),
+            ("time_stamp", moment),
         ] {
             columns.push(column(name.into(), texts));
         }
@@ -108,7 +114,7 @@ mod tests {
     fn makes_every_column_as_described() {
         let made = Sample::default().generate().unwrap();
         let names: Vec<&str> = made.columns.iter().map(|c| c.name.as_str()).collect();
-        let expected = "int1 int2 int3 float1 float2 float3 string1 string2 string3";
+        let expected = "int1 int2 int3 float1 float2 float3 string1 string2 string3 time_stamp";
         assert_eq!(names, expected.split(' ').collect::<Vec<_>>());
         assert!(made.graph.links().is_empty());
         assert_eq!((made.names.len(), made.names[0].as_str()), (2_000, "1"));
@@ -132,7 +138,10 @@ mod tests {
                         7 => assert!(texts.iter().all(|t| {
                             t.len() == 8 && t.chars().all(|c| c.is_ascii_lowercase())
                         })),
-                        _ => assert!(first.starts_with("Point(") && first.ends_with(')')),
+                        8 => assert!(first.starts_with("Point(") && first.ends_with(')')),
+                        _ => assert!(texts.iter().all(|t| {
+                            t.len() == 20 && ("2020-01-01".."2026-01-01").contains(&t)
+                        })),
                     }
                 }
                 Values::Time(_) => panic!("there are no dates"),

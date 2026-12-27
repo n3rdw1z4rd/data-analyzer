@@ -3,7 +3,7 @@
 //! - [`alike`]: finds nodes with similar details.
 //! - [`axes`]: turns columns into positions along x, y and z.
 //! - [`communities`]: finds groups of nodes that belong together.
-//! - [`extract`]: reads the numbers out of text.
+//! - [`extract`]: reads numbers and times out of text.
 //! - [`filter`]: filters made of boxes joined by wires.
 //! - [`keys`]: finds the nodes that matter most to a network.
 //! - [`layers`]: sorts dependencies into layers, and finds what goes in circles.

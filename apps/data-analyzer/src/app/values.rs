@@ -1,4 +1,4 @@
-//! Boxes that read numbers out of text. The numbers become details like any other, for as
+//! Boxes that read numbers and times out of text. Those become details like any other, for as
 //! long as the box is there.
 
 use std::collections::BTreeMap;
@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use da_analysis::{alike, extract};
 use da_core::Values;
+use da_core::time::format;
 use eframe::egui;
 
 use super::App;
@@ -14,25 +15,55 @@ use super::matching::Matching;
 use crate::columns;
 use crate::dataset::{Along, Arrangement, Dataset};
 
-/// Where a project says which columns are from such boxes.
-const VIEW: &str = "numbers from text";
+/// What a box reads out of text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reading {
+    /// Every number there is.
+    Numbers,
+    /// One date, with or without a time.
+    Times,
+}
 
-/// For each column of text that was read: the columns that its numbers are in.
-pub type Extracted = BTreeMap<String, Vec<String>>;
+impl Reading {
+    const ALL: [Self; 2] = [Self::Numbers, Self::Times];
+
+    /// Where a project says which columns are from such boxes.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Numbers => "numbers from text",
+            Self::Times => "times from text",
+        }
+    }
+}
+
+/// For everything that was read, and the column of text it's from: the new columns.
+pub type Extracted = BTreeMap<(Reading, String), Vec<String>>;
 
 /// The columns that a project's boxes made. Only those that are still there.
 pub fn restore(d: &Dataset, view: &BTreeMap<String, String>) -> Extracted {
-    let read = view.get(VIEW).and_then(|text| toml::from_str(text).ok());
-    let mut all: Extracted = read.unwrap_or_default();
     let is_there = |name: &String| d.network.columns.iter().any(|c| c.name == *name);
-    all.retain(|_, made| made.iter().all(is_there));
+    let mut all = Extracted::new();
+    for reading in Reading::ALL {
+        let read = view
+            .get(reading.key())
+            .and_then(|text| toml::from_str(text).ok());
+        let found: BTreeMap<String, Vec<String>> = read.unwrap_or_default();
+        let found = found
+            .into_iter()
+            .filter(|(_, made)| made.iter().all(is_there));
+        all.extend(found.map(|(name, made)| ((reading, name), made)));
+    }
     all
 }
 
 /// Write down which columns are from such boxes.
 pub fn save(all: &Extracted, put: &mut impl FnMut(&str, String)) {
-    if let (false, Ok(text)) = (all.is_empty(), toml::to_string(all)) {
-        put(VIEW, text);
+    for reading in Reading::ALL {
+        let these = all.iter().filter(|((r, _), _)| *r == reading);
+        let these: BTreeMap<_, _> = these.map(|((_, name), made)| (name, made)).collect();
+        if let (false, Ok(text)) = (these.is_empty(), toml::to_string(&these)) {
+            put(reading.key(), text);
+        }
     }
 }
 
@@ -46,14 +77,24 @@ impl Dataset {
         }
     }
 
-    /// Read the numbers in a column, and add them as new ones.
-    fn extract(&mut self, name: &str) {
+    /// Read what's in a column of text, and add it as new ones.
+    fn extract(&mut self, reading: Reading, name: &str) {
         let Some(texts) = self.text_column(name) else {
             return;
         };
-        let found = extract::columns(texts);
-        let is_places = self.coordinates.is_none() && extract::has_points(texts);
-        let titles = extract::titles(name, found.len());
+        let is_numbers = reading == Reading::Numbers;
+        let is_places = is_numbers && self.coordinates.is_none() && extract::has_points(texts);
+        let (titles, found) = match reading {
+            Reading::Numbers => {
+                let found = extract::columns(texts);
+                (extract::titles(name, found.len()), found)
+            }
+            Reading::Times => match extract::times(texts) {
+                // Nothing in it was a time.
+                Values::Time(times) if times.iter().all(Option::is_none) => Default::default(),
+                times => (vec![format!("{name} time")], vec![times]),
+            },
+        };
         // Rust: copies the network only if something else still uses it.
         let network = Arc::make_mut(&mut self.network);
         let add = |(title, values): (&String, Values)| {
@@ -62,7 +103,8 @@ impl Dataset {
         };
         let places: Vec<usize> = titles.iter().zip(found).map(add).collect();
         let made = places.iter().map(|&p| network.columns[p].name.clone());
-        self.extracted.insert(name.into(), made.collect());
+        self.extracted
+            .insert((reading, name.into()), made.collect());
         if let ([x, y], true) = (&places[..], is_places) {
             // Latitude first.
             self.coordinates = Some((*y, *x));
@@ -123,8 +165,7 @@ impl Dataset {
 }
 
 impl App {
-    /// Read the numbers that boxes ask for, and take out those that none asks for any
-    /// more.
+    /// Read what boxes ask for, and take out what none asks for any more.
     pub(super) fn update_values(&mut self, ctx: &egui::Context) {
         // Something that's still being worked out would bring back the old columns.
         if !self.can_find() || self.bench.is_some() {
@@ -132,17 +173,17 @@ impl App {
         }
         let Some(d) = &mut self.dataset else { return };
         let wanted = self.boxes.texts_to_read();
-        let is_new = |name: &&String| !d.extracted.contains_key(*name);
+        let is_new = |text: &&(Reading, String)| !d.extracted.contains_key(*text);
         // Which columns there are is up to each version's file.
         let can_add = d.versions.is_none();
-        let new: Vec<String> = wanted
+        let new: Vec<(Reading, String)> = wanted
             .iter()
             .filter(is_new)
-            .filter(|name| can_add && d.text_column(name).is_some())
+            .filter(|(_, name)| can_add && d.text_column(name).is_some())
             .cloned()
             .collect();
-        let old = d.extracted.keys().filter(|name| !wanted.contains(name));
-        let old: Vec<String> = old.cloned().collect();
+        let old = d.extracted.keys().filter(|text| !wanted.contains(text));
+        let old: Vec<(Reading, String)> = old.cloned().collect();
         if new.is_empty() && old.is_empty() {
             return;
         }
@@ -151,12 +192,12 @@ impl App {
         let (arrangement, coordinates) = (d.arrangement, d.coordinates);
         let gone: Vec<String> = old
             .iter()
-            .flat_map(|name| d.extracted.remove(name).unwrap_or_default())
+            .flat_map(|text| d.extracted.remove(text).unwrap_or_default())
             .collect();
         if !gone.is_empty() {
             let moved = d.drop_columns(&gone);
             let to = |place: usize| moved[place];
-            // Colours never go by numbers, so these are all still there.
+            // Colours only go by text, so these are all still there.
             self.colouring.column = self.colouring.column.and_then(to);
             self.colour_before = self.colour_before.and_then(to);
             self.odd_by = self.odd_by.and_then(to);
@@ -168,8 +209,8 @@ impl App {
                 table.columns_moved(&moved);
             }
         }
-        for name in &new {
-            d.extract(name);
+        for (reading, name) in &new {
+            d.extract(*reading, name);
         }
 
         // Nodes can't stay along something that's gone.
@@ -200,8 +241,8 @@ impl App {
 }
 
 impl Controls<'_> {
-    /// Choosing the text to read numbers from, and what came of it.
-    pub fn values(&mut self, ui: &mut egui::Ui, from: &mut String) {
+    /// Choosing the text to read, and what came of it.
+    pub fn read_text(&mut self, ui: &mut egui::Ui, reading: Reading, from: &mut String) {
         let d = self.dataset;
         if d.versions.is_some() {
             ui.weak("Not in a network with versions");
@@ -223,21 +264,36 @@ impl Controls<'_> {
                     }
                 });
         });
-        match d.extracted.get(from.as_str()) {
+        match d.extracted.get(&(reading, from.clone())) {
             None => {}
             Some(made) if made.is_empty() => {
-                ui.colored_label(ui.visuals().warn_fg_color, "There are no numbers in it");
+                let what = match reading {
+                    Reading::Numbers => "There are no numbers in it",
+                    Reading::Times => "There are no dates in it",
+                };
+                ui.colored_label(ui.visuals().warn_fg_color, what);
             }
             Some(made) => {
                 for name in made {
                     let column = d.network.columns.iter().find(|c| c.name == *name);
-                    let Some(Values::Number(numbers)) = column.map(|c| &c.values) else {
-                        continue;
-                    };
-                    let known = || numbers.iter().flatten().copied();
-                    let low = known().fold(f64::INFINITY, f64::min);
-                    let high = known().fold(f64::NEG_INFINITY, f64::max);
-                    ui.weak(format!("{name}: {low} to {high}"));
+                    match column.map(|c| &c.values) {
+                        Some(Values::Number(numbers)) => {
+                            let known = || numbers.iter().flatten().copied();
+                            let low = known().fold(f64::INFINITY, f64::min);
+                            let high = known().fold(f64::NEG_INFINITY, f64::max);
+                            ui.weak(format!("{name}: {low} to {high}"));
+                        }
+                        Some(Values::Time(times)) => {
+                            let known = || times.iter().flatten().copied();
+                            if let (Some(first), Some(last)) = (known().min(), known().max()) {
+                                ui.weak(format!("{name}:"));
+                                // Two lines, or the box would cover the next one.
+                                ui.weak(format!("{} to", format(first)));
+                                ui.weak(format(last));
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
@@ -260,8 +316,8 @@ mod tests {
         let mut d = Dataset::load(&Source::Sample(sample)).unwrap();
         let before = d.network.clone();
         assert_eq!(d.coordinates, None);
-        d.extract("string3");
-        let made = d.extracted["string3"].clone();
+        d.extract(Reading::Numbers, "string3");
+        let made = d.extracted[&(Reading::Numbers, "string3".to_string())].clone();
         assert_eq!(made, ["string3 x", "string3 y"]);
         let (x, y) = (before.columns.len(), before.columns.len() + 1);
         assert_eq!(d.coordinates, Some((y, x)));
@@ -297,13 +353,23 @@ mod tests {
     #[test]
     fn which_ones_they_are_is_kept() {
         let mut d = Dataset::load(&Source::Sample(Sample::default())).unwrap();
-        d.extract("string3");
+        d.extract(Reading::Numbers, "string3");
+        d.extract(Reading::Times, "time_stamp");
         let mut view = BTreeMap::new();
         save(&d.extracted, &mut |name, value| {
             view.insert(name.to_string(), value);
         });
         assert_eq!(restore(&d, &view), d.extracted);
+        assert_eq!(d.extracted.len(), 2);
+        let made = &d.extracted[&(Reading::Times, "time_stamp".to_string())];
+        assert_eq!(made, &["time_stamp time"]);
+        let last = d.network.columns.last().unwrap();
+        assert!(matches!(&last.values, Values::Time(t) if t.iter().all(Option::is_some)));
         d.drop_columns(&["string3 y".to_string()]);
-        assert!(restore(&d, &view).is_empty());
+        // The time is still there.
+        assert_eq!(restore(&d, &view).len(), 1);
+        // Text without any dates makes no column.
+        d.extract(Reading::Times, "string2");
+        assert!(d.extracted[&(Reading::Times, "string2".to_string())].is_empty());
     }
 }

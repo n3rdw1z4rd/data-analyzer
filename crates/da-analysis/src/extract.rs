@@ -1,5 +1,6 @@
-//! Reads the numbers out of text, such as x and y from `Point(12.5, -3)`.
+//! Reads numbers and times out of text, such as x and y from `Point(12.5, -3)`.
 
+use da_core::time::{self, DateOrder};
 use da_core::{Values, Words};
 
 /// Most numbers that are read from one text.
@@ -83,6 +84,21 @@ pub fn columns(texts: &Words) -> Vec<Values> {
     (0..most).map(nth).collect()
 }
 
+/// The date and time that each text says. Text that says something else has none.
+pub fn times(texts: &Words) -> Values {
+    let all = || texts.different().iter();
+    // Only a date like 31/1/2020 tells which way around the others are.
+    let is_day_first = all().any(|t| time::order_of(t) == Some(DateOrder::DayFirst))
+        && !all().any(|t| time::order_of(t) == Some(DateOrder::MonthFirst));
+    let order = match is_day_first {
+        true => DateOrder::DayFirst,
+        false => DateOrder::MonthFirst,
+    };
+    let read: Vec<Option<i64>> = all().map(|t| time::parse(t.trim(), order)).collect();
+    let places = texts.places().iter();
+    Values::Time(places.map(|&p| read[p as usize]).collect())
+}
+
 /// What to call the numbers from a column with this name, if there are `count` of them.
 pub fn titles(name: &str, count: usize) -> Vec<String> {
     let letters = ["x", "y", "z"];
@@ -154,6 +170,23 @@ mod tests {
         assert_eq!(titles("at", 2), ["at x", "at y"]);
         assert_eq!(titles("at", 1), ["at number"]);
         assert_eq!(titles("at", 4)[3], "at 4");
+    }
+
+    #[test]
+    fn reads_times() {
+        let read = |texts: &[&str]| {
+            let values = times(&texts.iter().collect());
+            (0..texts.len() as u32)
+                .map(|n| values.show(n))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            read(&["2022-08-29T06:03:07Z", "", "soon", " 2020-01-02 "]),
+            ["2022-08-29 06:03:07", "", "", "2020-01-02"]
+        );
+        // One date that only makes sense one way decides about the others.
+        assert_eq!(read(&["3/4/2020", "31/1/2020"])[0], "2020-04-03");
+        assert_eq!(read(&["3/4/2020"])[0], "2020-03-04");
     }
 
     #[test]

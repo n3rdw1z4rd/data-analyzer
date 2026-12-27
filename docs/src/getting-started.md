@@ -428,6 +428,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
 | **To Values** | Reads the [numbers in text](#numbers-in-text), like x and y from `Point(12.5, -3)` |
+| **To Time** | Reads [dates and times in text](#dates-and-times-in-text) |
 | **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers, by orbit or along axes |
 | **Axes and Time** | Which details decide x, y, z and time |
 | **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
@@ -635,6 +636,7 @@ seed always gives the same rows; it starts at 42.
 | **string1** | Six hexadecimal digits, which are a colour |
 | **string2** | Eight letters |
 | **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
+| **time_stamp** | A moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as plain text |
 
 **Colours in the data:** if every value in a column is six hexadecimal digits, with or without a `#`, **Colour by**
 that column gives nodes exactly those colours.
@@ -648,6 +650,17 @@ A **To Values** box reads the numbers out of text. Add one, and choose **string3
 - Every row is read, wherever the box is in the graph.
 - If it's all points on Earth, **on a globe** in the **Arrange** box works too.
 - The new details go when the box does.
+
+### Dates and times in text
+
+A **To Time** box does the same for dates. Add one and choose **time_stamp**: that makes a new detail,
+**time_stamp time**. Choose it next to **time** in the **Axes and Time** box, and press **Play** in the **Timeline**
+tab to see the rows appear one after the other. It also works along an axis and in filters.
+
+- It reads dates with or without a time, like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits.
+- Times with a time zone are turned into UTC.
+- For `3/4/2020`, the month comes first, unless other dates in the column only make sense the other way around.
+- When you open a CSV file, columns with only dates are read as dates already, so those don't need the box.
 
 ## The solar system
 

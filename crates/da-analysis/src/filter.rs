@@ -91,6 +91,8 @@ pub enum Step {
     /// Where the app reads numbers out of the text in this column. Nodes just pass
     /// through, with the numbers as new details.
     Values(String),
+    /// The same for dates and times.
+    Times(String),
     /// The end: do something with the nodes.
     Show(Show),
 }
@@ -302,7 +304,7 @@ impl Step {
 
     /// Whether everything that comes in goes out again.
     pub fn is_passing(&self) -> bool {
-        self.is_settings() || matches!(self, Self::Analyze(_) | Self::Values(_))
+        self.is_settings() || matches!(self, Self::Analyze(_) | Self::Values(_) | Self::Times(_))
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
@@ -644,9 +646,12 @@ impl Step {
                 let rest = nodes.iter().zip(world.absent);
                 Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
             }
-            Self::Arrange | Self::Axes | Self::Look | Self::Analyze(_) | Self::Values(_) => {
-                Ok(first.unwrap_or_else(everything))
-            }
+            Self::Arrange
+            | Self::Axes
+            | Self::Look
+            | Self::Analyze(_)
+            | Self::Values(_)
+            | Self::Times(_) => Ok(first.unwrap_or_else(everything)),
             Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),
         }
     }

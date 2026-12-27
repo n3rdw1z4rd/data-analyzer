@@ -126,7 +126,9 @@ impl App {
             ui.label("Versions: open several files at once, or a file in a Git repository.");
             self.history_button(ui);
             ui.add_space(4.0);
-            ui.label("Time: choose a date or number column for it.");
+            ui.label(
+                "Time: choose a date or number column for it. A To Time box reads dates in text.",
+            );
             if ui.button("Axes and Time").clicked() {
                 self.boxes.add_axes();
                 self.show_tab(Tab::Graph);
