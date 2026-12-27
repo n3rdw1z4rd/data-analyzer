@@ -8,8 +8,8 @@ Install Rust with [rustup](https://rustup.rs), clone the repository, then:
 cargo run --release -p data-analyzer -- Cargo.lock
 ```
 
-That opens the network of packages this app is built from. Without a file, it makes up
-a sample. The first build takes a few minutes. The right version of Rust installs itself.
+That opens the network of packages this app is built from. Without a file, it opens
+[the solar system](#the-solar-system). The first build takes a few minutes. The right version of Rust installs itself.
 
 A Linux build, and sometimes macOS and Windows ones, is also attached to each run of the
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
@@ -427,7 +427,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
-| **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers or along axes |
+| **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers, by orbit or along axes |
 | **Axes and Time** | Which details decide x, y, z and time |
 | **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
 | **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies**, **Connect** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
@@ -620,10 +620,34 @@ The card says how many links they have, between them and to others, and what the
   neighbours.
 - **% of links** keeps the strongest. Lower it when the middle turns to haze.
 
+## The solar system
+
+This is what the app opens with, and **File > Open the Solar System** brings it back: the Sun, its
+planets and dwarf planets, their moons, and about 3,400 asteroids and other small bodies. Each
+is linked to what it orbits. The numbers are from NASA/JPL, by way of
+[Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/apps/data-analyzer/samples/README.md).
+
+Bodies are in the directions where they were on 9 June 2026. **Distances aren't to scale**, or the planets
+would be lost in empty space: those from the Sun are squeezed, and those of moons are stretched. For the
+real ones, look at **distance (AU)**. For moons, directions are only roughly right, and
+four of them have no known place on their orbit in this data.
+
+Things to try:
+
+- Find `Jupiter` in the **Table** and select it, to see its moons around it.
+- Add a **Filter** where **kind** is `moon`, or a **Dependencies** box, which finds that moons need
+  planets and planets need the Sun.
+- In **Axes and Time**, put **distance (AU)** along x and **inclination** along y. Tick **log** for the distance.
+  The belts and the gaps between them appear.
+- Set **% of links** to 100 to see the links of the asteroids too. At first only
+  those of planets and moons show.
+
 ## Options
 
 ```bash
 cargo run --release -p data-analyzer -- --nodes 20000 --links 60000 --seed 7
 ```
+
+That makes up a random network, as does **File > Generate a Random Network**. The seed is 42 if you leave it out.
 
 `--help` lists them all.

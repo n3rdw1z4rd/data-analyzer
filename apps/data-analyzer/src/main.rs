@@ -50,27 +50,36 @@ Usage: data-analyzer [options] [files]
 A file is a saved .network, a table (.csv, .tsv), a workbook (.xlsx, .xls, .ods), an SQLite
 database (.db, .sqlite), a network from another program (.graphml, .gexf, .json) or a
 Cargo.lock. Several are opened as versions of one network. A folder is opened as a
-repository (Git, Mercurial, Subversion or CVS), with its files as nodes. Without any, a sample network is generated:
+repository (Git, Mercurial, Subversion or CVS), with its files as nodes. Without any,
+it opens the solar system. With one of these, it makes up a network:
 
   --nodes N         nodes to generate (default 100000)
   --links N         links to generate (default 500000)
   --communities N   planted communities (default 40)
-  --seed N          random seed (default 1)
+  --seed N          random seed (default 42)
   --bench           measure drawing speed (about a minute), print it and quit
 ";
 
 /// What the command line asked for.
 struct Args {
     files: Vec<PathBuf>,
-    planted: Planted,
+    /// What to make up, if that's what was asked for.
+    planted: Option<Planted>,
     bench: bool,
+}
+
+impl Args {
+    /// What to make up: the usual, until an option says otherwise.
+    fn planted(&mut self) -> &mut Planted {
+        self.planted.get_or_insert_default()
+    }
 }
 
 /// `Ok(None)` means help was asked for.
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     let mut out = Args {
         files: Vec::new(),
-        planted: Planted::default(),
+        planted: None,
         bench: false,
     };
     while let Some(name) = args.next() {
@@ -83,11 +92,14 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
         };
         let small = |n: u64| u32::try_from(n).map_err(|_| format!("{n} is too big"));
         match name.as_str() {
-            "--nodes" => out.planted.nodes = small(number()?)?,
-            "--links" => out.planted.links = small(number()?)?,
-            "--communities" => out.planted.communities = small(number()?)?,
-            "--seed" => out.planted.seed = number()?,
-            "--bench" => out.bench = true,
+            "--nodes" => out.planted().nodes = small(number()?)?,
+            "--links" => out.planted().links = small(number()?)?,
+            "--communities" => out.planted().communities = small(number()?)?,
+            "--seed" => out.planted().seed = number()?,
+            "--bench" => {
+                out.planted();
+                out.bench = true;
+            }
             "--help" | "-h" => return Ok(None),
             _ if name.starts_with('-') => return Err(format!("unknown option {name:?}")),
             _ => out.files.push(name.into()),
@@ -158,7 +170,10 @@ mod tests {
         let a = run(&["--nodes", "1_000", "--bench", "--seed", "7"])
             .unwrap()
             .unwrap();
-        assert_eq!((a.planted.nodes, a.planted.seed, a.bench), (1000, 7, true));
+        let planted = a.planted.unwrap();
+        assert_eq!((planted.nodes, planted.seed, a.bench), (1000, 7, true));
+        assert!(run(&["--bench"]).unwrap().unwrap().planted.is_some());
+        assert!(run(&[]).unwrap().unwrap().planted.is_none());
         assert!(run(&["-h"]).unwrap().is_none());
         let files = run(&["1.csv", "2.csv"]).unwrap().unwrap().files;
         assert_eq!(files, ["1.csv", "2.csv"].map(PathBuf::from));

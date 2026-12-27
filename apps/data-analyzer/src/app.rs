@@ -208,7 +208,7 @@ impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         mut files: Vec<PathBuf>,
-        planted: Planted,
+        planted: Option<Planted>,
         bench: bool,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let gpu = cc
@@ -234,7 +234,7 @@ impl App {
             ),
             gpu,
             renderer,
-            planted: planted.clone(),
+            planted: planted.clone().unwrap_or_default(),
             loading: None,
             opening: None,
             recent: Recent::load(),
@@ -315,7 +315,7 @@ impl App {
             report: None,
         };
         let source = match files.len() {
-            0 => Source::Generate(planted),
+            0 => planted.map_or(Source::SolarSystem, Source::Generate),
             1 => Source::File(files.remove(0)),
             _ => Source::Versions(files),
         };
@@ -351,6 +351,7 @@ impl App {
                 }
                 Source::Versions(_) => format!("Can't open those files: {e}"),
                 Source::Generate(_) => format!("Can't generate that: {e}"),
+                Source::SolarSystem => format!("Can't open the solar system: {e}"),
             })
         }));
     }

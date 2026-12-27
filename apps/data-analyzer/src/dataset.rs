@@ -1,7 +1,7 @@
 //! A network made ready to show, from a file or generated.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,11 +9,12 @@ use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::filter::Effect;
 use da_analysis::folders::{self, Folder};
+use da_analysis::orbits;
 use da_analysis::place::{self, Places};
 use da_core::History;
 use da_core::generate::Planted;
 use da_core::repository::{Repository, Wires};
-use da_core::{Network, Summary, Values};
+use da_core::{Graph, Network, Summary, Values};
 use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
@@ -37,9 +38,14 @@ pub const UNDIRECTED: &str = "undirected links";
 /// The busiest nodes, which get their names shown.
 const LANDMARKS: usize = 40;
 
+/// The solar system. Where it's from is in the folder next to it.
+const SOLAR_SYSTEM: &[u8] = include_bytes!("../samples/solar-system.csv");
+
 /// Where to get a network.
 #[derive(Clone, Debug)]
 pub enum Source {
+    /// The solar system, which comes with the app.
+    SolarSystem,
     /// Make one up.
     Generate(Planted),
     /// Import a file, or open a project.
@@ -69,6 +75,8 @@ pub enum Arrangement {
     Scattered,
     /// The folders they're in, for files.
     Folders,
+    /// Their orbits, for planets and the like.
+    Orbits,
 }
 
 /// What decides where nodes go in one direction.
@@ -109,6 +117,7 @@ impl Arrangement {
             Self::Axes => "axes",
             Self::Scattered => "scattered",
             Self::Folders => "folders",
+            Self::Orbits => "orbits",
         }
     }
 }
@@ -255,10 +264,11 @@ impl Dataset {
     /// Read or make the network. Can take a while, so not for the UI thread.
     pub fn load(source: &Source) -> Result<Self, String> {
         match source {
+            Source::SolarSystem => Self::solar_system(),
             Source::Generate(planted) => {
                 let made = planted.generate()?;
                 let positions = made.positions.clone();
-                Ok(Self::new("Sample".into(), made.into(), positions))
+                Ok(Self::new("Random Network".into(), made.into(), positions))
             }
             Source::File(path) if path.extension().is_some_and(|e| e == PROJECT) => {
                 let Project {
@@ -302,6 +312,9 @@ impl Dataset {
                         dataset.place_on_axes(along, places);
                     }
                     Some("folders") if dataset.files.is_some() => dataset.place_in_folders(),
+                    Some("orbits") => {
+                        dataset.place_on_orbits();
+                    }
                     other => {
                         if other == Some("scattered") {
                             dataset.arrangement = Arrangement::Scattered;
@@ -361,6 +374,43 @@ impl Dataset {
                 Ok(dataset)
             }
         }
+    }
+
+    /// The Sun and what goes around it. Every body is linked to what it orbits.
+    fn solar_system() -> Result<Self, String> {
+        let mut network = da_io::read_rows(SOLAR_SYSTEM, b',')?.network;
+        let column = network.columns.iter().find(|c| c.name == "orbits");
+        let Some(Values::Text(centres)) = column.map(|c| &c.values) else {
+            return Err("it doesn't say what orbits what".into());
+        };
+        let bodies: HashMap<&str, u32> =
+            network.names.iter().map(String::as_str).zip(0..).collect();
+        // Rust: `filter_map` leaves out the Sun, which orbits nothing.
+        let links = (0..).zip(centres.iter());
+        let links = links.filter_map(|(body, centre)| Some([body, *bodies.get(centre)?]));
+        let links: Vec<[u32; 2]> = links.collect();
+        network.strength = vec![1.0; links.len()];
+        let count = network.graph.node_count();
+        network.graph = Graph::new(count, links).map_err(|e| e.to_string())?;
+        let positions = vec![[0.0; 4]; network.names.len()];
+        let mut dataset = Self::new("Solar System".into(), network, positions);
+        dataset.place_on_orbits();
+        // Lines from the Sun to every asteroid would hide everything else. Links are as
+        // strong as each other, so the file's first ones are kept: planets and moons.
+        let is_small = |group: &str| {
+            let large = ["star", "planet", "dwarf planet", "moon"];
+            !large.contains(&group)
+        };
+        let kind = dataset.network.columns.iter().find(|c| c.name == "kind");
+        if let Some(Values::Text(kinds)) = kind.map(|c| &c.values) {
+            let large = kinds.iter().take_while(|kind| !is_small(kind)).count();
+            let percent = 100.0 * (large - 1) as f64 / dataset.draw_links.len() as f64;
+            // The slider has one decimal, and would count as changed otherwise.
+            let percent = (percent * 10.0).ceil() / 10.0;
+            let view = [("links percent", percent.to_string())];
+            dataset.view = view.map(|(k, v)| (k.to_string(), v)).into();
+        }
+        Ok(dataset)
     }
 
     /// Import a file and find places for its nodes.
@@ -626,6 +676,9 @@ impl Dataset {
                 self.place_on_globe();
             }
             Arrangement::Axes => self.place_on_axes(self.along, self.places.clone()),
+            Arrangement::Orbits => {
+                self.place_on_orbits();
+            }
             Arrangement::Links | Arrangement::Scattered | Arrangement::Folders => {}
         }
         if let Some(files) = &mut self.files {
@@ -800,6 +853,22 @@ impl Dataset {
         };
         let places = place::on_globe(lat, lon);
         self.arrangement = Arrangement::Globe;
+        self.set_missing(places.missing);
+        self.move_to(places.at);
+        true
+    }
+
+    /// Whether there are orbits to place the nodes by.
+    pub fn has_orbits(&self) -> bool {
+        self.file_links() > 0 && orbits::has_orbits(&self.network)
+    }
+
+    /// Put the nodes on their orbits. Returns whether there are any.
+    pub fn place_on_orbits(&mut self) -> bool {
+        let Some(places) = orbits::around(&self.network, self.file_links()) else {
+            return false;
+        };
+        self.arrangement = Arrangement::Orbits;
         self.set_missing(places.missing);
         self.move_to(places.at);
         true
@@ -1112,6 +1181,41 @@ impl Dataset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_solar_system_hangs_together() {
+        let d = Dataset::load(&Source::SolarSystem).unwrap();
+        let network = &d.network;
+        let find = |name: &str| network.names.iter().position(|n| n == name).unwrap() as u32;
+        // Everything but the Sun orbits something.
+        assert_eq!(d.draw_links.len(), network.names.len() - 1);
+        for (body, centre) in [("Io", "Jupiter"), ("Jupiter", "Sun"), ("Vanth", "Orcus")] {
+            let link = [find(body), find(centre)];
+            assert!(network.graph.links().contains(&link), "{body}");
+        }
+        assert!(network.graph.outgoing(find("Sun")).is_empty());
+        assert_eq!(d.arrangement, Arrangement::Orbits);
+        assert!(!d.missing.contains(&true) && !d.needs_layout);
+        let far = |a: &str, b: &str| {
+            let place = |name| Vec3::from_slice(&d.positions[find(name) as usize]);
+            place(a).distance(place(b))
+        };
+        // The Earth's distance is nearly 1 all year, which is 12 here.
+        assert!((far("Sun", "Earth") - 12.0).abs() < 0.2);
+        assert!(far("Sun", "Mercury") < far("Sun", "Venus"));
+        assert!(far("Jupiter", "Io") < far("Jupiter", "Callisto"));
+        assert!(far("Jupiter", "Callisto") < far("Jupiter", "Mars"));
+
+        // Saved and opened again, everything is where it was.
+        let name = format!("da-solar-{}.{PROJECT}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let view = [("arrangement".to_string(), d.arrangement.word().to_string())];
+        da_io::project::save(&path, network, &d.places, &view.into(), None, None).unwrap();
+        let again = Dataset::load(&Source::File(path.clone())).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(again.arrangement, Arrangement::Orbits);
+        assert_eq!(again.positions, d.positions);
+    }
 
     fn sample(nodes: u32, links: u32, communities: u32) -> Dataset {
         let planted = Planted {

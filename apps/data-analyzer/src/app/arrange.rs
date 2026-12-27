@@ -72,6 +72,7 @@ impl App {
             Arrangement::Axes => self.arrange_on_axes(ctx, along),
             Arrangement::Scattered => self.scatter(),
             Arrangement::Folders => self.arrange_in_folders(),
+            Arrangement::Orbits => self.arrange_on_orbits(),
         }
         self.connect();
     }
@@ -100,6 +101,16 @@ impl App {
         if d.place_on_globe() {
             self.layout = None;
             self.camera.face(d.centre);
+            self.start_moving(from);
+        }
+    }
+
+    /// Put planets and the like on their orbits.
+    pub(super) fn arrange_on_orbits(&mut self) {
+        let Some(d) = &mut self.dataset else { return };
+        let from = d.positions.clone();
+        if d.place_on_orbits() {
+            self.layout = None;
             self.start_moving(from);
         }
     }

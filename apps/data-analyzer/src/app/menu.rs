@@ -17,6 +17,7 @@ const GUIDE: &str = "https://n3rdw1z4rd.github.io/data-analyzer/";
 pub(super) enum Command {
     Open,
     OpenFolder,
+    SolarSystem,
     LoadHistory,
     Save,
     SaveAs,
@@ -74,6 +75,7 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Save),
             Do(C::SaveAs),
             Line,
+            Do(C::SolarSystem),
             Do(C::Show(Window::Sample)),
             Line,
             Do(C::Show(Window::Settings)),
@@ -123,6 +125,7 @@ impl Command {
         match self {
             C::Open => "Open…",
             C::OpenFolder => "Open Folder…",
+            C::SolarSystem => "Open the Solar System",
             C::LoadHistory => "Load Its History",
             C::Save => "Save",
             C::SaveAs => "Save As…",
@@ -147,7 +150,7 @@ impl Command {
             },
             C::Tab(tab) => tab.title(),
             C::Show(Window::Settings) => "Settings…",
-            C::Show(Window::Sample) => "Generate a Sample…",
+            C::Show(Window::Sample) => "Generate a Random Network…",
             C::Show(window) => window.title(),
             C::Guide => "Guide on the Web",
         }
@@ -285,7 +288,7 @@ impl App {
                 return Ok(());
             }
             C::Toggle(switch) if switch != Switch::Files => return Ok(()),
-            C::Open | C::OpenFolder | C::Show(Window::Sample) => {
+            C::Open | C::OpenFolder | C::SolarSystem | C::Show(Window::Sample) => {
                 return need(!self.busy(), "Wait until the file is open or saved");
             }
             _ => {}
@@ -324,6 +327,7 @@ impl App {
         match command {
             C::Open => self.choose_file(ctx),
             C::OpenFolder => self.choose_folder(ctx),
+            C::SolarSystem => self.load(ctx, Source::SolarSystem),
             C::LoadHistory => self.load_history(ctx),
             C::Save => self.save(ctx, false),
             C::SaveAs => self.save(ctx, true),

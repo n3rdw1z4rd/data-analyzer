@@ -89,15 +89,17 @@ enum Place {
     Folders,
     Globe,
     Layers,
+    Orbits,
     Axes,
 }
 
 impl Place {
-    const ALL: [Place; 5] = [
+    const ALL: [Place; 6] = [
         Place::Links,
         Place::Folders,
         Place::Globe,
         Place::Layers,
+        Place::Orbits,
         Place::Axes,
     ];
 
@@ -107,6 +109,7 @@ impl Place {
             Self::Folders => "by folder",
             Self::Globe => "on a globe",
             Self::Layers => "in layers",
+            Self::Orbits => "by orbit",
             Self::Axes => "along axes",
         }
     }
@@ -118,6 +121,7 @@ impl Place {
             Self::Layers => (d.file_links() > 0, "Needs links with a direction"),
             Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
             Self::Globe => (d.coordinates.is_some(), "Needs latitude and longitude"),
+            Self::Orbits => (d.has_orbits(), "Only for planets, moons and the like"),
             Self::Axes => (true, ""),
         };
         // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`.
@@ -145,6 +149,7 @@ impl Controls<'_> {
             Arrangement::Links => Some(Place::Links),
             Arrangement::Folders => Some(Place::Folders),
             Arrangement::Globe => Some(Place::Globe),
+            Arrangement::Orbits => Some(Place::Orbits),
             Arrangement::Axes if Some(&self.looks.along) == layers.as_ref() => Some(Place::Layers),
             Arrangement::Axes => Some(Place::Axes),
             Arrangement::Scattered => None,
@@ -171,6 +176,7 @@ impl Controls<'_> {
             Some(Place::Links) => looks.arrangement = Arrangement::Links,
             Some(Place::Folders) => looks.arrangement = Arrangement::Folders,
             Some(Place::Globe) => looks.arrangement = Arrangement::Globe,
+            Some(Place::Orbits) => looks.arrangement = Arrangement::Orbits,
             Some(Place::Layers) => match layers {
                 Some(along) => (looks.arrangement, looks.along) = (Arrangement::Axes, along),
                 None => self.wish = Some(Wish::FindLayers),
@@ -296,6 +302,7 @@ impl App {
                 Arrangement::Folders if d.files.is_some() => self.arrange_in_folders(),
                 Arrangement::Folders => {}
                 Arrangement::Globe => self.arrange_on_globe(),
+                Arrangement::Orbits => self.arrange_on_orbits(),
                 Arrangement::Scattered => self.scatter(),
                 Arrangement::Axes => self.arrange_on_axes(ctx, along),
             }
@@ -469,6 +476,7 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
     };
     let shown = match *choice {
         _ if d.arrangement == Arrangement::Globe => "on a globe".into(),
+        _ if d.arrangement == Arrangement::Orbits => "by orbit".into(),
         _ if d.arrangement == Arrangement::Scattered => "at random".into(),
         Along::Flat => "flat".into(),
         Along::Links => "from links".into(),

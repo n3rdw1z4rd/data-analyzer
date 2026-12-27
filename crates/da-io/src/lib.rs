@@ -167,6 +167,11 @@ pub fn import(path: &Path, choice: &TableChoice) -> Result<Import, String> {
     import_bytes(path, &bytes, choice)
 }
 
+/// Read a table where each row is a node, with `separator` between its cells.
+pub fn read_rows(bytes: &[u8], separator: u8) -> Result<Import, String> {
+    read_table(bytes, separator, Some(Rows::Nodes), false)
+}
+
 /// The endings of files that can be imported.
 pub const KINDS: [&str; 15] = [
     "lock", "csv", "tsv", "xlsx", "xlsm", "xlsb", "xls", "ods", "db", "db3", "sqlite", "sqlite3",

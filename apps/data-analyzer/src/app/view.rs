@@ -451,6 +451,14 @@ impl App {
                 let mut nodes = compared.map_or(Vec::new(), |c| {
                     [&c.appeared[..], &c.gone, &c.updated].concat()
                 });
+                // From far away, planets are as small as asteroids. Their links come first.
+                if d.arrangement == Arrangement::Orbits {
+                    nodes.extend(
+                        d.links_to_draw()
+                            .iter()
+                            .flat_map(|&[body, around]| [around, body]),
+                    );
+                }
                 nodes.retain(|&n| self.sight.sees(n));
                 nodes.extend(&self.sight.seen);
                 nodes
