@@ -7,7 +7,7 @@ use super::App;
 use super::bottom::Tab;
 use super::several::MAX_PINS;
 use super::windows::Window;
-use crate::dataset::Source;
+use crate::dataset::{EXAMPLES, Source};
 
 /// Where the guide is.
 const GUIDE: &str = "https://n3rdw1z4rd.github.io/data-analyzer/";
@@ -17,7 +17,6 @@ const GUIDE: &str = "https://n3rdw1z4rd.github.io/data-analyzer/";
 pub(super) enum Command {
     Open,
     OpenFolder,
-    SolarSystem,
     LoadHistory,
     Save,
     SaveAs,
@@ -56,11 +55,13 @@ enum Item {
     Do(Command),
     /// Files that were opened before.
     Recent,
+    /// What comes with the app.
+    Examples,
     Line,
 }
 
 use Command as C;
-use Item::{Do, Line, Recent};
+use Item::{Do, Examples, Line, Recent};
 
 /// The menus from left to right, and what's in them.
 const MENUS: &[(&str, &[Item])] = &[
@@ -75,8 +76,8 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Save),
             Do(C::SaveAs),
             Line,
-            Do(C::SolarSystem),
             Do(C::Show(Window::Sample)),
+            Examples,
             Line,
             Do(C::Show(Window::Settings)),
             Line,
@@ -125,7 +126,6 @@ impl Command {
         match self {
             C::Open => "Open…",
             C::OpenFolder => "Open Folder…",
-            C::SolarSystem => "Open the Solar System",
             C::LoadHistory => "Load Its History",
             C::Save => "Save",
             C::SaveAs => "Save As…",
@@ -150,7 +150,7 @@ impl Command {
             },
             C::Tab(tab) => tab.title(),
             C::Show(Window::Settings) => "Settings…",
-            C::Show(Window::Sample) => "Generate a Random Network…",
+            C::Show(Window::Sample) => "Generate Sample Data…",
             C::Show(window) => window.title(),
             C::Guide => "Guide on the Web",
         }
@@ -197,6 +197,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut chosen = None;
         let mut reopen = None;
+        let mut example = None;
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, items) in MENUS {
                 ui.menu_button(*title, |ui| {
@@ -208,6 +209,17 @@ impl App {
                                 ui.separator();
                             }
                             Recent => self.recent_menu(ui, &mut reopen),
+                            Examples => {
+                                ui.add_enabled_ui(!self.busy(), |ui| {
+                                    ui.menu_button("Examples", |ui| {
+                                        for (title, source) in EXAMPLES {
+                                            if ui.button(title).clicked() {
+                                                example = Some(source);
+                                            }
+                                        }
+                                    });
+                                });
+                            }
                             Do(command) => {
                                 if self.menu_line(ui, *command) {
                                     chosen = Some(*command);
@@ -223,6 +235,9 @@ impl App {
         }
         if let Some(path) = reopen {
             self.load(&ctx, Source::File(path));
+        }
+        if let Some(source) = example {
+            self.load(&ctx, source);
         }
     }
 
@@ -288,7 +303,7 @@ impl App {
                 return Ok(());
             }
             C::Toggle(switch) if switch != Switch::Files => return Ok(()),
-            C::Open | C::OpenFolder | C::SolarSystem | C::Show(Window::Sample) => {
+            C::Open | C::OpenFolder | C::Show(Window::Sample) => {
                 return need(!self.busy(), "Wait until the file is open or saved");
             }
             _ => {}
@@ -327,7 +342,6 @@ impl App {
         match command {
             C::Open => self.choose_file(ctx),
             C::OpenFolder => self.choose_folder(ctx),
-            C::SolarSystem => self.load(ctx, Source::SolarSystem),
             C::LoadHistory => self.load_history(ctx),
             C::Save => self.save(ctx, false),
             C::SaveAs => self.save(ctx, true),

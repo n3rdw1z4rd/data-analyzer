@@ -19,7 +19,7 @@ impl Window {
     pub fn title(self) -> &'static str {
         match self {
             Window::Settings => "Settings",
-            Window::Sample => "Generate a Random Network",
+            Window::Sample => "Generate Sample Data",
             Window::Controls => "Mouse and Keys",
         }
     }

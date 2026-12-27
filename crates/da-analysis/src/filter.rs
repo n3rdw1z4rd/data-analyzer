@@ -88,6 +88,9 @@ pub enum Step {
     /// Where the app looks for something among the nodes, and says what it found. They
     /// just pass through, with what was found as new details.
     Analyze(Analysis),
+    /// Where the app reads numbers out of the text in this column. Nodes just pass
+    /// through, with the numbers as new details.
+    Values(String),
     /// The end: do something with the nodes.
     Show(Show),
 }
@@ -299,7 +302,7 @@ impl Step {
 
     /// Whether everything that comes in goes out again.
     pub fn is_passing(&self) -> bool {
-        self.is_settings() || matches!(self, Self::Analyze(_))
+        self.is_settings() || matches!(self, Self::Analyze(_) | Self::Values(_))
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
@@ -641,7 +644,7 @@ impl Step {
                 let rest = nodes.iter().zip(world.absent);
                 Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
             }
-            Self::Arrange | Self::Axes | Self::Look | Self::Analyze(_) => {
+            Self::Arrange | Self::Axes | Self::Look | Self::Analyze(_) | Self::Values(_) => {
                 Ok(first.unwrap_or_else(everything))
             }
             Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),

@@ -318,10 +318,10 @@ cards and the table show what reaches **Result**.
 4. **Folder**, **Git** or another history, and languages such as **Rust** and **TypeScript** as boxes of
    their own. A folder gives files, a history adds who changed what and when, and a language adds
    imports. They use the same interface that plugins will.
-5. **Done:** a new sample to open with instead of the random network: the Sun, planets, moons and
-   asteroids. Every new feature should get a place in it. The random network is still there, with 42 as
-   its default seed. The sample's links come from its `orbits` column when it opens. They move
-   to a box with step 2.
+5. **Done:** new sample data to open with instead of the random network: rows of numbers and text without
+   links, with 42 as the default seed. The solar system is under **File > Examples**. Its links come from
+   its `orbits` column when it opens. They move to a box with step 2.
+   - **Done:** a box that reads numbers out of text, like x and y from `Point(12.5, -3)`.
 6. A whole database, with a box for each table and links from its foreign keys. Then boxes that fetch
    from web APIs.
 

@@ -31,6 +31,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use da_core::generate::Planted;
+use da_core::sample::Sample;
 use da_render::NetworkRenderer;
 use eframe::{egui, egui_wgpu, wgpu};
 
@@ -51,19 +52,25 @@ A file is a saved .network, a table (.csv, .tsv), a workbook (.xlsx, .xls, .ods)
 database (.db, .sqlite), a network from another program (.graphml, .gexf, .json) or a
 Cargo.lock. Several are opened as versions of one network. A folder is opened as a
 repository (Git, Mercurial, Subversion or CVS), with its files as nodes. Without any,
-it opens the solar system. With one of these, it makes up a network:
+it makes up rows of sample data:
+
+  --rows N          rows to make up (default 2000)
+  --seed N          random seed (default 42)
+
+With one of these, it makes up a network with links instead, to measure speed:
 
   --nodes N         nodes to generate (default 100000)
   --links N         links to generate (default 500000)
   --communities N   planted communities (default 40)
-  --seed N          random seed (default 42)
   --bench           measure drawing speed (about a minute), print it and quit
 ";
 
 /// What the command line asked for.
 struct Args {
     files: Vec<PathBuf>,
-    /// What to make up, if that's what was asked for.
+    /// The rows to make up without files.
+    sample: Sample,
+    /// The network to make up instead, if that's what was asked for.
     planted: Option<Planted>,
     bench: bool,
 }
@@ -79,6 +86,7 @@ impl Args {
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     let mut out = Args {
         files: Vec::new(),
+        sample: Sample::default(),
         planted: None,
         bench: false,
     };
@@ -95,7 +103,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             "--nodes" => out.planted().nodes = small(number()?)?,
             "--links" => out.planted().links = small(number()?)?,
             "--communities" => out.planted().communities = small(number()?)?,
-            "--seed" => out.planted().seed = number()?,
+            "--rows" => out.sample.rows = small(number()?)?,
+            // For whichever of the two it is.
+            "--seed" => out.sample.seed = number()?,
             "--bench" => {
                 out.planted();
                 out.bench = true;
@@ -104,6 +114,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             _ if name.starts_with('-') => return Err(format!("unknown option {name:?}")),
             _ => out.files.push(name.into()),
         }
+    }
+    if let Some(planted) = &mut out.planted {
+        planted.seed = out.sample.seed;
     }
     Ok(Some(out))
 }
@@ -150,6 +163,7 @@ fn main() -> eframe::Result {
             Ok(Box::new(app::App::new(
                 cc,
                 args.files,
+                args.sample,
                 args.planted,
                 args.bench,
             )?))
@@ -173,7 +187,9 @@ mod tests {
         let planted = a.planted.unwrap();
         assert_eq!((planted.nodes, planted.seed, a.bench), (1000, 7, true));
         assert!(run(&["--bench"]).unwrap().unwrap().planted.is_some());
-        assert!(run(&[]).unwrap().unwrap().planted.is_none());
+        let a = run(&["--rows", "50", "--seed", "3"]).unwrap().unwrap();
+        assert!(a.planted.is_none());
+        assert_eq!((a.sample.rows, a.sample.seed), (50, 3));
         assert!(run(&["-h"]).unwrap().is_none());
         let files = run(&["1.csv", "2.csv"]).unwrap().unwrap().files;
         assert_eq!(files, ["1.csv", "2.csv"].map(PathBuf::from));

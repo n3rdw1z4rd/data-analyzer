@@ -8,8 +8,8 @@ Install Rust with [rustup](https://rustup.rs), clone the repository, then:
 cargo run --release -p data-analyzer -- Cargo.lock
 ```
 
-That opens the network of packages this app is built from. Without a file, it opens
-[the solar system](#the-solar-system). The first build takes a few minutes. The right version of Rust installs itself.
+That opens the network of packages this app is built from. Without a file, it makes up
+[sample data](#sample-data). The first build takes a few minutes. The right version of Rust installs itself.
 
 A Linux build, and sometimes macOS and Windows ones, is also attached to each run of the
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
@@ -427,6 +427,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
+| **To Values** | Reads the [numbers in text](#numbers-in-text), like x and y from `Point(12.5, -3)` |
 | **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers, by orbit or along axes |
 | **Axes and Time** | Which details decide x, y, z and time |
 | **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
@@ -620,12 +621,40 @@ The card says how many links they have, between them and to others, and what the
   neighbours.
 - **% of links** keeps the strongest. Lower it when the middle turns to haze.
 
+## Sample data
+
+This is what the app opens with: 2,000 made-up rows, all at random and without links. Links only come
+from boxes, such as **Connect**. **File > Generate Sample Data** makes more of them, up to a million. The same
+seed always gives the same rows; it starts at 42.
+
+| Column | What's in it |
+|---|---|
+| **id** | 1, 2, 3 and so on |
+| **int1** to **int3** | Whole numbers from -1000 to 1000 |
+| **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Axes and Time** box. |
+| **string1** | Six hexadecimal digits, which are a colour |
+| **string2** | Eight letters |
+| **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
+
+**Colours in the data:** if every value in a column is six hexadecimal digits, with or without a `#`, **Colour by**
+that column gives nodes exactly those colours.
+
+### Numbers in text
+
+A **To Values** box reads the numbers out of text. Add one, and choose **string3**: that makes two new details,
+**string3 x** and **string3 y**. Use them like any other: along an axis, for sizes or in a filter.
+
+- Any text with numbers works, up to 8 in each: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` don't count.
+- Every row is read, wherever the box is in the graph.
+- If it's all points on Earth, **on a globe** in the **Arrange** box works too.
+- The new details go when the box does.
+
 ## The solar system
 
-This is what the app opens with, and **File > Open the Solar System** brings it back: the Sun, its
+**File > Examples > Solar System** opens it: the Sun, its
 planets and dwarf planets, their moons, and about 3,400 asteroids and other small bodies. Each
 is linked to what it orbits. The numbers are from NASA/JPL, by way of
-[Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/apps/data-analyzer/samples/README.md).
+[Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/examples/solar-system/README.md).
 
 Bodies are in the directions where they were on 9 June 2026. **Distances aren't to scale**, or the planets
 would be lost in empty space: those from the Sun are squeezed, and those of moons are stretched. For the
@@ -648,6 +677,6 @@ Things to try:
 cargo run --release -p data-analyzer -- --nodes 20000 --links 60000 --seed 7
 ```
 
-That makes up a random network, as does **File > Generate a Random Network**. The seed is 42 if you leave it out.
+That makes up a network with links, to measure speed with. `--rows 5000` makes up sample data instead.
 
 `--help` lists them all.

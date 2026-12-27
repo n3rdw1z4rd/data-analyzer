@@ -36,6 +36,7 @@ mod rule;
 mod searching;
 mod several;
 mod unsaved;
+pub mod values;
 mod versions;
 mod view;
 mod windows;
@@ -46,6 +47,7 @@ use std::time::Instant;
 
 use da_core::generate::Planted;
 use da_core::repository::Wires;
+use da_core::sample::Sample;
 use da_render::{FrameInput, MARKED, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
@@ -74,7 +76,7 @@ pub struct App {
     machine: String,
 
     /// Settings for generating a sample.
-    planted: Planted,
+    sample: Sample,
     loading: Option<Job<Dataset>>,
     /// The file or folder being opened, to remember once it's open.
     opening: Option<PathBuf>,
@@ -202,12 +204,16 @@ pub struct App {
     report: Option<String>,
 }
 
+/// Where a project says what names are called, if that's not just "name".
+const NAMES_ARE: &str = "names are";
+
 impl App {
     /// Open with a file or a generated network, and measure drawing speed if
     /// asked.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         mut files: Vec<PathBuf>,
+        sample: Sample,
         planted: Option<Planted>,
         bench: bool,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -234,7 +240,7 @@ impl App {
             ),
             gpu,
             renderer,
-            planted: planted.clone().unwrap_or_default(),
+            sample: sample.clone(),
             loading: None,
             opening: None,
             recent: Recent::load(),
@@ -315,7 +321,7 @@ impl App {
             report: None,
         };
         let source = match files.len() {
-            0 => planted.map_or(Source::SolarSystem, Source::Generate),
+            0 => planted.map_or(Source::Sample(sample), Source::Generate),
             1 => Source::File(files.remove(0)),
             _ => Source::Versions(files),
         };
@@ -351,6 +357,7 @@ impl App {
                 }
                 Source::Versions(_) => format!("Can't open those files: {e}"),
                 Source::Generate(_) => format!("Can't generate that: {e}"),
+                Source::Sample(_) => format!("Can't make up a sample: {e}"),
                 Source::SolarSystem => format!("Can't open the solar system: {e}"),
             })
         }));
@@ -473,6 +480,10 @@ impl App {
                 put("size by", d.network.columns[column].name.clone());
             }
             self.matching.save(&mut put);
+            values::save(&d.extracted, &mut put);
+            if let Some(table) = self.table.as_ref().filter(|t| t.names_title != "name") {
+                put(NAMES_ARE, table.names_title.clone());
+            }
             put(UNDIRECTED, d.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
             if let Some(files) = &d.files {
@@ -633,6 +644,9 @@ impl App {
             dataset.rule.is_some() || !dataset.has_direction(),
         );
         table.absent.clone_from(&dataset.absent);
+        if let Some(title) = dataset.view.get(NAMES_ARE) {
+            table.names_title.clone_from(title);
+        }
         table.update(&dataset.network);
         self.renderer.set_network(
             &self.gpu.device,
@@ -918,6 +932,7 @@ impl eframe::App for App {
         }
 
         self.update_searches(&ctx);
+        self.update_values(&ctx);
         self.update_boxes();
         self.refresh_analyses(&ctx);
         self.notice_changes(&ctx);

@@ -42,6 +42,8 @@ pub struct Table {
     scroll_to: Option<usize>,
     /// The node clicked last without Shift, where a range begins.
     last: Option<u32>,
+    /// What the names are called, such as "id".
+    pub names_title: String,
 }
 
 /// What happened in the table this frame.
@@ -73,6 +75,7 @@ impl Table {
             found: Vec::new(),
             scroll_to: None,
             last: None,
+            names_title: "name".into(),
         };
         table.update(network);
         table
@@ -86,6 +89,14 @@ impl Table {
         }
         self.is_two_way = is_two_way;
         self.update(network);
+    }
+
+    /// Some columns were taken out. `moved` says where each one is now. Follow it up with
+    /// [`Self::update`].
+    pub fn columns_moved(&mut self, moved: &[Option<usize>]) {
+        if let Key::Detail(column) = self.sort {
+            self.sort = moved[column].map_or(Key::Name, Key::Detail);
+        }
     }
 
     /// Whether a node should stand out: everything does without a search.
@@ -207,7 +218,7 @@ impl Table {
         }
         ui.add_space(4.0);
 
-        let mut headings = vec![("name", Key::Name)];
+        let mut headings = vec![(self.names_title.as_str(), Key::Name)];
         if self.is_two_way {
             headings.push(("links", Key::Links));
         } else if !network.graph.links().is_empty() {

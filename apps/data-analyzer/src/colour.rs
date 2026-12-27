@@ -80,6 +80,8 @@ pub struct Colouring {
     pub others: bool,
     /// Each node's place in `groups`, or one past the end.
     group: Vec<u8>,
+    /// Each node's colour, if the column itself has colours.
+    own: Vec<[u8; 3]>,
 }
 
 impl Colouring {
@@ -95,6 +97,17 @@ impl Colouring {
                 ..Self::default()
             };
         };
+        let own: Option<Vec<[u8; 3]>> = values.different().iter().map(read_colour).collect();
+        // Nothing but blanks aren't colours.
+        if let Some(own) = own.filter(|_| values.different().iter().any(|v| !v.is_empty())) {
+            let places = values.places().iter();
+            return Self {
+                column,
+                group: vec![0; network.names.len()],
+                own: places.map(|&place| own[place as usize]).collect(),
+                ..Self::default()
+            };
+        }
         let mut common = values.commonest();
         common.truncate(COLOURS.len());
         let place: HashMap<&str, u8> = common.iter().map(|c| c.0).zip(0..).collect();
@@ -106,6 +119,7 @@ impl Colouring {
             groups: common.iter().map(|c| c.0.to_string()).collect(),
             others: group.contains(&other),
             group,
+            own: Vec::new(),
         }
     }
 
@@ -132,6 +146,7 @@ impl Colouring {
             groups: CHANGES.map(String::from).to_vec(),
             others: true,
             group,
+            own: Vec::new(),
         }
     }
 
@@ -142,6 +157,9 @@ impl Colouring {
 
     /// The nodes have other values now. What each colour stands for stays.
     pub fn follow(&mut self, network: &Network) {
+        if !self.own.is_empty() {
+            return;
+        }
         let Some(Values::Text(values)) = self.column.map(|c| &network.columns[c].values) else {
             return;
         };
@@ -157,7 +175,8 @@ impl Colouring {
 
     /// A node's colour.
     pub fn of(&self, node: u32) -> [u8; 3] {
-        self.of_group(self.group_of(node))
+        let own = self.own.get(node as usize).copied();
+        own.unwrap_or_else(|| self.of_group(self.group_of(node)))
     }
 
     /// The colour of one of `groups`; past the end is grey.
@@ -168,6 +187,20 @@ impl Colouring {
             OTHER
         }
     }
+}
+
+/// A colour written as six hexadecimal digits, perhaps after a `#`. Blank is grey.
+fn read_colour(text: &str) -> Option<[u8; 3]> {
+    if text.is_empty() {
+        return Some(OTHER);
+    }
+    let digits = text.strip_prefix('#').unwrap_or(text);
+    // The next step would allow a sign, too.
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some([r, g, b])
 }
 
 /// A dot in a colour.
@@ -205,6 +238,18 @@ mod tests {
         assert_eq!(c.of(5), COLOURS[1]);
         assert_eq!(c.of(3), OTHER, "unknown");
         assert!(c.others);
+    }
+
+    #[test]
+    fn colours_can_be_in_the_data() {
+        let c = Colouring::new(&network(&["ff8000", "#0000Ff", "", "ff8000"]), Some(0));
+        assert_eq!(c.of(0), [255, 128, 0]);
+        assert_eq!((c.of(1), c.of(2)), ([0, 0, 255], OTHER));
+        assert!(c.groups.is_empty() && !c.others);
+        // One word that isn't a colour makes it ordinary text.
+        let c = Colouring::new(&network(&["ff8000", "orange"]), Some(0));
+        assert_eq!(c.groups.len(), 2);
+        assert_eq!(Colouring::new(&network(&["", ""]), Some(0)).own.len(), 0);
     }
 
     #[test]

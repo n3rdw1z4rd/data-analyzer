@@ -7,18 +7,22 @@ use std::sync::Arc;
 
 use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
+use da_analysis::extract;
 use da_analysis::filter::Effect;
+use da_analysis::filter::{Filter, Placed, Show, Start, Step, Wire};
 use da_analysis::folders::{self, Folder};
 use da_analysis::orbits;
 use da_analysis::place::{self, Places};
 use da_core::History;
 use da_core::generate::Planted;
 use da_core::repository::{Repository, Wires};
+use da_core::sample::Sample;
 use da_core::{Graph, Network, Summary, Values};
 use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
 
+use crate::app::values::{self, Extracted};
 use crate::colour::Colouring;
 use crate::comparison::Compared;
 use crate::dependencies::Layering;
@@ -38,15 +42,48 @@ pub const UNDIRECTED: &str = "undirected links";
 /// The busiest nodes, which get their names shown.
 const LANDMARKS: usize = 40;
 
+/// The usual boxes with one for the axes, as a project would have them.
+fn boxes_with_axes() -> Vec<(&'static str, String)> {
+    let steps = [
+        (0.0, Step::Start(Start::Everything)),
+        (240.0, Step::Arrange),
+        (500.0, Step::Axes),
+        (885.0, Step::Look),
+        (1270.0, Step::Show(Show::FadeRest)),
+    ];
+    let wires = (1..steps.len()).map(|to| Wire {
+        from: to - 1,
+        to,
+        input: 0,
+    });
+    let filter = Filter {
+        wires: wires.collect(),
+        boxes: steps.map(|(x, step)| Placed::new([x, 0.0], step)).into(),
+    };
+    let text = toml::to_string(&filter).expect("plain boxes can be written down");
+    let yes = || "true".to_string();
+    vec![
+        ("node graph", text),
+        ("node graph on", yes()),
+        ("node graph has settings", yes()),
+        ("node graph has tools", yes()),
+    ]
+}
+
 /// The solar system. Where it's from is in the folder next to it.
-const SOLAR_SYSTEM: &[u8] = include_bytes!("../samples/solar-system.csv");
+const SOLAR_SYSTEM: &[u8] = include_bytes!("../../../examples/solar-system/solar-system.csv");
+
+/// What comes with the app: what it's called, and how to open it.
+pub const EXAMPLES: [(&str, Source); 1] = [("Solar System", Source::SolarSystem)];
 
 /// Where to get a network.
 #[derive(Clone, Debug)]
 pub enum Source {
+    /// Make up rows without links.
+    Sample(Sample),
     /// The solar system, which comes with the app.
     SolarSystem,
-    /// Make one up.
+    /// Make up a network with links, to measure speed.
     Generate(Planted),
     /// Import a file, or open a project.
     File(PathBuf),
@@ -144,11 +181,18 @@ pub struct Looks {
     unlinked: usize,
 }
 
+/// How large nodes are if none has a link.
+const ALONE: f32 = 0.25;
+
 impl Looks {
     /// Takes a moment for a big network.
     pub fn new(network: &Network) -> Self {
         let nodes = 0..network.graph.node_count();
-        let radii = nodes.clone().map(|n| radius(network, n)).collect();
+        let radii = match network.graph.links().is_empty() {
+            // There are no larger ones to stand out from, and tiny dots hardly have a colour.
+            true => vec![ALONE; network.names.len()],
+            false => nodes.clone().map(|n| radius(network, n)).collect(),
+        };
 
         let strength = |id: u32| network.strength[id as usize];
         let mut order: Vec<u32> = (0..network.strength.len() as u32).collect();
@@ -215,6 +259,8 @@ pub struct Dataset {
     pub keys: Option<KeyNodes>,
     /// What's worth keeping, with notes.
     pub pins: Pins,
+    /// The numbers that boxes read out of text.
+    pub extracted: Extracted,
     /// It was put aside when the app closed, and isn't saved yet.
     pub rescued: bool,
     /// What doesn't fit, if that was looked for.
@@ -264,6 +310,7 @@ impl Dataset {
     /// Read or make the network. Can take a while, so not for the UI thread.
     pub fn load(source: &Source) -> Result<Self, String> {
         match source {
+            Source::Sample(sample) => Self::sample(sample),
             Source::SolarSystem => Self::solar_system(),
             Source::Generate(planted) => {
                 let made = planted.generate()?;
@@ -297,6 +344,8 @@ impl Dataset {
                     }
                 }
                 dataset.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
+                dataset.extracted = values::restore(&dataset, &view);
+                dataset.restore_point_columns();
                 match view.get("arrangement").map(String::as_str) {
                     // The file doesn't say who's hidden, but the columns do.
                     Some("globe") => {
@@ -374,6 +423,23 @@ impl Dataset {
                 Ok(dataset)
             }
         }
+    }
+
+    /// Made-up rows. Three of their numbers decide where they are, and a box says so.
+    fn sample(sample: &Sample) -> Result<Self, String> {
+        let network = sample.generate()?;
+        let positions = vec![[0.0; 4]; network.names.len()];
+        let mut dataset = Self::new("Sample".into(), network, positions);
+        let along = ["float1", "float2", "float3"]
+            .map(|name| dataset.read_along(&format!("column||even|{name}")));
+        dataset.place_on_axes(along, dataset.places.clone());
+        let mut view = vec![
+            ("names are", "id".to_string()),
+            ("colour by", "string1".to_string()),
+        ];
+        view.extend(boxes_with_axes());
+        dataset.view = view.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        Ok(dataset)
     }
 
     /// The Sun and what goes around it. Every body is linked to what it orbits.
@@ -751,6 +817,7 @@ impl Dataset {
             layering: None,
             oddities: None,
             pins: Pins::default(),
+            extracted: Extracted::new(),
             rescued: false,
             along: if looks.draw_links.is_empty() {
                 [Along::Flat; 3]
@@ -856,6 +923,23 @@ impl Dataset {
         self.set_missing(places.missing);
         self.move_to(places.at);
         true
+    }
+
+    /// If a box read places on Earth from text, use those again. Files don't say which
+    /// columns they are.
+    fn restore_point_columns(&mut self) {
+        if self.coordinates.is_some() {
+            return;
+        }
+        let place = |name: &String| self.network.columns.iter().position(|c| c.name == *name);
+        let found = self.extracted.iter().find_map(|(from, made)| {
+            let Values::Text(texts) = &self.network.columns[place(from)?].values else {
+                return None;
+            };
+            let [x, y] = &made[..] else { return None };
+            extract::has_points(texts).then_some((place(y)?, place(x)?))
+        });
+        self.coordinates = found;
     }
 
     /// Whether there are orbits to place the nodes by.

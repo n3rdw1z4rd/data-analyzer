@@ -3,6 +3,7 @@
 //! - [`graph`]: the network, with fast lookup of links in both directions.
 //! - [`network`]: a graph with names, strengths and columns of details.
 //! - [`generate`]: networks with planted communities, for tests and benchmarks.
+//! - [`sample`]: made-up rows without links, to try things on.
 //! - [`history`]: a network at several moments, and what changed between them.
 //! - [`time`]: reading and writing dates.
 //! - [`words`]: long lists of text, in little memory.
@@ -17,6 +18,7 @@ pub mod history;
 pub mod network;
 pub mod repository;
 pub mod rng;
+pub mod sample;
 pub mod time;
 pub mod words;
 

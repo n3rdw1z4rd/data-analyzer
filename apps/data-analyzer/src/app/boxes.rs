@@ -446,6 +446,7 @@ impl Boxes {
             self.snarl.connect(OutPinId { node, output: 0 }, to);
         }
         self.snarl.connect(from, InPinId { node, input: 0 });
+        self.fit = true;
     }
 
     /// What each box for it looks for inside files.
@@ -532,6 +533,15 @@ impl Boxes {
             from != analysis
                 && (!self.has_tool(from) || before.iter().any(|&b| self.snarl[b] == step))
         })
+    }
+
+    /// The columns of text that boxes read numbers from.
+    pub fn texts_to_read(&self) -> Vec<String> {
+        let texts = self.snarl.nodes().filter_map(|step| match step {
+            Step::Values(name) if !name.is_empty() => Some(name.clone()),
+            _ => None,
+        });
+        texts.collect()
     }
 
     /// Have a box for the axes, and bring it into view.
@@ -769,7 +779,11 @@ impl App {
             self.bottom.tabs(ui);
             ui.menu_button("Add", |ui| {
                 if let Some(step) = choose_step(ui, |s| can_add(&boxes.snarl, s)) {
-                    boxes.add(step);
+                    match step {
+                        // Boxes that come after it can use the numbers.
+                        Step::Values(_) => boxes.add_first(step),
+                        step => boxes.add(step),
+                    }
                 }
             });
             let undo = ui.add_enabled(!busy && !boxes.undo.is_empty(), egui::Button::new("Undo"));
@@ -872,6 +886,8 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         if let Some(before) = go_back {
+            // They may be about numbers from a box that's back.
+            self.update_values(&ctx);
             self.apply_looks(&ctx, &before, true);
         } else if chosen != looks {
             self.apply_looks(&ctx, &chosen, false);
@@ -928,7 +944,7 @@ impl App {
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Axes | Step::Look | Step::Search(_) => TALL_BOX,
+        Step::Axes | Step::Look | Step::Search(_) | Step::Values(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
@@ -988,6 +1004,10 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         (Step::Grow(grow), "Add nodes that are linked"),
         (Step::Combine(Combine::Both), "Make one set of two"),
         (Step::Invert, "Everything that didn't come in"),
+        (
+            Step::Values(String::new()),
+            "Read the numbers in text, like x and y from Point(12.5, -3)",
+        ),
         (Step::Start(Start::Selection), "Begin with some nodes"),
         (
             Step::Show(Show::Colour([255, 215, 74])),
@@ -1020,6 +1040,7 @@ fn title(step: &Step) -> &'static str {
         Step::Grow(_) => "Follow Links",
         Step::Combine(_) => "Combine",
         Step::Invert => "Everything Else",
+        Step::Values(_) => "To Values",
         Step::Arrange => "Arrange",
         Step::Axes => "Axes and Time",
         Step::Look => "Look",
@@ -1206,6 +1227,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Axes => self.controls.axes(ui),
                 Step::Look => self.controls.look(ui),
                 Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
+                Step::Values(from) => self.controls.values(ui, from),
                 Step::Show(show) => show_result(ui, show),
             }
             match (self.outcomes.get(&node), &snarl[node]) {

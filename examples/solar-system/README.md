@@ -1,6 +1,6 @@
 # The solar system
 
-`solar-system.csv` is what the app opens with: the Sun, its planets, nine dwarf planets, their
+`solar-system.csv` is what **File > Examples > Solar System** opens: the Sun, its planets, nine dwarf planets, their
 moons, and about 3,400 asteroids and other small bodies. Each row says what the body orbits.
 
 The numbers are from NASA/JPL's Solar System Dynamics group and, for some moons, from the papers
