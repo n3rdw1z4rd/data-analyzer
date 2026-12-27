@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::words::Words;
 use crate::{Column, Graph, Network, Values};
 
 /// One moment of a network.
@@ -203,10 +204,15 @@ impl History {
     ) -> Network {
         let nodes = self.names.len();
         let column = |c: &ColumnHistory| {
+            // Text is put together first, and made compact when it's complete.
+            let mut texts = Vec::new();
             let mut values = match c.values.first().map(|v| &v.value) {
                 Some(Value::Number(_)) => Values::Number(vec![None; nodes]),
                 Some(Value::Time(_)) => Values::Time(vec![None; nodes]),
-                Some(Value::Text(_)) | None => Values::Text(vec![String::new(); nodes]),
+                Some(Value::Text(_)) | None => {
+                    texts = vec![""; nodes];
+                    Values::Text(Words::default())
+                }
             };
             // A node's values are in order, so the latest wins.
             for v in c.values.iter().filter(|v| counts(v.span)) {
@@ -214,9 +220,12 @@ impl History {
                 match (&mut values, &v.value) {
                     (Values::Number(all), Value::Number(v)) => all[n] = Some(*v),
                     (Values::Time(all), Value::Time(v)) => all[n] = Some(*v),
-                    (Values::Text(all), Value::Text(v)) => all[n].clone_from(v),
+                    (Values::Text(_), Value::Text(v)) => texts[n] = v,
                     _ => {}
                 }
+            }
+            if let Values::Text(all) = &mut values {
+                *all = texts.into_iter().collect();
             }
             Column {
                 name: c.name.clone(),
@@ -366,7 +375,7 @@ impl Recorder {
                     _ if !is_same => Some(Value::Text(column.values.show(n as u32))),
                     Values::Number(v) => v[n].map(Value::Number),
                     Values::Time(v) => v[n].map(Value::Time),
-                    Values::Text(v) => Some(Value::Text(v[n].clone())),
+                    Values::Text(v) => Some(Value::Text(v[n].to_string())),
                 };
                 let is_blank = |v: &Value| matches!(v, Value::Text(t) if t.is_empty());
                 let Some(value) = value.filter(|v| !is_blank(v)) else {
@@ -484,7 +493,7 @@ mod tests {
         );
         r.add(
             version("2"),
-            &network(&["a"], &[], Values::Text(vec!["big".into()])),
+            &network(&["a"], &[], Values::Text(vec!["big"].into())),
         );
         r.add(
             version("3"),

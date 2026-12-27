@@ -3,9 +3,12 @@
 
 use std::collections::HashSet;
 
+use rayon::prelude::*;
+
 use crate::generate::PlantedNetwork;
 use crate::graph::Graph;
 use crate::time;
+use crate::words::Words;
 
 /// Words with at most this many different values are a [`Kind::Category`].
 const MAX_CATEGORIES: usize = 500;
@@ -41,7 +44,7 @@ pub enum Values {
     /// Moments, in seconds since the start of 1970. `None` is unknown.
     Time(Vec<Option<i64>>),
     /// Words. Empty is unknown.
-    Text(Vec<String>),
+    Text(Words),
 }
 
 /// What a column is good for.
@@ -88,7 +91,7 @@ impl Values {
         match self {
             Self::Number(v) => v[node as usize].map_or(String::new(), |n| n.to_string()),
             Self::Time(v) => v[node as usize].map_or(String::new(), time::format),
-            Self::Text(v) => v[node as usize].clone(),
+            Self::Text(v) => v[node as usize].to_string(),
         }
     }
 
@@ -105,11 +108,11 @@ impl Values {
 
     /// Take some nodes' values from another column of the same type.
     pub fn copy_from(&mut self, other: &Self, nodes: &[u32]) {
-        let nodes = nodes.iter().map(|&n| n as usize);
+        let each = nodes.iter().map(|&n| n as usize);
         match (self, other) {
-            (Self::Number(to), Self::Number(from)) => nodes.for_each(|n| to[n] = from[n]),
-            (Self::Time(to), Self::Time(from)) => nodes.for_each(|n| to[n] = from[n]),
-            (Self::Text(to), Self::Text(from)) => nodes.for_each(|n| to[n].clone_from(&from[n])),
+            (Self::Number(to), Self::Number(from)) => each.for_each(|n| to[n] = from[n]),
+            (Self::Time(to), Self::Time(from)) => each.for_each(|n| to[n] = from[n]),
+            (Self::Text(to), Self::Text(from)) => to.copy_from(from, nodes),
             _ => {}
         }
     }
@@ -125,7 +128,7 @@ impl Values {
         match self {
             Self::Number(values) => blank(values, keep),
             Self::Time(values) => blank(values, keep),
-            Self::Text(values) => blank(values, keep),
+            Self::Text(values) => values.keep(keep),
         }
     }
 
@@ -143,9 +146,11 @@ impl Values {
                 (v.iter().flatten().count(), times.len())
             }
             Self::Text(v) => {
-                let words = v.iter().filter(|t| !t.is_empty());
-                let different: HashSet<&String> = words.clone().collect();
-                (words.count(), different.len())
+                let counts = v.different().iter().zip(v.counts());
+                let used = counts.filter(|(word, rows)| !word.is_empty() && *rows > 0);
+                used.fold((0, 0), |(known, words), (_, rows)| {
+                    (known + rows, words + 1)
+                })
             }
         };
         let kind = match self {
@@ -231,6 +236,13 @@ impl Network {
         Some((latitude, longitude))
     }
 
+    /// Look at every column. Takes a moment for a big network, so keep the answer.
+    pub fn summaries(&self) -> Vec<Summary> {
+        // Rust: each column on whichever core is free. The answers stay in order.
+        let columns = self.columns.par_iter();
+        columns.map(|c| c.values.summary()).collect()
+    }
+
     /// How many links a node has, in and out.
     pub fn degree(&self, node: u32) -> usize {
         self.graph.outgoing(node).len() + self.graph.incoming(node).len()
@@ -240,7 +252,11 @@ impl Network {
 impl From<PlantedNetwork> for Network {
     /// Nodes are named by number, and their community becomes a column.
     fn from(planted: PlantedNetwork) -> Self {
-        let community = planted.community.iter().map(u32::to_string).collect();
+        let community = planted
+            .community
+            .iter()
+            .map(u32::to_string)
+            .collect::<Words>();
         Self {
             names: (0..planted.graph.node_count())
                 .map(|n| n.to_string())

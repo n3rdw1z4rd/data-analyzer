@@ -13,9 +13,11 @@ use eframe::egui;
 use super::App;
 use super::analyses::{Choices, Listed, Summary};
 use super::boxes::Pick;
+use super::legend::Entry;
 use super::rule::with_commas;
 use super::searching::Searching;
 use crate::dataset::{Along, Arrangement, Dataset};
+use crate::timeline::Timeline;
 
 /// What decides the nodes' colours.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +36,7 @@ pub(super) struct Looks {
     /// What decides x, y and z, as project files say it.
     along: [String; 3],
     spread: bool,
-    time: Option<String>,
+    pub time: Option<String>,
     colour: ColourBy,
     /// A column, or the number of links.
     size: Option<String>,
@@ -46,8 +48,6 @@ pub(super) struct Looks {
 /// Something a box asked for that isn't a setting.
 #[derive(Clone, Debug)]
 pub(super) enum Wish {
-    /// A box for the axes, if there's none yet.
-    AxesBox,
     /// Layers, which have to be found first.
     FindLayers,
     /// Use a tool.
@@ -56,6 +56,16 @@ pub(super) enum Wish {
     Stop,
     /// Show everything a box found, beside the graph.
     List(Listed),
+    /// Load earlier versions of the file.
+    LoadHistory,
+    /// Play the versions, or pause.
+    PlayVersions,
+    /// How many seconds playing them takes.
+    PlayVersionsIn(f32),
+    /// Look at another version.
+    GoToVersion(usize),
+    /// Compare with a version, or stop comparing.
+    CompareWith(Option<usize>),
     /// Ask where the files are.
     ChooseSource,
     /// Select a node and go there.
@@ -69,6 +79,11 @@ pub(super) struct Controls<'a> {
     pub dataset: &'a Dataset,
     pub looks: Looks,
     pub wish: Option<Wish>,
+    /// What the colours mean, and whether to show all of them.
+    pub legend: Vec<Entry>,
+    pub legend_open: bool,
+    /// The moment being looked at.
+    pub timeline: Option<Timeline>,
     /// The tools' settings, and what they have to say.
     pub choices: Choices,
     pub summaries: HashMap<Analysis, Summary>,
@@ -88,16 +103,20 @@ enum Place {
     Links,
     Folders,
     Globe,
+    Map,
     Layers,
+    Orbits,
     Axes,
 }
 
 impl Place {
-    const ALL: [Place; 5] = [
+    const ALL: [Place; 7] = [
         Place::Links,
         Place::Folders,
         Place::Globe,
+        Place::Map,
         Place::Layers,
+        Place::Orbits,
         Place::Axes,
     ];
 
@@ -106,7 +125,9 @@ impl Place {
             Self::Links => "by links",
             Self::Folders => "by folder",
             Self::Globe => "on a globe",
+            Self::Map => "on a flat map",
             Self::Layers => "in layers",
+            Self::Orbits => "by orbit",
             Self::Axes => "along axes",
         }
     }
@@ -117,12 +138,41 @@ impl Place {
             Self::Links => (!d.draw_links.is_empty(), "There are no links"),
             Self::Layers => (d.file_links() > 0, "Needs links with a direction"),
             Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
-            Self::Globe => (d.coordinates.is_some(), "Needs latitude and longitude"),
+            Self::Globe | Self::Map => (d.coordinates.is_some(), "Needs latitude and longitude"),
+            Self::Orbits => (d.has_orbits(), "Only for planets, moons and the like"),
             Self::Axes => (true, ""),
         };
         // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`.
         can.then_some(()).ok_or(or)
     }
+}
+
+/// What puts places on Earth on a flat map, if they're known.
+fn map_along(d: &Dataset) -> Option<[Along; 3]> {
+    let column = |column| Along::Column {
+        column,
+        part: Part::Whole,
+        log: false,
+    };
+    let (latitude, longitude) = d.coordinates?;
+    Some([column(longitude), column(latitude), Along::Flat])
+}
+
+/// The first few numbers and dates, or anything else if there are none.
+fn first_along(d: &Dataset) -> [Along; 3] {
+    let columns = || d.network.columns.iter().enumerate();
+    let is_text = |values: &Values| matches!(values, Values::Text(_));
+    let has_numbers = columns().any(|(_, c)| !is_text(&c.values));
+    let mut fitting = columns().filter(|(_, c)| !has_numbers || !is_text(&c.values));
+    [(); 3].map(|()| {
+        fitting
+            .next()
+            .map_or(Along::Flat, |(column, _)| Along::Column {
+                column,
+                part: Part::Whole,
+                log: d.suits_log(column),
+            })
+    })
 }
 
 /// What makes height the layer, if layers were found and still hold.
@@ -137,21 +187,26 @@ pub(super) fn layers_along(d: &Dataset) -> Option<[Along; 3]> {
 }
 
 impl Controls<'_> {
-    /// Choosing how nodes are arranged.
-    pub fn arrange(&mut self, ui: &mut egui::Ui) {
+    /// Choosing how nodes are arranged, and what decides x, y and z if that's up to details.
+    pub fn layout(&mut self, ui: &mut egui::Ui) {
         let d = self.dataset;
-        let layers = layers_along(d).map(|along| along.map(|a| d.write_along(a)));
+        let write = |along: [Along; 3]| along.map(|a| d.write_along(a));
+        let layers = layers_along(d).map(write);
+        let map = map_along(d).map(write);
+        let is_along = |all: &Option<[String; 3]>| Some(&self.looks.along) == all.as_ref();
         let now = match self.looks.arrangement {
             Arrangement::Links => Some(Place::Links),
             Arrangement::Folders => Some(Place::Folders),
             Arrangement::Globe => Some(Place::Globe),
-            Arrangement::Axes if Some(&self.looks.along) == layers.as_ref() => Some(Place::Layers),
+            Arrangement::Orbits => Some(Place::Orbits),
+            Arrangement::Axes if is_along(&layers) => Some(Place::Layers),
+            Arrangement::Axes if is_along(&map) => Some(Place::Map),
             Arrangement::Axes => Some(Place::Axes),
             Arrangement::Scattered => None,
         };
         let mut chosen = None;
         ui.add_enabled_ui(!self.busy, |ui| {
-            egui::ComboBox::from_id_salt("arrange")
+            egui::ComboBox::from_id_salt("layout")
                 .selected_text(now.map_or("at random", Place::title))
                 .show_ui(ui, |ui| {
                     for place in Place::ALL {
@@ -171,57 +226,35 @@ impl Controls<'_> {
             Some(Place::Links) => looks.arrangement = Arrangement::Links,
             Some(Place::Folders) => looks.arrangement = Arrangement::Folders,
             Some(Place::Globe) => looks.arrangement = Arrangement::Globe,
+            Some(Place::Orbits) => looks.arrangement = Arrangement::Orbits,
             Some(Place::Layers) => match layers {
                 Some(along) => (looks.arrangement, looks.along) = (Arrangement::Axes, along),
                 None => self.wish = Some(Wish::FindLayers),
             },
-            // Which axes is up to the other box.
-            Some(Place::Axes) => self.wish = Some(Wish::AxesBox),
-        }
-    }
-
-    /// Choosing what decides x, y, z and time.
-    pub fn axes(&mut self, ui: &mut egui::Ui) {
-        let d = self.dataset;
-        ui.add_enabled_ui(!self.busy, |ui| {
-            let looks = &mut self.looks;
-            let before = looks.along.clone();
-            for (i, name) in ["x", "y", "z"].iter().enumerate() {
-                let mut along = d.read_along(&looks.along[i]);
-                ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i));
-                looks.along[i] = d.write_along(along);
-            }
-            let mut is_changed = looks.along != before;
-            // With versions, going through those is what time is.
-            if d.several_versions().is_none() {
-                ui.horizontal(|ui| time_choice(ui, d, &mut looks.time));
-            }
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut looks.spread, "pull apart")
-                    .on_hover_text("Moves nodes at the same spot a little away from each other");
-                if let Some((lat, lon)) = d.coordinates
-                    && ui.button("Flat map").clicked()
-                {
-                    let column = |column| Along::Column {
-                        column,
-                        part: Part::Whole,
-                        log: false,
-                    };
-                    let along = [column(lon), column(lat), Along::Flat];
-                    looks.along = along.map(|a| d.write_along(a));
-                    is_changed = true;
+            Some(Place::Map) => {
+                if let Some(along) = map {
+                    (looks.arrangement, looks.along) = (Arrangement::Axes, along);
                 }
-            });
-            if is_changed {
+            }
+            Some(Place::Axes) => {
+                // Something to begin with, if no column was ever chosen.
+                let along = [0, 1, 2].map(|i| d.read_along(&looks.along[i]));
+                if !along.iter().any(|a| matches!(a, Along::Column { .. })) {
+                    looks.along = write(first_along(d));
+                }
                 looks.arrangement = Arrangement::Axes;
             }
-        });
+        }
+        if looks.arrangement == Arrangement::Axes {
+            ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
+        }
     }
 
     /// Choosing colours, sizes and which links to draw.
     pub fn look(&mut self, ui: &mut egui::Ui) {
         let d = self.dataset;
         ui.horizontal(|ui| colour_choice(ui, d, &mut self.looks.colour));
+        self.legend(ui);
         ui.horizontal(|ui| size_choice(ui, d, &mut self.looks.size));
         if let Some(wires) = &mut self.looks.wires {
             ui.add_enabled_ui(!self.busy, |ui| {
@@ -296,6 +329,7 @@ impl App {
                 Arrangement::Folders if d.files.is_some() => self.arrange_in_folders(),
                 Arrangement::Folders => {}
                 Arrangement::Globe => self.arrange_on_globe(),
+                Arrangement::Orbits => self.arrange_on_orbits(),
                 Arrangement::Scattered => self.scatter(),
                 Arrangement::Axes => self.arrange_on_axes(ctx, along),
             }
@@ -345,22 +379,9 @@ impl App {
         self.recolour();
     }
 
-    /// The legend's own way to choose colours, the same as in the box.
-    pub(super) fn legend_colour(&mut self, ui: &mut egui::Ui) {
-        let (Some(d), Some(looks)) = (&self.dataset, self.looks()) else {
-            return;
-        };
-        let mut chosen = looks.colour.clone();
-        colour_choice(ui, d, &mut chosen);
-        if chosen != looks.colour {
-            self.colour_by(&chosen);
-        }
-    }
-
     /// Do what a box asked for.
-    pub(super) fn grant(&mut self, wish: Wish) {
+    pub(super) fn grant(&mut self, ctx: &egui::Context, wish: Wish) {
         match wish {
-            Wish::AxesBox => self.boxes.add_axes(),
             Wish::FindLayers => {
                 self.analyses.wants_layers = true;
                 self.ask_for(Analysis::Dependencies);
@@ -371,6 +392,15 @@ impl App {
                 let is_open = self.analyses.listed == Some(listed);
                 self.analyses.listed = (!is_open).then_some(listed);
             }
+            Wish::LoadHistory => self.load_history(ctx),
+            Wish::PlayVersions => self.play_versions(),
+            Wish::PlayVersionsIn(seconds) => {
+                if let Some(v) = self.dataset.as_mut().and_then(|d| d.versions.as_mut()) {
+                    v.duration = seconds;
+                }
+            }
+            Wish::GoToVersion(version) => self.choose_version(version),
+            Wish::CompareWith(base) => self.compare_with(base),
             Wish::ChooseSource => self.choose_source(),
             Wish::GoTo(node) => self.go_to(node),
             Wish::Pick(pick) => self.boxes.pick(&pick),
@@ -441,21 +471,15 @@ fn wires_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Wires) {
         });
 }
 
-/// The column used as time.
-fn time_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
-    egui::ComboBox::from_id_salt("time")
-        .width(170.0)
-        .truncate()
-        .selected_text(chosen.clone().unwrap_or("not used".into()))
-        .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, None, "not used");
-            for column in &d.network.columns {
-                if !matches!(column.values, Values::Text(_)) {
-                    ui.selectable_value(chosen, Some(column.name.clone()), &column.name);
-                }
-            }
-        });
-    ui.label("time");
+/// Choosing what decides x, y and z.
+fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
+    for (i, name) in ["x", "y", "z"].iter().enumerate() {
+        let mut along = d.read_along(&looks.along[i]);
+        ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i));
+        looks.along[i] = d.write_along(along);
+    }
+    ui.checkbox(&mut looks.spread, "pull apart")
+        .on_hover_text("Moves nodes at the same spot a little away from each other");
 }
 
 /// A picker for what decides one axis.
@@ -468,8 +492,6 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
         }
     };
     let shown = match *choice {
-        _ if d.arrangement == Arrangement::Globe => "on a globe".into(),
-        _ if d.arrangement == Arrangement::Scattered => "at random".into(),
         Along::Flat => "flat".into(),
         Along::Links => "from links".into(),
         Along::Column { column, part, .. } => title(column, part),
@@ -513,7 +535,6 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
         *choice = picked;
     }
     if let Along::Column { column, log, .. } = choice
-        && d.arrangement == Arrangement::Axes
         && matches!(d.network.columns[*column].values, Values::Number(_))
     {
         ui.checkbox(log, "log")

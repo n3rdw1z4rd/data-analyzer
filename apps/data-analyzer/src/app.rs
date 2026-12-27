@@ -23,8 +23,10 @@ mod compare;
 mod container;
 mod files;
 mod finding;
+mod fourth;
 mod keys;
 mod layers;
+mod legend;
 mod looks;
 mod matching;
 mod menu;
@@ -36,6 +38,7 @@ mod rule;
 mod searching;
 mod several;
 mod unsaved;
+pub mod values;
 mod versions;
 mod view;
 mod windows;
@@ -46,6 +49,7 @@ use std::time::Instant;
 
 use da_core::generate::Planted;
 use da_core::repository::Wires;
+use da_core::sample::Sample;
 use da_render::{FrameInput, MARKED, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
@@ -74,7 +78,7 @@ pub struct App {
     machine: String,
 
     /// Settings for generating a sample.
-    planted: Planted,
+    sample: Sample,
     loading: Option<Job<Dataset>>,
     /// The file or folder being opened, to remember once it's open.
     opening: Option<PathBuf>,
@@ -151,7 +155,6 @@ pub struct App {
     sight: view::Sight,
     bottom: bottom::Bottom,
     boxes: boxes::Boxes,
-    show_legend: bool,
     /// The legend shows every colour, not only the main ones.
     legend_open: bool,
     card: card::Card,
@@ -202,13 +205,17 @@ pub struct App {
     report: Option<String>,
 }
 
+/// Where a project says what names are called, if that's not just "name".
+const NAMES_ARE: &str = "names are";
+
 impl App {
     /// Open with a file or a generated network, and measure drawing speed if
     /// asked.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         mut files: Vec<PathBuf>,
-        planted: Planted,
+        sample: Sample,
+        planted: Option<Planted>,
         bench: bool,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let gpu = cc
@@ -234,7 +241,7 @@ impl App {
             ),
             gpu,
             renderer,
-            planted: planted.clone(),
+            sample: sample.clone(),
             loading: None,
             opening: None,
             recent: Recent::load(),
@@ -283,7 +290,6 @@ impl App {
                 fills: false,
             },
             boxes: boxes::Boxes::default(),
-            show_legend: true,
             legend_open: false,
             card: card::Card::default(),
             show_files: true,
@@ -315,7 +321,7 @@ impl App {
             report: None,
         };
         let source = match files.len() {
-            0 => Source::Generate(planted),
+            0 => planted.map_or(Source::Sample(sample), Source::Generate),
             1 => Source::File(files.remove(0)),
             _ => Source::Versions(files),
         };
@@ -351,6 +357,8 @@ impl App {
                 }
                 Source::Versions(_) => format!("Can't open those files: {e}"),
                 Source::Generate(_) => format!("Can't generate that: {e}"),
+                Source::Sample(_) => format!("Can't make up a sample: {e}"),
+                Source::SolarSystem => format!("Can't open the solar system: {e}"),
             })
         }));
     }
@@ -472,6 +480,10 @@ impl App {
                 put("size by", d.network.columns[column].name.clone());
             }
             self.matching.save(&mut put);
+            values::save(&d.extracted, &mut put);
+            if let Some(table) = self.table.as_ref().filter(|t| t.names_title != "name") {
+                put(NAMES_ARE, table.names_title.clone());
+            }
             put(UNDIRECTED, d.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
             if let Some(files) = &d.files {
@@ -632,6 +644,9 @@ impl App {
             dataset.rule.is_some() || !dataset.has_direction(),
         );
         table.absent.clone_from(&dataset.absent);
+        if let Some(title) = dataset.view.get(NAMES_ARE) {
+            table.names_title.clone_from(title);
+        }
         table.update(&dataset.network);
         self.renderer.set_network(
             &self.gpu.device,
@@ -679,6 +694,12 @@ impl App {
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
+        if dataset.several_versions().is_some() {
+            // That's where to go through them.
+            self.boxes.add_fourth_axis();
+            self.boxes.make_room(&da_analysis::filter::Step::FourthAxis);
+            self.boxes.settle();
+        }
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
@@ -917,6 +938,7 @@ impl eframe::App for App {
         }
 
         self.update_searches(&ctx);
+        self.update_values(&ctx);
         self.update_boxes();
         self.refresh_analyses(&ctx);
         self.notice_changes(&ctx);
@@ -931,6 +953,7 @@ impl eframe::App for App {
         // wide as the window, and the ones at the sides end where they begin.
         let fills = self.bottom.shown && self.bottom.fills && !measuring;
         if self.bottom.shown && !fills && !measuring {
+            let id = ui.scope_id().with_salt(egui::IdSalt::new("table"));
             egui::Panel::bottom("table")
                 .resizable(true)
                 // Room for the search, the headings and a row or two.
@@ -942,6 +965,7 @@ impl eframe::App for App {
                     ui.set_min_height(ui.available_height());
                     self.bottom_contents(ui);
                 });
+            split_in_half(&ctx, id);
         }
         if measuring {
             egui::Panel::left("speed")
@@ -993,6 +1017,19 @@ impl eframe::App for App {
     /// On a Mac, Command+Q gets here without the window being asked to close.
     fn on_exit(&mut self) {
         self.rescue_changes();
+    }
+}
+
+/// Double-clicking the line above the bottom panel puts it halfway up the window.
+fn split_in_half(ctx: &egui::Context, panel: egui::Id) {
+    // As egui names a panel's edge.
+    let line = ctx.read_response(panel.with("__resize"));
+    if line.is_some_and(|line| line.double_clicked())
+        && let Some(mut state) = egui::PanelState::load(ctx, panel)
+    {
+        state.outer_rect.min.y = ctx.content_rect().center().y;
+        ctx.data_mut(|data| data.insert_persisted(panel, state));
+        ctx.request_repaint();
     }
 }
 

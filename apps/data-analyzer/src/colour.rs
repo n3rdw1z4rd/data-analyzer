@@ -59,14 +59,9 @@ pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
         let Values::Text(values) = &network.columns[i].values else {
             return false;
         };
-        let mut counts: HashMap<&str, usize> = HashMap::new();
-        for value in values.iter().filter(|v| !v.is_empty()) {
-            *counts.entry(value).or_default() += 1;
-        }
-        counts
-            .values()
-            .max()
-            .is_some_and(|most| most * 2 < values.len())
+        let used = values.commonest();
+        used.first()
+            .is_some_and(|(_, most)| most * 2 < values.len())
     };
     let varied = groups.iter().copied().find(|&i| is_varied(i));
     varied.or(groups.first().copied())
@@ -85,6 +80,8 @@ pub struct Colouring {
     pub others: bool,
     /// Each node's place in `groups`, or one past the end.
     group: Vec<u8>,
+    /// Each node's colour, if the column itself has colours.
+    own: Vec<[u8; 3]>,
 }
 
 impl Colouring {
@@ -100,26 +97,29 @@ impl Colouring {
                 ..Self::default()
             };
         };
-        let mut counts: HashMap<&str, u32> = HashMap::new();
-        for value in values.iter().filter(|v| !v.is_empty()) {
-            *counts.entry(value).or_default() += 1;
+        let own: Option<Vec<[u8; 3]>> = values.different().iter().map(read_colour).collect();
+        // Nothing but blanks aren't colours.
+        if let Some(own) = own.filter(|_| values.different().iter().any(|v| !v.is_empty())) {
+            let places = values.places().iter();
+            return Self {
+                column,
+                group: vec![0; network.names.len()],
+                own: places.map(|&place| own[place as usize]).collect(),
+                ..Self::default()
+            };
         }
-        // Sorted, because a HashMap's own order changes from run to run.
-        let mut common: Vec<(&str, u32)> = counts.into_iter().collect();
-        common.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let mut common = values.commonest();
         common.truncate(COLOURS.len());
         let place: HashMap<&str, u8> = common.iter().map(|c| c.0).zip(0..).collect();
         let other = common.len() as u8;
-        let group: Vec<u8> = values
-            .iter()
-            .map(|v| place.get(v.as_str()).copied().unwrap_or(other))
-            .collect();
+        let group = values.map(|v| place.get(v).copied().unwrap_or(other));
         Self {
             column,
             by_change: false,
             groups: common.iter().map(|c| c.0.to_string()).collect(),
             others: group.contains(&other),
             group,
+            own: Vec::new(),
         }
     }
 
@@ -146,6 +146,7 @@ impl Colouring {
             groups: CHANGES.map(String::from).to_vec(),
             others: true,
             group,
+            own: Vec::new(),
         }
     }
 
@@ -156,13 +157,15 @@ impl Colouring {
 
     /// The nodes have other values now. What each colour stands for stays.
     pub fn follow(&mut self, network: &Network) {
+        if !self.own.is_empty() {
+            return;
+        }
         let Some(Values::Text(values)) = self.column.map(|c| &network.columns[c].values) else {
             return;
         };
         let place: HashMap<&str, u8> = self.groups.iter().map(String::as_str).zip(0..).collect();
         let other = self.groups.len() as u8;
-        let group = |v: &String| place.get(v.as_str()).copied().unwrap_or(other);
-        self.group = values.iter().map(group).collect();
+        self.group = values.map(|v| place.get(v).copied().unwrap_or(other));
     }
 
     /// A node's place in `groups`; past the end if it has no colour of its own.
@@ -172,7 +175,8 @@ impl Colouring {
 
     /// A node's colour.
     pub fn of(&self, node: u32) -> [u8; 3] {
-        self.of_group(self.group_of(node))
+        let own = self.own.get(node as usize).copied();
+        own.unwrap_or_else(|| self.of_group(self.group_of(node)))
     }
 
     /// The colour of one of `groups`; past the end is grey.
@@ -183,6 +187,20 @@ impl Colouring {
             OTHER
         }
     }
+}
+
+/// A colour written as six hexadecimal digits, perhaps after a `#`. Blank is grey.
+fn read_colour(text: &str) -> Option<[u8; 3]> {
+    if text.is_empty() {
+        return Some(OTHER);
+    }
+    let digits = text.strip_prefix('#').unwrap_or(text);
+    // The next step would allow a sign, too.
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some([r, g, b])
 }
 
 /// A dot in a colour.
@@ -223,6 +241,18 @@ mod tests {
     }
 
     #[test]
+    fn colours_can_be_in_the_data() {
+        let c = Colouring::new(&network(&["ff8000", "#0000Ff", "", "ff8000"]), Some(0));
+        assert_eq!(c.of(0), [255, 128, 0]);
+        assert_eq!((c.of(1), c.of(2)), ([0, 0, 255], OTHER));
+        assert!(c.groups.is_empty() && !c.others);
+        // One word that isn't a colour makes it ordinary text.
+        let c = Colouring::new(&network(&["ff8000", "orange"]), Some(0));
+        assert_eq!(c.groups.len(), 2);
+        assert_eq!(Colouring::new(&network(&["", ""]), Some(0)).own.len(), 0);
+    }
+
+    #[test]
     fn too_many_values_share_grey() {
         let values: Vec<String> = (0..30).map(|i| format!("{i:02}")).collect();
         let values: Vec<&str> = values.iter().map(String::as_str).collect();
@@ -239,21 +269,18 @@ mod tests {
             .map(String::from)
             .to_vec();
         let best = |net: &Network| {
-            let summaries: Vec<_> = net.columns.iter().map(|c| c.values.summary()).collect();
+            let summaries = net.summaries();
             best_column(net, &summaries)
         };
         assert_eq!(best(&net), Some(0), "all there is");
         net.columns.push(Column {
             name: "shape".into(),
-            values: Values::Text(kinds),
+            values: Values::Text(kinds.into()),
         });
         assert_eq!(best(&net), Some(0), "half in one group is still too many");
-        net.columns[1].values = Values::Text(
-            ["disc", "disc", "light", "light", "ring", "ring"]
-                .map(String::from)
-                .to_vec(),
-        );
-        net.columns[0].values = Values::Text(["us"; 6].map(String::from).to_vec());
+        net.columns[1].values =
+            Values::Text(vec!["disc", "disc", "light", "light", "ring", "ring"].into());
+        net.columns[0].values = Values::Text(vec!["us"; 6].into());
         assert_eq!(best(&net), Some(1), "more varied");
         assert_eq!(best(&network(&["a", "b", "c", "d"])), None, "no groups");
     }

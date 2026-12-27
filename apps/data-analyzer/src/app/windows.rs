@@ -19,7 +19,7 @@ impl Window {
     pub fn title(self) -> &'static str {
         match self {
             Window::Settings => "Settings",
-            Window::Sample => "Generate a Sample",
+            Window::Sample => "Generate Sample Data",
             Window::Controls => "Mouse and Keys",
         }
     }
@@ -84,7 +84,7 @@ fn controls(ui: &mut egui::Ui) {
         ("Esc".into(), "clear the selection"),
         ("Left and right arrow".into(), "go to another version"),
         (
-            "Shift-click on the timeline".into(),
+            "Shift-click on the bars".into(),
             "choose which to compare with",
         ),
     ];

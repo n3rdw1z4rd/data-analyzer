@@ -76,7 +76,7 @@ impl Groups {
             outdated: false,
             list: Vec::new(),
         };
-        let summaries: Vec<Summary> = network.columns.iter().map(|c| c.values.summary()).collect();
+        let summaries = network.summaries();
         groups.describe(network, &summaries);
         groups
     }
@@ -98,8 +98,7 @@ impl Groups {
             *sum += sure.unwrap_or(0.0);
         }
         let number: BTreeMap<&str, u32> = found.keys().copied().zip(0..).collect();
-        let of = names.iter().map(|n| number.get(n.as_str()).copied());
-        let of: Vec<u32> = of.map(|c| c.unwrap_or(NONE)).collect();
+        let of = names.map(|n| number.get(n).copied().unwrap_or(NONE));
         let skip = [self.column, self.certainty];
         let shared = typical(network, summaries, &of, found.len(), &skip);
         let group = |((&name, &(size, sum)), shared): ((&&str, &(u32, f64)), _)| Group {
@@ -204,7 +203,7 @@ mod tests {
             vec![1.0; 7],
             vec![Column {
                 name: "side".into(),
-                values: Values::Text(sides.map(String::from).into()),
+                values: Values::Text(sides.to_vec().into()),
             }],
         )
         .unwrap();
@@ -265,7 +264,7 @@ mod tests {
         groups.save(&n, |name, value| {
             view.insert(name.to_string(), value);
         });
-        let summaries: Vec<Summary> = n.columns.iter().map(|c| c.values.summary()).collect();
+        let summaries = n.summaries();
         let read = |view: &BTreeMap<_, _>| Groups::restore(&n, &summaries, view);
         assert_eq!(read(&view), Some(groups));
         assert_eq!(read(&BTreeMap::new()), None);

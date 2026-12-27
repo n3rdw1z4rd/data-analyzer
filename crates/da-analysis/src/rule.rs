@@ -135,8 +135,9 @@ impl Ready {
         match field.source {
             Source::Column(column) => match values(column) {
                 Values::Text(v) => {
-                    let words = v.iter().map(|t| t.trim().to_lowercase());
-                    Self::Same(number_off(words.map(|w| Some(w).filter(|w| !w.is_empty()))))
+                    let words = v.different().iter().map(|t| t.trim().to_lowercase());
+                    let number = number_off(words.map(|w| Some(w).filter(|w| !w.is_empty())));
+                    Self::Same(v.places().iter().map(|&w| number[w as usize]).collect())
                 }
                 Values::Number(v) => Self::near(v.clone(), field.within),
                 Values::Time(v) => {
@@ -643,7 +644,7 @@ mod tests {
 
     #[test]
     fn keeps_other_links_and_does_not_double_them() {
-        let mut n = network(vec![Values::Text(vec!["a".into(); 3])]);
+        let mut n = network(vec![Values::Text(vec!["a"; 3].into())]);
         n.graph = Graph::new(3, vec![[2, 0], [0, 1]]).unwrap();
         n.strength = vec![5.0, 6.0];
         let rule = [field(Source::Column(0), Unit::Words, 0.0)];
@@ -663,7 +664,7 @@ mod tests {
     fn refuses_huge_numbers_of_links_quickly() {
         let n = 100_000;
         let network = network(vec![
-            Values::Text(vec!["same".into(); n]),
+            Values::Text(vec!["same"; n].into()),
             Values::Number((0..n).map(|i| Some(i as f64)).collect()),
             Values::Number(vec![Some(10.0); n]),
             Values::Number(vec![Some(20.0); n]),

@@ -540,7 +540,7 @@ mod tests {
     use super::*;
 
     fn example() -> (Dataset, Matching) {
-        let words = |v: [&str; 5]| Values::Text(v.map(String::from).to_vec());
+        let words = |v: [&str; 5]| Values::Text(v.to_vec().into());
         let column = |name: &str, values| Column {
             name: name.into(),
             values,

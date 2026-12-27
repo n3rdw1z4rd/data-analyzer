@@ -78,16 +78,25 @@ pub enum Step {
     Combine(Combine),
     /// Everything that didn't come in.
     Invert,
-    /// Where the app shows how nodes are arranged. Nodes just pass through.
-    Arrange,
-    /// Where the app shows what decides the axes and time. Nodes just pass through.
-    Axes,
+    /// Where the app shows how nodes are arranged, and what decides x, y and z. Nodes just
+    /// pass through.
+    // Rust: projects saved before it got this name still say "Arrange".
+    #[serde(rename = "Arrange")]
+    Layout,
+    /// Where the app shows what to play through, such as time. Nodes just pass through.
+    #[serde(rename = "Axes")]
+    FourthAxis,
     /// Where the app shows colours, sizes and which links it draws. Nodes just pass
     /// through.
     Look,
     /// Where the app looks for something among the nodes, and says what it found. They
     /// just pass through, with what was found as new details.
     Analyze(Analysis),
+    /// Where the app reads numbers out of the text in this column. Nodes just pass
+    /// through, with the numbers as new details.
+    Values(String),
+    /// The same for dates and times.
+    Times(String),
     /// The end: do something with the nodes.
     Show(Show),
 }
@@ -294,12 +303,12 @@ impl Step {
 
     /// Whether it's only a place for settings, which are the same for every node.
     pub fn is_settings(&self) -> bool {
-        matches!(self, Self::Arrange | Self::Axes | Self::Look)
+        matches!(self, Self::Layout | Self::FourthAxis | Self::Look)
     }
 
     /// Whether everything that comes in goes out again.
     pub fn is_passing(&self) -> bool {
-        self.is_settings() || matches!(self, Self::Analyze(_))
+        self.is_settings() || matches!(self, Self::Analyze(_) | Self::Values(_) | Self::Times(_))
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
@@ -393,7 +402,7 @@ impl Filter {
             }
         }
         let arrange = self.boxes.len();
-        for (step, right) in [(Step::Arrange, 240.0), (Step::Look, 480.0)] {
+        for (step, right) in [(Step::Layout, 240.0), (Step::Look, 480.0)] {
             let at = [x + right, y];
             self.boxes.push(Placed::new(at, step));
         }
@@ -641,9 +650,12 @@ impl Step {
                 let rest = nodes.iter().zip(world.absent);
                 Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
             }
-            Self::Arrange | Self::Axes | Self::Look | Self::Analyze(_) => {
-                Ok(first.unwrap_or_else(everything))
-            }
+            Self::Layout
+            | Self::FourthAxis
+            | Self::Look
+            | Self::Analyze(_)
+            | Self::Values(_)
+            | Self::Times(_) => Ok(first.unwrap_or_else(everything)),
             Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),
         }
     }
@@ -684,7 +696,7 @@ impl Where {
         };
         let values = match &self.field {
             Field::Name => {
-                let fits = self.text_test(&network.names, &wanted);
+                let fits = self.text_test(network.names.iter().map(String::as_str), &wanted);
                 keep(&|i| fits(&network.names[i]));
                 return Ok(nodes);
             }
@@ -700,8 +712,8 @@ impl Where {
         };
         match values {
             Values::Text(values) => {
-                let fits = self.text_test(values, &wanted);
-                keep(&|i| fits(&values[i]));
+                let passes = values.map(self.text_test(values.different().iter(), &wanted));
+                keep(&|i| passes[i]);
             }
             Values::Number(values) => {
                 let number = read_number(&wanted, self.test)?;
@@ -720,12 +732,16 @@ impl Where {
     }
 
     /// The test for texts, given all of them.
-    fn text_test(&self, texts: &[String], wanted: &str) -> impl Fn(&str) -> bool {
+    fn text_test<'a>(
+        &self,
+        mut texts: impl Iterator<Item = &'a str>,
+        wanted: &str,
+    ) -> impl Fn(&str) -> bool {
         // On some systems "Docs" and "docs" are two folders. Whoever picks one from a
         // list should get that one.
         let exact = self.value.trim();
-        let is_exact = matches!(self.test, Test::Is | Test::Within)
-            && texts.iter().any(|t| self.fits_text(t, exact));
+        let is_exact =
+            matches!(self.test, Test::Is | Test::Within) && texts.any(|t| self.fits_text(t, exact));
         move |text| match is_exact {
             true => self.fits_text(text, exact),
             false => self.fits_text(&text.to_lowercase(), wanted),
@@ -877,11 +893,7 @@ mod tests {
             columns: vec![
                 column(
                     "kind",
-                    Values::Text(
-                        ["Code", "code", "code", "test", ""]
-                            .map(String::from)
-                            .to_vec(),
-                    ),
+                    Values::Text(vec!["Code", "code", "code", "test", ""].into()),
                 ),
                 column(
                     "lines",
@@ -1020,7 +1032,7 @@ mod tests {
     fn finds_what_is_inside_a_folder() {
         let folders = ["src", "src/ui", "src-old", "Src/ui", "(top)"].map(String::from);
         let mut network = network();
-        network.columns[0].values = Values::Text(folders.to_vec());
+        network.columns[0].values = Values::Text(folders.to_vec().into());
         let world = world(&network);
         let run = |test, value| run(&[Step::Where(column("kind", test, value))], &world);
         assert_eq!(run(Test::Within, "src"), Ok(vec![0, 1]));

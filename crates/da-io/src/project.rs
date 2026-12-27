@@ -7,7 +7,7 @@ use std::path::Path;
 
 use da_core::history::{ColumnHistory, LinkSpan, NodeSpan, Span, Value, ValueSpan, Version};
 use da_core::repository::{Commit, Repository};
-use da_core::{Column, Graph, History, Network, Values};
+use da_core::{Column, Graph, History, Network, Values, Words};
 use rusqlite::{Connection, OpenFlags, params};
 
 /// Marks the file as ours: "DANT" in ASCII.
@@ -433,10 +433,15 @@ fn read(db: &Connection) -> rusqlite::Result<Result<Project, String>> {
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
+        // Text is read first, and made compact when it's complete.
+        let mut texts = Vec::new();
         let mut values = match row.get::<_, String>(2)?.as_str() {
             "number" => Values::Number(vec![None; names.len()]),
             "time" => Values::Time(vec![None; names.len()]),
-            "text" => Values::Text(vec![String::new(); names.len()]),
+            "text" => {
+                texts = vec![String::new(); names.len()];
+                Values::Text(Words::default())
+            }
             other => return Ok(Err(format!("a column has the unknown type {other:?}"))),
         };
         let mut found = details.query([id])?;
@@ -448,8 +453,11 @@ fn read(db: &Connection) -> rusqlite::Result<Result<Project, String>> {
             match &mut values {
                 Values::Number(v) => v[node as usize] = Some(detail.get(1)?),
                 Values::Time(v) => v[node as usize] = Some(detail.get(1)?),
-                Values::Text(v) => v[node as usize] = detail.get(1)?,
+                Values::Text(_) => texts[node as usize] = detail.get(1)?,
             }
+        }
+        if let Values::Text(all) = &mut values {
+            *all = texts.into();
         }
         let name = row.get(1)?;
         columns.push(Column { name, values });
@@ -513,10 +521,7 @@ mod tests {
             vec![
                 column("age", Values::Number(vec![Some(0.1), None, Some(-3.0)])),
                 column("seen", Values::Time(vec![None, Some(-5), Some(i64::MAX)])),
-                column(
-                    "kind",
-                    Values::Text(vec!["x".into(), String::new(), "y".into()]),
-                ),
+                column("kind", Values::Text(vec!["x", "", "y"].into())),
             ],
         )
         .unwrap();

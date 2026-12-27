@@ -31,7 +31,7 @@ on the same build and data gives the same answer.
 | Project file | SQLite | One file, safe writes, simple migrations |
 | Import | CSV and TSV tables of links or of nodes with details, GraphML, GEXF and JSON networks, `Cargo.lock` and repositories. Later: Excel, JSON lists, SQLite, Parquet | Covers general data and the first dataset |
 
-Left out until something needs them: DuckDB (if filtering gets slow), GPU layout
+Left out until something needs them: DuckDB (see [Large tables](#large-tables)), GPU layout
 (if the CPU layout misses its target), a web build, live data, multi-user work.
 
 ### Versions (checked 2026-12-24)
@@ -282,6 +282,8 @@ Real data often has no links. Finding them comes before analysing them.
      tool works on whatever is wired into it, and a project keeps how it got its results.
      - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
        legend that chooses the colours, and names only for nodes that can be seen.
+     - **Done:** the legend and the timeline are in the **Look** and **4th Axis** boxes.
+     - Next: files and folders in a box too, and the node graph beside the 3D view instead of below it.
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
        filtered by.
      - **Done:** boxes for arranging, axes and time, and looks, instead of the bar and a menu. Their
@@ -304,12 +306,48 @@ Real data often has no links. Finding them comes before analysing them.
 7. Later: reports on whatever is selected or passes the node graph, for any kind of data.
 8. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
 
+## Before milestone 6: the node graph in charge
+
+If you see it, a box put it there. Until now the graph has mostly been a filter over a network that
+was there already. Instead, nodes, links and details travel along the wires, and the 3D view, the
+cards and the table show what reaches **Result**.
+
+1. **Done:** large tables, since those are what will travel. See below.
+2. A box for the data, which gives only its rows. Every link comes from a box, several of which can work
+   side by side, and a node's card says which box made a link.
+3. The table shows the name first, then the data's own columns, then what boxes worked out, marked with
+   the box. Rows have the colour that the graph gives their node.
+4. **Folder**, **Git** or another history, and languages such as **Rust** and **TypeScript** as boxes of
+   their own. A folder gives files, a history adds who changed what and when, and a language adds
+   imports. They use the same interface that plugins will.
+5. **Done:** new sample data to open with instead of the random network: rows of numbers and text without
+   links, with 42 as the default seed. The solar system is under **File > Examples**. Its links come from
+   its `orbits` column when it opens. They move to a box with step 2.
+   - **Done:** boxes that read numbers and times out of text, like x and y from `Point(12.5, -3)`.
+6. A whole database, with a box for each table and links from its foreign keys. Then boxes that fetch
+   from web APIs.
+
+### Large tables
+
+Tried on 2026-12-27 with 1,400,000 made-up asteroids of 14 columns, 173 MB as CSV, on the build
+machine with four cores:
+
+| | Before | Now | DuckDB 1.20001.0 |
+|---|---|---|---|
+| Open the file | 7.3 s | 2.2 s | 1.5 s |
+| Memory afterwards | 985 MB | 324 MB | 294 MB |
+| Keep one of nine classes | 55 ms | 2 ms | not measured alone |
+| Search the names | 63 ms | 68 ms | 19 ms |
+
+Every different text is kept once now, and rows have its number. That comes close enough to DuckDB
+to do without it: building it took 17 minutes, and a program with little else in it is 56 MB. It's
+still the candidate for SQL, and for data that doesn't fit in memory.
+
 ## Milestone 6: for data analysts
 
 After the boxes, because most of this is boxes too.
 
-1. **Everyday formats:** Excel and SQLite are **done**. Next are JSON lists, Parquet and Arrow, and a
-   whole database as one network, with its foreign keys as links.
+1. **Everyday formats:** Excel and SQLite are **done**. Next are JSON lists, Parquet and Arrow.
 2. **Statistics packages:** data files from SAS, SPSS and Stata, with the labels they give to
    values. Not running SAS programs: that would mean rebuilding a language.
 3. **Preparing data:** join tables, group, total, pivot, and fix types and gaps. Each is a box, so a
@@ -326,7 +364,7 @@ After the boxes, because most of this is boxes too.
 2. Then WebSockets, Kafka and MQTT.
 
 New nodes have to appear without moving the others much, old ones have to leave so that memory
-doesn't run out, and analyses have to keep up without starting over. The Timeline tab can hold a
+doesn't run out, and analyses have to keep up without starting over. The 4th Axis box can hold a
 stream still and go back in it.
 
 ## Milestones

@@ -35,7 +35,7 @@ impl Default for Planted {
             links: 500_000,
             communities: 40,
             internal_percent: 85,
-            seed: 1,
+            seed: 42,
         }
     }
 }
@@ -217,6 +217,7 @@ mod tests {
             nodes: 2_000,
             links: 10_000,
             communities: 12,
+            seed: 1,
             ..Planted::default()
         }
     }

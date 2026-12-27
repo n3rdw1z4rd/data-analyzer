@@ -195,7 +195,12 @@ impl Builder {
                 number += 1;
             }
             columns.push(Column {
-                values: recognise(&name, "node", details.cells, &mut self.problems),
+                values: recognise(
+                    &name,
+                    "node",
+                    &details.cells.iter().collect(),
+                    &mut self.problems,
+                ),
                 name,
             });
         }

@@ -1,6 +1,7 @@
 //! What the panels and the card about a node have in them.
 
 use da_core::Kind;
+use da_core::sample::MOST_ROWS;
 use da_io::{Rows, TableChoice};
 use eframe::egui;
 
@@ -261,28 +262,22 @@ impl App {
         }
     }
 
-    /// Making a network up, to try things on.
+    /// Making up rows, to try things on.
     pub(super) fn sample_section(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(!self.busy(), |ui| {
-            let p = &mut self.planted;
+            let sample = &mut self.sample;
             egui::Grid::new("sample").num_columns(2).show(ui, |ui| {
-                ui.label("Nodes");
-                let nodes = egui::DragValue::new(&mut p.nodes);
-                ui.add(nodes.range(1..=1_000_000).speed(500));
-                ui.end_row();
-                ui.label("Links");
-                let links = egui::DragValue::new(&mut p.links);
-                ui.add(links.range(0..=5_000_000).speed(2_000));
-                ui.end_row();
-                ui.label("Communities");
-                ui.add(egui::DragValue::new(&mut p.communities).range(1..=1_000));
+                ui.label("Rows");
+                let rows = egui::DragValue::new(&mut sample.rows);
+                ui.add(rows.range(1..=MOST_ROWS).speed(50));
                 ui.end_row();
                 ui.label("Seed");
-                ui.add(egui::DragValue::new(&mut p.seed));
+                ui.add(egui::DragValue::new(&mut sample.seed))
+                    .on_hover_text("The same seed always gives the same rows");
                 ui.end_row();
             });
             if ui.button("Generate").clicked() {
-                let source = Source::Generate(self.planted.clone());
+                let source = Source::Sample(self.sample.clone());
                 self.load(&ui.ctx().clone(), source);
             }
         });

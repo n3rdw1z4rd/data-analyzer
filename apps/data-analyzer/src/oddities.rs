@@ -30,11 +30,12 @@ fn groups(network: &Network, by: usize) -> (Vec<String>, Vec<u32>) {
     let Values::Text(values) = &network.columns[by].values else {
         return (Vec::new(), vec![NONE; network.names.len()]);
     };
-    let mut names: Vec<String> = values.iter().filter(|v| !v.is_empty()).cloned().collect();
+    let used = values.commonest();
+    let mut names: Vec<String> = used.iter().map(|(name, _)| name.to_string()).collect();
     names.sort_unstable();
-    names.dedup();
-    let place = |v: &String| names.binary_search(v).map_or(NONE, |i| i as u32);
-    let of = values.iter().map(place).collect();
+    // Rust: `as_str`, since `binary_search` on Strings wants another String.
+    let place = |v: &str| names.binary_search_by(|n| n.as_str().cmp(v)).ok();
+    let of = values.map(|v| place(v).map_or(NONE, |i| i as u32));
     (names, of)
 }
 

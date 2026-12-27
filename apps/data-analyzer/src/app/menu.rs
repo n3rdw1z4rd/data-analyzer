@@ -7,7 +7,7 @@ use super::App;
 use super::bottom::Tab;
 use super::several::MAX_PINS;
 use super::windows::Window;
-use crate::dataset::Source;
+use crate::dataset::{EXAMPLES, Source};
 
 /// Where the guide is.
 const GUIDE: &str = "https://n3rdw1z4rd.github.io/data-analyzer/";
@@ -44,7 +44,6 @@ pub(super) enum Switch {
     Selection,
     Bottom,
     Fill,
-    Legend,
     Names,
     FrameSelection,
     Orbit,
@@ -55,11 +54,13 @@ enum Item {
     Do(Command),
     /// Files that were opened before.
     Recent,
+    /// What comes with the app.
+    Examples,
     Line,
 }
 
 use Command as C;
-use Item::{Do, Line, Recent};
+use Item::{Do, Examples, Line, Recent};
 
 /// The menus from left to right, and what's in them.
 const MENUS: &[(&str, &[Item])] = &[
@@ -75,6 +76,7 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::SaveAs),
             Line,
             Do(C::Show(Window::Sample)),
+            Examples,
             Line,
             Do(C::Show(Window::Settings)),
             Line,
@@ -106,13 +108,11 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Toggle(Switch::Selection)),
             Do(C::Toggle(Switch::Bottom)),
             Do(C::Toggle(Switch::Fill)),
-            Do(C::Toggle(Switch::Legend)),
             Do(C::Toggle(Switch::Names)),
             Line,
             Do(C::Tab(Tab::Network)),
             Do(C::Tab(Tab::Table)),
             Do(C::Tab(Tab::Graph)),
-            Do(C::Tab(Tab::Timeline)),
         ],
     ),
     ("Help", &[Do(C::Show(Window::Controls)), Do(C::Guide)]),
@@ -140,14 +140,13 @@ impl Command {
                 Switch::Selection => "Selection Card",
                 Switch::Bottom => "Bottom Panel",
                 Switch::Fill => "Fill the Window With It",
-                Switch::Legend => "Legend",
                 Switch::Names => "Names",
                 Switch::FrameSelection => "Frame the Selection",
                 Switch::Orbit => "Orbit",
             },
             C::Tab(tab) => tab.title(),
             C::Show(Window::Settings) => "Settings…",
-            C::Show(Window::Sample) => "Generate a Sample…",
+            C::Show(Window::Sample) => "Generate Sample Data…",
             C::Show(window) => window.title(),
             C::Guide => "Guide on the Web",
         }
@@ -194,6 +193,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut chosen = None;
         let mut reopen = None;
+        let mut example = None;
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, items) in MENUS {
                 ui.menu_button(*title, |ui| {
@@ -205,6 +205,17 @@ impl App {
                                 ui.separator();
                             }
                             Recent => self.recent_menu(ui, &mut reopen),
+                            Examples => {
+                                ui.add_enabled_ui(!self.busy(), |ui| {
+                                    ui.menu_button("Examples", |ui| {
+                                        for (title, source) in EXAMPLES {
+                                            if ui.button(title).clicked() {
+                                                example = Some(source);
+                                            }
+                                        }
+                                    });
+                                });
+                            }
                             Do(command) => {
                                 if self.menu_line(ui, *command) {
                                     chosen = Some(*command);
@@ -220,6 +231,9 @@ impl App {
         }
         if let Some(path) = reopen {
             self.load(&ctx, Source::File(path));
+        }
+        if let Some(source) = example {
+            self.load(&ctx, source);
         }
     }
 
@@ -268,7 +282,6 @@ impl App {
             Switch::Selection => self.card.shown,
             Switch::Bottom => self.bottom.shown,
             Switch::Fill => self.bottom.fills,
-            Switch::Legend => self.show_legend,
             Switch::Names => self.show_names,
             Switch::FrameSelection => self.auto_frame,
             Switch::Orbit => self.turning,
@@ -366,7 +379,6 @@ impl App {
                     Switch::Selection => &mut self.card.shown,
                     Switch::Bottom => &mut self.bottom.shown,
                     Switch::Fill => &mut self.bottom.fills,
-                    Switch::Legend => &mut self.show_legend,
                     Switch::Names => &mut self.show_names,
                     Switch::FrameSelection => &mut self.auto_frame,
                     Switch::Orbit => &mut self.turning,

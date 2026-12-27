@@ -2,13 +2,11 @@
 
 use std::time::Instant;
 
-use da_analysis::filter::Effect;
 use da_render::{FrameInput, OrbitCamera, Settings};
 use eframe::{egui, wgpu};
 use glam::Vec2;
 
-use super::{App, panel};
-use crate::colour::FADED;
+use super::App;
 use crate::dataset::Arrangement;
 use crate::detail::matching_opacity;
 use crate::pins::Spot;
@@ -30,10 +28,6 @@ const LOOK_EVERY: f32 = 1.0;
 /// has the rest.
 const MAX_DETAILS: usize = 12;
 const MAX_DETAIL: usize = 60;
-/// Colours in the legend before it's opened.
-const FEW_COLOURS: usize = 6;
-/// Longer names are cut off in the legend.
-const MAX_LEGEND: usize = 24;
 
 /// Where names are on screen, and whose they are.
 type Areas<T> = Vec<(egui::Rect, T)>;
@@ -134,9 +128,6 @@ impl App {
                 && let Some(shape) = self.card_line(rect, card)
             {
                 painter.set(line, shape);
-            }
-            if self.show_legend {
-                self.legend(ui, rect);
             }
         }
     }
@@ -451,6 +442,14 @@ impl App {
                 let mut nodes = compared.map_or(Vec::new(), |c| {
                     [&c.appeared[..], &c.gone, &c.updated].concat()
                 });
+                // From far away, planets are as small as asteroids. Their links come first.
+                if d.arrangement == Arrangement::Orbits {
+                    nodes.extend(
+                        d.links_to_draw()
+                            .iter()
+                            .flat_map(|&[body, around]| [around, body]),
+                    );
+                }
                 nodes.retain(|&n| self.sight.sees(n));
                 nodes.extend(&self.sight.seen);
                 nodes
@@ -529,119 +528,6 @@ impl App {
         }
         (folders, names)
     }
-
-    /// What each colour stands for. Those of which a filter leaves nothing are faded and
-    /// come last.
-    fn legend_entries(&self) -> Vec<(String, [u8; 3])> {
-        let colouring = &self.colouring;
-        let mut entries: Vec<(String, [u8; 3])> = (colouring.groups.iter())
-            .enumerate()
-            .map(|(i, group)| (group.clone(), colouring.of_group(i)))
-            .collect();
-        if colouring.others {
-            let rest = match colouring.by_change {
-                true => "the same",
-                false => "others",
-            };
-            entries.push((rest.into(), colouring.of_group(colouring.groups.len())));
-        }
-        let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
-            return entries;
-        };
-        if !table.is_searching() && d.effect == Effect::default() {
-            return entries;
-        }
-        // Which of them can still be seen, and colours that the node graph gave.
-        let mut is_left = vec![false; entries.len()];
-        let mut given: Vec<[u8; 3]> = Vec::new();
-        for node in 0..d.network.graph.node_count() {
-            if !d.is_shown(node) || !table.finds(node) {
-                continue;
-            }
-            match d.effect.colours.get(node as usize).copied().flatten() {
-                Some(colour) if given.contains(&colour) => {}
-                Some(colour) => given.push(colour),
-                None => {
-                    if let Some(is_left) = is_left.get_mut(colouring.group_of(node)) {
-                        *is_left = true;
-                    }
-                }
-            }
-        }
-        let mut faded = Vec::new();
-        let mut left = Vec::new();
-        left.extend(given.into_iter().map(|c| (self.boxes.colour_name(c), c)));
-        for ((name, colour), is_left) in entries.into_iter().zip(is_left) {
-            match is_left {
-                true => left.push((name, colour)),
-                false => faded.push((name, FADED)),
-            }
-        }
-        left.extend(faded);
-        left
-    }
-
-    /// What the colours mean, and a choice of what decides them. Shows the main
-    /// colours until it's opened.
-    fn legend(&mut self, ui: &egui::Ui, rect: egui::Rect) {
-        if self.dataset.is_none() {
-            return;
-        }
-        // Floats in the corner, with a backing so it's readable over the network.
-        egui::Area::new(egui::Id::unique("legend"))
-            .fixed_pos(rect.left_bottom() + egui::vec2(12.0, -12.0))
-            .pivot(egui::Align2::LEFT_BOTTOM)
-            .constrain_to(rect.shrink(4.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    // Stay inside the 3D view.
-                    ui.set_max_width((rect.width() - 40.0).min(420.0));
-                    ui.horizontal(|ui| {
-                        self.legend_colour(ui);
-                        // For the × in the corner.
-                        ui.add_space(panel::CORNER);
-                    });
-                    let entries = self.legend_entries();
-                    if self.legend_open {
-                        let room = (rect.height() - 110.0).max(40.0);
-                        egui::ScrollArea::vertical()
-                            .max_height(room)
-                            .show(ui, |ui| {
-                                for (name, colour) in &entries {
-                                    ui.label(entry(ui, *colour, name));
-                                }
-                            });
-                    } else if !entries.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
-                            for (name, colour) in entries.iter().take(FEW_COLOURS) {
-                                let mut short: String = name.chars().take(MAX_LEGEND).collect();
-                                if short.len() < name.len() {
-                                    short.push('…');
-                                }
-                                ui.label(entry(ui, *colour, &short));
-                            }
-                        });
-                    }
-                    // Only if there's more to see.
-                    let more = entries.len().saturating_sub(FEW_COLOURS);
-                    let is_cut = entries.iter().any(|(n, _)| n.chars().count() > MAX_LEGEND);
-                    if more > 0 || is_cut {
-                        let word = match (self.legend_open, more) {
-                            (true, _) => "Less".to_string(),
-                            (_, 0) => "More".to_string(),
-                            _ => format!("{more} more"),
-                        };
-                        if ui.small_button(word).clicked() {
-                            self.legend_open = !self.legend_open;
-                        }
-                    }
-                    let hint = "Close it. View > Legend brings it back.";
-                    if panel::corner_button(ui, ui.min_rect(), hint) {
-                        self.show_legend = false;
-                    }
-                });
-            });
-    }
 }
 
 /// A file's name without its folder, unless it's one that many folders have.
@@ -655,23 +541,6 @@ fn short_name(path: &str) -> &str {
         return &path[slashes.next().unwrap_or(0)..];
     }
     &path[own..]
-}
-
-/// A coloured dot and a name, as one piece of text so that a line can't break
-/// between them.
-fn entry(ui: &egui::Ui, [r, g, b]: [u8; 3], name: &str) -> egui::text::LayoutJob {
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let format = |color| egui::TextFormat::simple(font.clone(), color);
-    let mut text = egui::text::LayoutJob::default();
-    text.append("●", 0.0, format(egui::Color32::from_rgb(r, g, b)));
-    // This kind of space doesn't allow a break either.
-    let name = format!("\u{a0}{}", name.replace(' ', "\u{a0}"));
-    let words = match [r, g, b] {
-        FADED => ui.visuals().weak_text_color(),
-        _ => ui.visuals().text_color(),
-    };
-    text.append(&name, 0.0, format(words));
-    text
 }
 
 #[cfg(test)]

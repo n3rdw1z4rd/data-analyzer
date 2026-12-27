@@ -934,7 +934,7 @@ mod tests {
         let mut add = |name: &str, values: [&str; 8]| {
             n.columns.push(da_core::Column {
                 name: name.into(),
-                values: Values::Text(values.map(String::from).to_vec()),
+                values: Values::Text(values.to_vec().into()),
             });
         };
         add("planet", ["earth"; 8]);
@@ -943,7 +943,7 @@ mod tests {
             ["red", "red", "red", "", "blue", "red", "blue", "red"],
         );
         add("land", ["x", "x", "x", "x", "y", "y", "z", "z"]);
-        let summaries: Vec<Summary> = n.columns.iter().map(|c| c.values.summary()).collect();
+        let summaries = n.summaries();
         let of = [0, 0, 0, 0, 1, 1, NONE, NONE];
         let found = |skip: &[usize]| typical(&n, &summaries, &of, 2, skip);
         let land = |value: &str| {

@@ -4,6 +4,7 @@ use da_analysis::communities::Search;
 use da_core::compare::Fate;
 use eframe::egui;
 
+use super::analyses::Listed;
 use super::finding::{Kind, Task, What};
 use super::rule::with_commas;
 use super::{App, panel};
@@ -43,6 +44,9 @@ impl App {
             self.colouring = d.colouring(self.colour_before);
         } else if self.colouring.by_change {
             self.colouring = d.colouring_by_change();
+        }
+        if was.is_none() {
+            self.analyses.listed = Some(Listed::Differences);
         }
         self.version_changed();
     }

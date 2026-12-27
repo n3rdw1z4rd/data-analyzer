@@ -372,7 +372,7 @@ mod tests {
     fn counts_links_and_finds_what_is_shared() {
         let text = |name: &str, values: [&str; 4]| Column {
             name: name.into(),
-            values: Values::Text(values.map(String::from).to_vec()),
+            values: Values::Text(values.to_vec().into()),
         };
         let network = Network::new(
             Graph::new(4, vec![[0, 1], [1, 0], [1, 2], [3, 0], [2, 3]]).unwrap(),

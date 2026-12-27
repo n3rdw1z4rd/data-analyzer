@@ -6,6 +6,8 @@ use std::time::Instant;
 use eframe::egui;
 use glam::Vec2;
 
+use da_analysis::filter::Step;
+
 use super::App;
 use crate::dataset::{Along, Arrangement};
 use crate::jobs::LayoutJob;
@@ -13,8 +15,6 @@ use crate::timeline::Timeline;
 
 /// How long nodes take to move to a new arrangement, in seconds.
 const MOVE_TIME: f32 = 0.8;
-/// Height of the overview in the time strip, in points.
-const TRACK_HEIGHT: f32 = 34.0;
 
 /// Nodes on their way to a new arrangement.
 pub(super) struct Moving {
@@ -72,6 +72,7 @@ impl App {
             Arrangement::Axes => self.arrange_on_axes(ctx, along),
             Arrangement::Scattered => self.scatter(),
             Arrangement::Folders => self.arrange_in_folders(),
+            Arrangement::Orbits => self.arrange_on_orbits(),
         }
         self.connect();
     }
@@ -104,6 +105,16 @@ impl App {
         }
     }
 
+    /// Put planets and the like on their orbits.
+    pub(super) fn arrange_on_orbits(&mut self) {
+        let Some(d) = &mut self.dataset else { return };
+        let from = d.positions.clone();
+        if d.place_on_orbits() {
+            self.layout = None;
+            self.start_moving(from);
+        }
+    }
+
     /// Put the nodes along axes. Any that say "from links" are worked out in the
     /// background.
     pub(super) fn arrange_on_axes(&mut self, ctx: &egui::Context, along: [Along; 3]) {
@@ -111,6 +122,7 @@ impl App {
             self.arrange_by_links(ctx);
             return;
         }
+        self.boxes.make_room(&Step::Layout);
         let Some(d) = &mut self.dataset else { return };
         let was_flat = d.along[2] == Along::Flat;
         let is_flat = along[2] == Along::Flat;
@@ -174,88 +186,8 @@ impl App {
     pub(super) fn set_time(&mut self, column: Option<usize>) {
         let Some(d) = &self.dataset else { return };
         self.timeline = column.and_then(|c| Timeline::new(c, &d.network.columns.get(c)?.values));
+        self.boxes.make_room(&Step::FourthAxis);
         self.recolour();
-    }
-
-    /// The button to play or pause.
-    pub(super) fn time_play(&mut self, ui: &mut egui::Ui) {
-        let Some(t) = &mut self.timeline else { return };
-        // As wide either way, so the rest doesn't shift.
-        let word = if t.playing { "Pause" } else { "Play " };
-        if ui.button(word).clicked() {
-            t.toggle();
-        }
-    }
-
-    /// Everything to go through time with.
-    pub(super) fn time_controls(&mut self, ui: &mut egui::Ui) {
-        let window = |t: &Timeline| (t.at, t.width, t.building);
-        let before = self.timeline.as_ref().map(window);
-        ui.horizontal(|ui| {
-            self.time_play(ui);
-            let (Some(t), Some(d)) = (&mut self.timeline, &self.dataset) else {
-                return;
-            };
-            ui.selectable_value(&mut t.building, true, "Build up");
-            ui.selectable_value(&mut t.building, false, "Moving window");
-            if !t.building {
-                let widths = t.widths();
-                let text = t.describe_width();
-                let slider = egui::Slider::new(&mut t.width, widths).logarithmic(true);
-                ui.add(slider.show_value(false).text(text));
-            }
-            ui.add(egui::Slider::new(&mut t.duration, 3.0..=120.0).text("seconds to play"));
-            ui.label(egui::RichText::new(t.describe()).strong());
-            let (count, missing) = (t.count(&d.hidden), t.missing());
-            ui.weak(match missing {
-                0 => format!("nodes shown: {count}"),
-                _ => format!("nodes shown: {count}, without a time: {missing}"),
-            });
-        });
-        if self.timeline.as_ref().map(window) != before {
-            self.recolour();
-        }
-        // The bars take the room that's left.
-        let height = (ui.available_height() - 8.0).max(TRACK_HEIGHT);
-        self.time_track(ui, height);
-    }
-
-    /// How much there is at each time, to click or drag on to go there.
-    pub(super) fn time_track(&mut self, ui: &mut egui::Ui, height: f32) {
-        let Some(t) = &mut self.timeline else { return };
-        let before = t.at;
-        let size = egui::vec2(ui.available_width(), height);
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-        if let Some(p) = response.interact_pointer_pos() {
-            t.go_to_share((p.x - rect.left()) / rect.width());
-            t.playing = false;
-        }
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
-        let x = |share: f32| rect.left() + rect.width() * share;
-        let (start, end) = (t.start_share(), t.share());
-        let count = t.bars.len() as f32;
-        for (i, &height) in t.bars.iter().enumerate() {
-            let (left, right) = (i as f32 / count, (i + 1) as f32 / count);
-            let is_now = right > start && left <= end;
-            let colour = if is_now {
-                ui.visuals().selection.bg_fill
-            } else {
-                ui.visuals().widgets.inactive.bg_fill
-            };
-            let top = rect.bottom() - height * (rect.height() - 4.0);
-            let bar = egui::Rect::from_min_max(
-                egui::pos2(x(left), top),
-                egui::pos2(x(right) - 1.0, rect.bottom()),
-            );
-            painter.rect_filled(bar, 0.0, colour);
-        }
-        let line = egui::Stroke::new(2.0, egui::Color32::WHITE);
-        painter.vline(x(end).min(rect.right() - 1.0), rect.y_range(), line);
-
-        if t.at != before {
-            self.recolour();
-        }
     }
 
     /// Lines, ticks and titles for the axes, drawn over the picture.

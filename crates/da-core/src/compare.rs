@@ -142,7 +142,7 @@ mod tests {
         let words = |v: &[&str]| v.iter().map(|v| v.to_string()).collect::<Vec<_>>();
         let columns = vec![Column {
             name: "kind".into(),
-            values: Values::Text(words(kinds)),
+            values: Values::Text(words(kinds).into()),
         }];
         let graph = Graph::new(names.len() as u32, links).unwrap();
         Network::new(graph, words(names), strength, columns).unwrap()

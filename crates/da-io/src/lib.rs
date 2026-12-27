@@ -90,6 +90,13 @@ impl Problems {
             self.messages.push(message());
         }
     }
+
+    /// Add those found in another part of the file.
+    fn append(&mut self, mut other: Self) {
+        self.count += other.count;
+        self.messages.append(&mut other.messages);
+        self.messages.truncate(Self::KEPT);
+    }
 }
 
 /// Read a table, as `rows` says or else as its headings suggest. `by_row` is as for
@@ -126,9 +133,7 @@ fn read_table(
 fn read_picked(picked: Picked, rows: Option<Rows>) -> Result<Import, String> {
     let mut import = read_table(&picked.csv, b',', rows.or(picked.rows), true)?;
     let mut problems = picked.problems;
-    problems.count += import.problems.count;
-    problems.messages.append(&mut import.problems.messages);
-    problems.messages.truncate(Problems::KEPT);
+    problems.append(std::mem::take(&mut import.problems));
     Ok(Import {
         problems,
         tables: Some(picked.tables),
@@ -160,6 +165,11 @@ pub fn import(path: &Path, choice: &TableChoice) -> Result<Import, String> {
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     import_bytes(path, &bytes, choice)
+}
+
+/// Read a table where each row is a node, with `separator` between its cells.
+pub fn read_rows(bytes: &[u8], separator: u8) -> Result<Import, String> {
+    read_table(bytes, separator, Some(Rows::Nodes), false)
 }
 
 /// The endings of files that can be imported.

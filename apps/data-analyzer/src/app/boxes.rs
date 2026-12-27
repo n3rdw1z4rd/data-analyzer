@@ -15,11 +15,14 @@ use eframe::egui::{self, emath::TSTransform};
 use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
-use super::App;
 use super::analyses::{self, Listed, Nodes};
 use super::bottom::Tab;
+use super::fourth::window;
 use super::looks::{Controls, Looks};
+use super::panel::closing_title;
 use super::rule::with_commas;
+use super::values::Reading;
+use super::{App, scroll_both_ways};
 use crate::colour::COLOURS;
 use crate::pins::Spot;
 
@@ -31,6 +34,8 @@ const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
 const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
 /// Tools list a few results.
 const TOOL_BOX: egui::Vec2 = egui::vec2(345.0, 200.0);
+/// Those with a timeline.
+const WIDE_BOX: egui::Vec2 = egui::vec2(545.0, 230.0);
 /// The only sign in a project of boxes for settings, which older ones don't have.
 const HAS_SETTINGS: &str = "node graph has settings";
 /// The same for tools.
@@ -232,6 +237,11 @@ impl Boxes {
                 .rev()
                 .filter(|(key, _)| view.contains_key(*key));
             found.for_each(|(_, analysis)| boxes.add_first(Step::Analyze(*analysis)));
+            boxes.last = boxes.filter().0;
+        }
+        if view.get("arrangement").is_some_and(|a| a == "axes") {
+            // In older projects, x, y and z were in a box of their own.
+            boxes.make_room(&Step::Layout);
             boxes.last = boxes.filter().0;
         }
         boxes
@@ -446,6 +456,7 @@ impl Boxes {
             self.snarl.connect(OutPinId { node, output: 0 }, to);
         }
         self.snarl.connect(from, InPinId { node, input: 0 });
+        self.fit = true;
     }
 
     /// What each box for it looks for inside files.
@@ -534,10 +545,47 @@ impl Boxes {
         })
     }
 
-    /// Have a box for the axes, and bring it into view.
-    pub fn add_axes(&mut self) {
-        if !has(&self.snarl, &Step::Axes) {
-            self.add(Step::Axes);
+    /// What boxes read out of text, and from which column.
+    pub fn texts_to_read(&self) -> Vec<(Reading, String)> {
+        let texts = self.snarl.nodes().filter_map(|step| match step {
+            Step::Values(name) if !name.is_empty() => Some((Reading::Numbers, name.clone())),
+            Step::Times(name) if !name.is_empty() => Some((Reading::Times, name.clone())),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    /// Make room for all that a box can show, if what comes after is too near.
+    pub fn make_room(&mut self, step: &Step) {
+        let mut boxes = self.snarl.nodes_ids_data();
+        let found = boxes.find(|(_, b)| b.value == *step);
+        let Some((found, left)) = found.map(|(id, b)| (id, b.pos.x)) else {
+            return;
+        };
+        let after = self.after(found);
+        let places = after.iter().filter_map(|&id| self.snarl.get_node_info(id));
+        let next = places.map(|b| b.pos.x).reduce(f32::min);
+        let missing = next.map_or(0.0, |x| left + step_width(step) - x);
+        if missing <= 0.0 {
+            return;
+        }
+        for id in after {
+            if let Some(b) = self.snarl.get_node_info_mut(id) {
+                b.pos.x += missing;
+            }
+        }
+        self.fit = true;
+    }
+
+    /// Count the boxes as they are now as nothing to undo.
+    pub fn settle(&mut self) {
+        self.last = self.filter().0;
+    }
+
+    /// Have a box for the fourth axis, and bring it into view.
+    pub fn add_fourth_axis(&mut self) {
+        if !has(&self.snarl, &Step::FourthAxis) {
+            self.add(Step::FourthAxis);
         }
         self.fit = true;
     }
@@ -769,7 +817,11 @@ impl App {
             self.bottom.tabs(ui);
             ui.menu_button("Add", |ui| {
                 if let Some(step) = choose_step(ui, |s| can_add(&boxes.snarl, s)) {
-                    boxes.add(step);
+                    match step {
+                        // Boxes that come after it can use what it reads.
+                        Step::Values(_) | Step::Times(_) => boxes.add_first(step),
+                        step => boxes.add(step),
+                    }
                 }
             });
             let undo = ui.add_enabled(!busy && !boxes.undo.is_empty(), egui::Button::new("Undo"));
@@ -796,9 +848,14 @@ impl App {
         let is_there = |listed: &Listed| match *listed {
             Listed::Tool(analysis) => self.boxes.has_tool(analysis),
             Listed::Search(node) => self.boxes.search_in(node).is_some(),
+            Listed::Differences => self
+                .dataset
+                .as_ref()
+                .is_some_and(|d| d.compared().is_some()),
         };
         if let Some(listed) = listed.filter(is_there) {
             let panel = match listed {
+                Listed::Differences => egui::Panel::right("differences").default_size(420.0),
                 Listed::Tool(_) => egui::Panel::right("found").default_size(330.0),
                 // Lines of code are long.
                 Listed::Search(_) => egui::Panel::right("lines").default_size(560.0),
@@ -806,13 +863,22 @@ impl App {
             panel.resizable(true).show(ui, |ui| match listed {
                 Listed::Tool(analysis) => self.found_list(ui, analysis),
                 Listed::Search(node) => self.lines_found(ui, node),
+                Listed::Differences => {
+                    if closing_title(ui, "What's different", "Close this list") {
+                        self.analyses.listed = None;
+                    }
+                    scroll_both_ways(ui, |ui| self.compare_section(ui));
+                }
             });
         }
 
+        let legend = self.legend_entries();
         // What was clicked in there may have changed the boxes.
         let (Some(d), boxes) = (&self.dataset, &mut self.boxes) else {
             return;
         };
+        let moment = window(self.timeline.as_ref());
+        let was_open = self.legend_open;
         let canvas = ui.available_rect_before_wrap();
         // Filling the window, a list next to it, or not any more. Dragging an edge goes
         // in smaller steps.
@@ -827,6 +893,9 @@ impl App {
                 dataset: d,
                 looks: looks.clone(),
                 wish: None,
+                legend,
+                legend_open: self.legend_open,
+                timeline: self.timeline.take(),
                 choices: choices.clone(),
                 summaries,
                 searching: &self.searching,
@@ -857,8 +926,10 @@ impl App {
         let mut removed = viewer.removed;
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
+        self.timeline = viewer.controls.timeline;
+        self.legend_open = viewer.controls.legend_open;
 
-        boxes.fit |= has_grown;
+        boxes.fit |= has_grown || self.legend_open != was_open;
 
         let is_over = ui.rect_contains_pointer(boxes.canvas);
         if is_over && !ui.ctx().egui_wants_keyboard_input() {
@@ -870,8 +941,13 @@ impl App {
         for node in removed {
             boxes.take_out(node);
         }
+        if window(self.timeline.as_ref()) != moment {
+            self.recolour();
+        }
         let ctx = ui.ctx().clone();
         if let Some(before) = go_back {
+            // They may be about numbers from a box that's back.
+            self.update_values(&ctx);
             self.apply_looks(&ctx, &before, true);
         } else if chosen != looks {
             self.apply_looks(&ctx, &chosen, false);
@@ -881,7 +957,7 @@ impl App {
             self.apply_choices(new_choices);
         }
         if let Some(wish) = wish {
-            self.grant(wish);
+            self.grant(&ctx, wish);
         }
     }
 
@@ -928,8 +1004,9 @@ impl App {
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Axes | Step::Look | Step::Search(_) => TALL_BOX,
+        Step::Layout | Step::Look | Step::Search(_) | Step::Values(_) | Step::Times(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
+        Step::FourthAxis => WIDE_BOX,
         Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
     }
@@ -988,13 +1065,27 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         (Step::Grow(grow), "Add nodes that are linked"),
         (Step::Combine(Combine::Both), "Make one set of two"),
         (Step::Invert, "Everything that didn't come in"),
+        (
+            Step::Values(String::new()),
+            "Read the numbers in text, like x and y from Point(12.5, -3)",
+        ),
+        (
+            Step::Times(String::new()),
+            "Read dates and times in text, like 2022-08-29T06:03:07Z",
+        ),
         (Step::Start(Start::Selection), "Begin with some nodes"),
         (
             Step::Show(Show::Colour([255, 215, 74])),
             "Fade, hide or colour",
         ),
-        (Step::Arrange, "What decides where nodes go"),
-        (Step::Axes, "Details for x, y and z, and for time"),
+        (
+            Step::Layout,
+            "What decides where nodes go: links, folders, or details for x, y and z",
+        ),
+        (
+            Step::FourthAxis,
+            "Play through a detail, such as a date, or through versions",
+        ),
         (Step::Look, "Colours, sizes and links, for all nodes"),
     ];
     let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
@@ -1020,8 +1111,10 @@ fn title(step: &Step) -> &'static str {
         Step::Grow(_) => "Follow Links",
         Step::Combine(_) => "Combine",
         Step::Invert => "Everything Else",
-        Step::Arrange => "Arrange",
-        Step::Axes => "Axes and Time",
+        Step::Values(_) => "To Values",
+        Step::Times(_) => "To Time",
+        Step::Layout => "Layout",
+        Step::FourthAxis => "4th Axis",
         Step::Look => "Look",
         Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Show(_) => "Result",
@@ -1202,10 +1295,12 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "combine", how, &choices);
                 }
                 Step::Invert => {}
-                Step::Arrange => self.controls.arrange(ui),
-                Step::Axes => self.controls.axes(ui),
+                Step::Layout => self.controls.layout(ui),
+                Step::FourthAxis => self.controls.fourth_axis(ui),
                 Step::Look => self.controls.look(ui),
                 Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
+                Step::Values(from) => self.controls.read_text(ui, Reading::Numbers, from),
+                Step::Times(from) => self.controls.read_text(ui, Reading::Times, from),
                 Step::Show(show) => show_result(ui, show),
             }
             match (self.outcomes.get(&node), &snarl[node]) {
@@ -1412,9 +1507,9 @@ impl Viewer<'_> {
                     .width(8.0)
                     .height(260.0)
                     .show_ui(ui, |ui| {
-                        for (value, count) in commonest(values) {
+                        for (value, count) in values.commonest().into_iter().take(MOST_VALUES) {
                             let line = format!("{value} ({})", with_commas(count as u64));
-                            let is_it = test.value == *value;
+                            let is_it = test.value == value;
                             if ui.selectable_label(is_it, line).clicked() {
                                 test.value = value.into();
                             }
@@ -1423,18 +1518,6 @@ impl Viewer<'_> {
             }
         });
     }
-}
-
-/// The values that most nodes have, commonest first.
-fn commonest(values: &[String]) -> Vec<(&str, usize)> {
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    for value in values.iter().filter(|v| !v.is_empty()) {
-        *counts.entry(value).or_default() += 1;
-    }
-    let mut counts: Vec<_> = counts.into_iter().collect();
-    counts.sort_unstable_by_key(|&(value, count)| (std::cmp::Reverse(count), value));
-    counts.truncate(MOST_VALUES);
-    counts
 }
 
 fn show_grow(ui: &mut egui::Ui, grow: &mut Grow, keep: &str) {
@@ -1872,12 +1955,42 @@ mod tests {
     }
 
     #[test]
+    fn the_layout_gets_room_for_its_axes() {
+        let mut boxes = Boxes::default();
+        let at = |boxes: &Boxes, step: Step| {
+            let mut all = boxes.snarl.nodes_ids_data();
+            all.find(|(_, b)| b.value == step).unwrap().1.pos.x
+        };
+        let gap = |boxes: &Boxes| at(boxes, Step::Look) - at(boxes, Step::Layout);
+        let start = at(&boxes, Step::Start(Start::Everything));
+        boxes.make_room(&Step::Layout);
+        let wide = gap(&boxes);
+        assert!(wide >= step_width(&Step::Layout));
+        // Once is enough, and what comes before stays where it is.
+        boxes.make_room(&Step::Layout);
+        assert_eq!(gap(&boxes), wide);
+        assert_eq!(at(&boxes, Step::Start(Start::Everything)), start);
+    }
+
+    #[test]
+    fn projects_keep_the_names_of_boxes() {
+        // As saved when the boxes were called Arrange, and Axes and Time.
+        let filter: Filter = toml::from_str(
+            "wires = []\n[[boxes]]\nat = [0.0, 0.0]\nstep = \"Arrange\"\n\
+             [[boxes]]\nat = [0.0, 0.0]\nstep = \"Axes\"\n",
+        )
+        .unwrap();
+        let steps: Vec<&Step> = filter.boxes.iter().map(|b| &b.step).collect();
+        assert_eq!(steps, [&Step::Layout, &Step::FourthAxis]);
+    }
+
+    #[test]
     fn one_box_for_each_kind_of_setting() {
         let mut boxes = Boxes::default();
         assert!(!can_add(&boxes.snarl, &Step::Look));
-        assert!(can_add(&boxes.snarl, &Step::Axes) && can_add(&boxes.snarl, &Step::Invert));
-        boxes.add_axes();
-        boxes.add_axes();
+        assert!(can_add(&boxes.snarl, &Step::FourthAxis) && can_add(&boxes.snarl, &Step::Invert));
+        boxes.add_fourth_axis();
+        boxes.add_fourth_axis();
         assert_eq!(to_filter(&boxes.snarl).0.boxes.len(), 5);
     }
 
@@ -1910,12 +2023,6 @@ mod tests {
         assert_eq!(wires(&boxes).len(), 2);
         boxes.undo();
         assert_eq!(to_filter(&boxes.snarl).0, Filter::new());
-    }
-
-    #[test]
-    fn lists_the_commonest_first() {
-        let values = ["b", "a", "", "c", "c"].map(String::from);
-        assert_eq!(commonest(&values), [("c", 2), ("a", 1), ("b", 1)]);
     }
 
     #[test]

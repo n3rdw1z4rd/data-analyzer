@@ -9,7 +9,7 @@ cargo run --release -p data-analyzer -- Cargo.lock
 ```
 
 That opens the network of packages this app is built from. Without a file, it makes up
-a sample. The first build takes a few minutes. The right version of Rust installs itself.
+[sample data](#sample-data). The first build takes a few minutes. The right version of Rust installs itself.
 
 A Linux build, and sometimes macOS and Windows ones, is also attached to each run of the
 [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
@@ -22,29 +22,27 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 ## Find your way around
 
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
-- **The legend** in the corner tells what the colours mean. Choose what decides them there too.
-  It shows the main colours until you open it. While you filter, those with nothing left are
-  faded and come last.
 - **The panel on the left** has the files and folders of a repository. `Cmd+B` (Mac) or `Ctrl+B` closes it
   and brings it back.
 - **The card** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
-- **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
+- **The panel at the bottom** has three tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** decides how
-  everything is [arranged, looks](#arrange-and-look) and is [filtered](#filter-with-the-node-graph), and has
+  everything is [arranged, looks](#layout-4th-axis-and-look) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#tools-are-boxes) that find things.
-  **Timeline** is for [versions](#go-through-a-networks-history) and
-  [time](#move-through-time). **Larger** fills the window with it.
+  Its **4th Axis** box plays [versions](#go-through-a-networks-history) and
+  [time](#move-through-time). **Larger** fills the window with the panel.
 - **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
-  looking at. Click that to go to the timeline.
+  looking at. Click that to go to the **4th Axis** box.
 
-Drag the upper edge of the panel at the bottom to give it more or less room.
+Drag the upper edge of the panel at the bottom to give it more or less room. Double-click that edge to put it
+halfway up the window.
 
 Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
 when the view stops moving. Click a name to select its node, or a folder's name to select the
 folder.
 
-The small **×** in the corner of a panel, the card or the legend closes it. The **View** menu brings it
+The small **×** in the corner of a panel or the card closes it. The **View** menu brings it
 back, and hides names too.
 
 **File > Settings…**, or `Cmd+,` (Mac) and `Ctrl+,`, has how things are drawn, and measures how fast.
@@ -77,7 +75,7 @@ Choose **File > Open…**, drop a file on the window, or give its name on the co
 - **Links without a direction** stay that way. **Dependencies** can't make layers of them. A JSON
   file that doesn't say is read as going from source to target.
 - **Places** aren't used, because the app lays networks out itself in 3D. From Gephi and Cytoscape they're
-  kept as columns, so the [**Axes and Time**](#choose-what-decides-positions) box can put nodes back where they were.
+  kept as columns, so the [**Layout**](#choose-what-decides-positions) box can put nodes back where they were.
 - In a GEXF file that changes over time, only the last value of each detail is read.
 
 ### Tables of links
@@ -167,7 +165,7 @@ Nothing in a repository is run or changed.
 
 - **Folders** are circles, one inside the other. Under **View > Files and Folders**, click
   a folder to show only what's in it, and again to show everything. To bring this arrangement back after
-  another one, choose **by folder** in the **Arrange** box.
+  another one, choose **by folder** in the **Layout** box.
 - **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
   that lead out of it stand out. Its card counts those links. **More** lists the folders and
   files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
@@ -180,7 +178,7 @@ Nothing in a repository is run or changed.
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
-- **Play**, in the **Timeline** tab, replays the history by day, week, month or longer,
+- **Play**, in the **4th Axis** box, replays the history by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 #### What's known about a file
@@ -195,7 +193,7 @@ Use them like any other column: search, sort, filter, colour, size, or put them 
 
 In a repository these come from its history, since the disk only knows when a file was fetched.
 "Created" is the first commit that has the file. In a plain folder a date can also be **time**, in
-the **Axes and Time** box, to replay how it filled up. Windows doesn't tell the owner, and some
+a **4th Axis** box, to replay how it filled up. Windows doesn't tell the owner, and some
 disks don't know when a file was created.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -230,9 +228,9 @@ A network can have several versions, such as a project's dependencies over the y
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
-The **Timeline** tab then shows how much each version changed. **Play** goes through
+The **4th Axis** box then shows how much each version changed. **Play** goes through
 them. Click or drag on the bars to go to any. The left and right arrow keys go one at a time,
-whichever tab you're in. Nodes stay in the same place, so you can see what comes and goes.
+wherever you are. Nodes stay in the same place, so you can see what comes and goes.
 
 Everything else is about the version you're looking at: the table, the links and what you
 find. When you go to another one, what you found is marked as out of date; find it again
@@ -246,13 +244,14 @@ to see how it differs. **More** on a node's card tells in which versions a node 
 
 ### Compare two versions
 
-In the **Timeline** tab, tick **Compare with** to see what's different between the version you're looking at and
+In the **4th Axis** box, tick **Compare with** to see what's different between the version you're looking at and
 another. Type that one's number, choose **The one before**, or hold Shift and click on the
-row under the 3D view. It stays the same while you go to other versions or play them.
+bars. It stays the same while you go to other versions or play them.
 
 Colours show what appeared, what's gone and what was updated; what's gone is still drawn, in
-its old place. Links that came or went stand out in the same colours. The **Timeline** tab
-lists it all, always from the earlier version to the later. Click a line to go there.
+its old place. Links that came or went stand out in the same colours. A list next to
+the boxes has it all, always from the earlier version to the later. Click a line to go there. **What's
+different** closes the list and brings it back.
 
 **Compare communities** finds the groups in both versions, and lists the nodes that went to
 another. When a group splits, its largest part counts as the old one. The search is
@@ -296,7 +295,7 @@ that way. It counts them first, and nothing changes until you press **Make links
   one don't get another.
 - One rule holds at a time: applying another replaces its links. **Remove these links**
   takes them away again.
-- **by links** in the **Arrange** box then groups nodes by what they share. Usually many nodes have no
+- **by links** in the **Layout** box then groups nodes by what they share. Usually many nodes have no
   links at all; tick **hide … without links** in the **Look** box to leave them out.
 
 The rule and its links are saved with the project.
@@ -400,7 +399,7 @@ suits this best, but any links with a direction will do.
 
 - Set **links lead to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
-- **Arrange in layers**, or **in layers** in the **Arrange** box, makes height the layer, while links decide the rest.
+- **Arrange in layers**, or **in layers** in the **Layout** box, makes height the layer, while links decide the rest.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
   many need them.
 - **Circles** are nodes that all need each other. They share a layer. If most of the network
@@ -427,8 +426,10 @@ and passes on others, and shows how many. The network changes as you build.
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
-| **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers or along axes |
-| **Axes and Time** | Which details decide x, y, z and time |
+| **To Values** | Reads the [numbers in text](#numbers-in-text), like x and y from `Point(12.5, -3)` |
+| **To Time** | Reads [dates and times in text](#dates-and-times-in-text) |
+| **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
+| **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
 | **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
 | **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies**, **Connect** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
@@ -451,18 +452,21 @@ the nodes the box passes on. Its wire gets that colour too, and the legend says 
 - **To colour without leaving anything out**, don't lead the box to **Result**.
 - **No Colour** goes back to what **Look** says.
 
-**Arrange**, **Axes and Time**, **Look** and the tools pass every node on, so they have no ring.
+**Layout**, **4th Axis**, **Look** and the tools pass every node on, so they have no ring.
 
-### Arrange and look
+### Layout, 4th Axis and Look
 
-A network opens with **Start**, **Arrange**, **Look** and **Result** in a row. **Arrange**, **Axes and
-Time** and **Look** hold settings for the whole network:
+A network opens with **Start**, **Layout**, **Look** and **Result** in a row. **Layout**, **4th Axis**
+and **Look** hold settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
 - There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the box back.
-- They follow along when something else changes a setting, like the legend or **Communities**.
+- They follow along when something else changes a setting, like **Communities**.
 - **Undo** takes back those changes too. **Use it** only switches the filtering off.
+
+**Look** also tells what the colours mean. It shows the main ones until you click **more**. While you
+filter, those with nothing left are faded and come last.
 
 ### Filter step by step
 
@@ -520,15 +524,14 @@ the table's search, and follows you through versions. It's saved with the projec
 
 ## Choose what decides positions
 
-In the node graph, choose **along axes** in the **Arrange** box. That adds an **Axes and Time** box,
-where each of x, y and z can be:
+In the node graph, choose **along axes** in the **Layout** box. Each of x, y and z can then be:
 
 - **from links**: linked nodes pull together
 - **flat**: every node is level
 - **any column**, with its values marked along a line
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
-a timeline. Two choices set all three at once: **on a globe** in the **Arrange** box, and the **Flat map** button.
+a timeline. For places on Earth, **on a globe** and **on a flat map** set all three at once.
 
 - **Dates** can go by the hour, the day of the week or the month alone, to look for
   patterns that repeat.
@@ -541,15 +544,16 @@ a timeline. Two choices set all three at once: **on a globe** in the **Arrange**
 
 ## Move through time
 
-In the **Axes and Time** box, choose a date or number column as **time**. The bars in the
-**Timeline** tab then show how much there is at each moment, with quiet times drawn a
+x, y and z say where nodes are. The fourth axis is one to move along, such as time. Add a **4th Axis**
+box, and choose a date or number column in it. The bars in the
+box then show how much there is at each moment, with quiet times drawn a
 little taller than they really are. Press **Play**, or drag along them. There are
 two ways to go through time:
 
 - **Build up** shows everything up to that moment.
 - **Moving window** shows only the latest stretch, as long as you choose.
 
-A link shows only while both its nodes do. Nodes without a time never show, and the tab
+A link shows only while both its nodes do. Nodes without a time never show, and the box
 counts them. Time doesn't move anything, so any arrangement can be played.
 
 ## Move around
@@ -620,10 +624,91 @@ The card says how many links they have, between them and to others, and what the
   neighbours.
 - **% of links** keeps the strongest. Lower it when the middle turns to haze.
 
+## Sample data
+
+This is what the app opens with: 2,000 made-up rows, all at random and without links. Links only come
+from boxes, such as **Connect**. **File > Generate Sample Data** makes more of them, up to a million. The same
+seed always gives the same rows; it starts at 42.
+
+| Column | What's in it |
+|---|---|
+| **id** | 1, 2, 3 and so on |
+| **int1** | Whole numbers from 0 to 1000 |
+| **int2** | Whole numbers from -1000 to 1000 |
+| **int3** | Any whole number that fits in 32 bits: about -2.1 to 2.1 billion |
+| **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** box. |
+| **string1** | Six hexadecimal digits, which are a colour |
+| **string2** | Eight letters |
+| **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
+| **time_stamp** | A moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as plain text. Some come in [bursts](#bursts-of-time-stamps). |
+
+**Colours in the data:** if every value in a column is six hexadecimal digits, with or without a `#`, **Colour by**
+that column gives nodes exactly those colours.
+
+### Bursts of time stamps
+
+About half of the rows are close together in time. In every 2,000 rows there are:
+
+| How close | How many | Rows in each, about |
+|---|---|---|
+| Exactly the same moment | 10 | 4 |
+| Within 1 minute | 5 | 40 |
+| Within 10 minutes | 5 | 40 |
+| Within an hour | 5 | 40 |
+| Within a day | 5 | 40 |
+| Within a week | 5 | 40 |
+
+The other rows are anywhere in those six years.
+
+### Numbers in text
+
+A **To Values** box reads the numbers out of text. Add one, and choose **string3**: that makes two new details,
+**string3 x** and **string3 y**. Use them like any other: along an axis, for sizes or in a filter.
+
+- Any text with numbers works, up to 8 in each: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` don't count.
+- Every row is read, wherever the box is in the graph.
+- If it's all points on Earth, **on a globe** in the **Layout** box works too.
+- The new details go when the box does.
+
+### Dates and times in text
+
+A **To Time** box does the same for dates. Add one and choose **time_stamp**: that makes a new detail,
+**time_stamp time**. Add a **4th Axis** box, choose it there, and press **Play**
+to see the rows appear one after the other. It also works along an axis and in filters.
+
+- It reads dates with or without a time, like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits.
+- Times with a time zone are turned into UTC.
+- For `3/4/2020`, the month comes first, unless other dates in the column only make sense the other way around.
+- When you open a CSV file, columns with only dates are read as dates already, so those don't need the box.
+
+## The solar system
+
+**File > Examples > Solar System** opens it: the Sun, its
+planets and dwarf planets, their moons, and about 3,400 asteroids and other small bodies. Each
+is linked to what it orbits. The numbers are from NASA/JPL, by way of
+[Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/examples/solar-system/README.md).
+
+Bodies are in the directions where they were on 9 June 2026. **Distances aren't to scale**, or the planets
+would be lost in empty space: those from the Sun are squeezed, and those of moons are stretched. For the
+real ones, look at **distance (AU)**. For moons, directions are only roughly right, and
+four of them have no known place on their orbit in this data.
+
+Things to try:
+
+- Find `Jupiter` in the **Table** and select it, to see its moons around it.
+- Add a **Filter** where **kind** is `moon`, or a **Dependencies** box, which finds that moons need
+  planets and planets need the Sun.
+- In **Layout**, choose **along axes** and put **distance (AU)** along x and **inclination** along y. Tick **log** for the distance.
+  The belts and the gaps between them appear.
+- Set **% of links** to 100 to see the links of the asteroids too. At first only
+  those of planets and moons show.
+
 ## Options
 
 ```bash
 cargo run --release -p data-analyzer -- --nodes 20000 --links 60000 --seed 7
 ```
+
+That makes up a network with links, to measure speed with. `--rows 5000` makes up sample data instead.
 
 `--help` lists them all.

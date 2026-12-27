@@ -69,8 +69,10 @@ impl App {
         let is_filtering = self.table.as_ref().is_some_and(|t| t.is_searching());
         let left: Option<HashSet<&str>> = match &d.network.columns[groups.column].values {
             Values::Text(names) if is_filtering => {
-                let nodes = (0u32..).zip(names).filter(|(n, _)| self.stands_out(*n));
-                Some(nodes.map(|(_, name)| name.as_str()).collect())
+                let nodes = (0u32..)
+                    .zip(names.iter())
+                    .filter(|(n, _)| self.stands_out(*n));
+                Some(nodes.map(|(_, name)| name).collect())
             }
             _ => None,
         };

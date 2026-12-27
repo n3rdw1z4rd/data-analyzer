@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn needs_something_to_go_by() {
         assert!(Timeline::new(0, &Values::Number(vec![None])).is_none());
-        assert!(Timeline::new(0, &Values::Text(vec!["a".into()])).is_none());
+        assert!(Timeline::new(0, &Values::Text(vec!["a"].into())).is_none());
         let single = Timeline::new(0, &Values::Number(vec![Some(5.0)])).unwrap();
         assert!(single.shows(0) && single.share().is_finite());
     }

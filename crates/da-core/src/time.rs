@@ -183,6 +183,14 @@ pub fn format(seconds: i64) -> String {
     }
 }
 
+/// Write a time in full, as programs do: `2020-03-04T17:30:00Z`.
+pub fn time_stamp(seconds: i64) -> String {
+    let (year, month, day) = date_of(seconds.div_euclid(DAY));
+    let rest = seconds.rem_euclid(DAY);
+    let (hour, minute, second) = (rest / 3_600, rest / 60 % 60, rest % 60);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +227,15 @@ mod tests {
             ("2024-02-29", "2024-02-29"),
         ] {
             assert_eq!(read(text).as_deref(), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn time_stamps_survive_the_round_trip() {
+        assert_eq!(time_stamp(0), "1970-01-01T00:00:00Z");
+        for seconds in [-1, 1_583_343_009, 1_767_225_599] {
+            let text = time_stamp(seconds);
+            assert_eq!(parse(&text, DateOrder::DayFirst), Some(seconds), "{text}");
         }
     }
 

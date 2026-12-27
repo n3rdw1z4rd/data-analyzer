@@ -140,7 +140,8 @@ impl Field {
                     if mine.is_empty() {
                         return None;
                     }
-                    Some(others(v.len(), me, |n| is_same_text(mine, v[n].trim())))
+                    let same = v.map(|text| is_same_text(mine, text.trim()));
+                    Some(others(v.len(), me, |n| same[n]))
                 }
                 Values::Number(v) => {
                     let mine = v[me]?;
@@ -255,7 +256,7 @@ mod tests {
     }
 
     fn scan(network: &Network) -> Vec<Field> {
-        let summaries: Vec<_> = network.columns.iter().map(|c| c.values.summary()).collect();
+        let summaries = network.summaries();
         fields(network, &summaries)
     }
 

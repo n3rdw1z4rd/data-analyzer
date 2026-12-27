@@ -62,6 +62,8 @@ impl Analyses {
 /// Whose results can be listed beside the graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Listed {
+    /// What's different between two versions.
+    Differences,
     Tool(Analysis),
     /// The lines that a box found in files.
     Search(NodeId),
