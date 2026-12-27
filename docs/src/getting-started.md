@@ -435,6 +435,12 @@ and passes on others, and shows how many. The network changes as you build.
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
 
+### Several tests in one filter
+
+**+** in the corner of a **Filter** box adds another test to it. A node has to pass all of them, like
+"name contains `src/`" **and** "name does not contain `test/`". Click **and** to make it **or**: then one is
+enough. That goes for the whole box, so for a mix of both, use several boxes.
+
 ### Colour what passes a box
 
 Boxes that can leave nodes out or add some have a ring next to their ×. Click it to choose a colour for

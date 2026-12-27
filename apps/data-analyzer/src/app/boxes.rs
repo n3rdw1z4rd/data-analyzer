@@ -42,6 +42,8 @@ const FOUND: [(&str, Analysis); 4] = [
     ("odd by", Analysis::Odd),
     ("layers 0", Analysis::Dependencies),
 ];
+/// How much taller each further test makes a filter.
+const MORE_ROOM: f32 = 100.0;
 /// How small the boxes can get. Too small to read, but then dozens of them still fit.
 const SMALLEST: f32 = 0.1;
 /// Fit the boxes again when their panel grows or shrinks by this much at once.
@@ -109,7 +111,7 @@ impl Pick {
                 field: Field::Column(name.into()),
                 test,
                 value: value.into(),
-                not: false,
+                ..Where::default()
             })
         };
         match self {
@@ -138,7 +140,8 @@ impl Pick {
     fn is_kind(&self, step: &Step) -> bool {
         match (self.step(), step) {
             (Step::Where(a), Step::Where(b)) => {
-                (&a.field, a.test, a.not) == (&b.field, b.test, b.not)
+                // One with more tests was made for something else.
+                (&a.field, a.test, a.not, &a.more) == (&b.field, b.test, b.not, &b.more)
             }
             (Step::These(a), Step::These(b)) => a.what == b.what,
             (Step::Near(_), Step::Near(_)) => true,
@@ -513,11 +516,12 @@ impl Boxes {
         maker: impl Fn(&str) -> Option<Analysis>,
     ) -> bool {
         let before = self.before_tool(analysis);
-        let tested = before.iter().filter_map(|&node| match &self.snarl[node] {
-            Step::Where(Where {
-                field: Field::Column(name),
-                ..
-            }) => Some(name.as_str()),
+        let tests = before.iter().filter_map(|&node| match &self.snarl[node] {
+            Step::Where(test) => Some(test.tests()),
+            _ => None,
+        });
+        let tested = tests.flatten().filter_map(|test| match &test.field {
+            Field::Column(name) => Some(name.as_str()),
             _ => None,
         });
         let groups = groups.filter(|_| analysis == Analysis::Odd);
@@ -836,6 +840,7 @@ impl App {
             to_screen: &mut boxes.to_screen,
             canvas: boxes.canvas,
             fit: std::mem::take(&mut boxes.fit),
+            has_grown: false,
             removed: Vec::new(),
         };
         let style = SnarlStyle {
@@ -848,9 +853,12 @@ impl App {
         let id = egui::Id::unique("node graph");
         let canvas = SnarlWidget::new().id(id).style(style);
         canvas.show(&mut boxes.snarl, &mut viewer, ui);
+        let has_grown = viewer.has_grown;
         let mut removed = viewer.removed;
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
+
+        boxes.fit |= has_grown;
 
         let is_over = ui.rect_contains_pointer(boxes.canvas);
         if is_over && !ui.ctx().egui_wants_keyboard_input() {
@@ -922,6 +930,7 @@ fn room_for(step: &Step) -> egui::Vec2 {
     match step {
         Step::Axes | Step::Look | Step::Search(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
+        Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
     }
 }
@@ -1022,14 +1031,18 @@ fn title(step: &Step) -> &'static str {
 /// A few words for a box, to tell it from others of its kind.
 fn describe(step: &Step) -> String {
     match step {
-        Step::Where(test) => {
-            let field = match &test.field {
-                Field::Name => "name",
-                Field::Links => "links",
-                Field::Column(name) => name,
+        Step::Where(all) => {
+            let one = |test: &Where| {
+                let field = match &test.field {
+                    Field::Name => "name",
+                    Field::Links => "links",
+                    Field::Column(name) => name,
+                };
+                let not = if test.not { "not " } else { "" };
+                format!("{field}: {not}{}", test.value)
             };
-            let not = if test.not { "not " } else { "" };
-            format!("{field}: {not}{}", test.value)
+            let tests: Vec<String> = all.tests().map(one).collect();
+            tests.join(if all.any { " or " } else { " and " })
         }
         Step::Search(search) => {
             let not = if search.not { "without " } else { "" };
@@ -1053,6 +1066,8 @@ struct Viewer<'a> {
     to_screen: &'a mut TSTransform,
     canvas: egui::Rect,
     fit: bool,
+    /// A box got taller, so they may not fit any more.
+    has_grown: bool,
     /// Boxes to take out afterwards.
     removed: Vec<NodeId>,
 }
@@ -1086,6 +1101,18 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     Some(colour) => self.colours.insert(node, colour),
                     None => self.colours.remove(&node),
                 };
+            }
+        }
+        if let Step::Where(test) = &mut snarl[node] {
+            let button = ui.small_button("+").on_hover_text("Add another test");
+            if button.clicked() {
+                // Most likely about the same thing.
+                test.more.push(Where {
+                    field: test.field.clone(),
+                    test: test.test,
+                    ..Where::default()
+                });
+                self.has_grown = true;
             }
         }
         if ui.small_button("×").on_hover_text("Take it out").clicked() {
@@ -1153,7 +1180,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     ];
                     choice(ui, "start", start, &choices);
                 }
-                Step::Where(test) => self.show_test(ui, test),
+                Step::Where(test) => self.show_tests(ui, test),
                 Step::Search(search) => {
                     let passed = self.passed.get(&node);
                     self.controls.search(ui, node, search, passed);
@@ -1276,7 +1303,35 @@ impl SnarlViewer<Step> for Viewer<'_> {
 }
 
 impl Viewer<'_> {
-    /// What a filter box tests.
+    /// All that a filter box tests.
+    fn show_tests(&self, ui: &mut egui::Ui, test: &mut Where) {
+        self.show_test(ui, test);
+        let mut removed = None;
+        for (i, other) in test.more.iter_mut().enumerate() {
+            ui.push_id(i, |ui| {
+                ui.horizontal(|ui| {
+                    let word = if test.any { "or" } else { "and" };
+                    let hint = "Click to change between \"and\" and \"or\", for the whole box";
+                    if ui.small_button(word).on_hover_text(hint).clicked() {
+                        test.any = !test.any;
+                    }
+                    if ui
+                        .small_button("×")
+                        .on_hover_text("Drop this test")
+                        .clicked()
+                    {
+                        removed = Some(i);
+                    }
+                });
+                self.show_test(ui, other);
+            });
+        }
+        if let Some(i) = removed {
+            test.more.remove(i);
+        }
+    }
+
+    /// One thing that a filter box tests.
     fn show_test(&self, ui: &mut egui::Ui, test: &mut Where) {
         let before = test.field.clone();
         let shown = match &test.field {
@@ -1740,6 +1795,8 @@ mod tests {
             test: Test::AtMost,
             value: "2020".into(),
             not: true,
+            more: vec![Where::default()],
+            any: true,
         }));
         boxes.add(Step::Grow(Grow {
             along: Follow::NeededBy,

@@ -140,6 +140,12 @@ pub struct Where {
     pub value: String,
     /// Keep the nodes that fail instead.
     pub not: bool,
+    /// More tests in the same box. Those that these have in turn don't count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Where>,
+    /// With more tests: passing one of them is enough.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub any: bool,
 }
 
 /// Something known about each node.
@@ -339,6 +345,8 @@ impl Default for Where {
             test: Test::Contains,
             value: String::new(),
             not: false,
+            more: Vec::new(),
+            any: false,
         }
     }
 }
@@ -642,12 +650,33 @@ impl Step {
 }
 
 impl Where {
-    /// Drop the nodes that fail.
-    fn keep(&self, network: &Network, mut nodes: Vec<bool>) -> Outcome {
-        let wanted = self.value.trim().to_lowercase();
-        if wanted.is_empty() && self.test != Test::Known {
-            return Ok(nodes);
+    /// All tests in the box, beginning with its own.
+    pub fn tests(&self) -> impl Iterator<Item = &Self> {
+        std::iter::once(self).chain(&self.more)
+    }
+
+    /// Whether nothing was typed yet to compare with.
+    fn is_open(&self) -> bool {
+        self.value.trim().is_empty() && self.test != Test::Known
+    }
+
+    /// Drop the nodes that fail. Tests without a value yet don't count.
+    fn keep(&self, network: &Network, nodes: Vec<bool>) -> Outcome {
+        let mut tests = self.tests().filter(|test| !test.is_open()).peekable();
+        if !self.any || tests.peek().is_none() {
+            return tests.try_fold(nodes, |nodes, test| test.keep_one(network, nodes));
         }
+        let mut passed = vec![false; nodes.len()];
+        for test in tests {
+            let kept = test.keep_one(network, nodes.clone())?;
+            passed.iter_mut().zip(kept).for_each(|(p, k)| *p |= k);
+        }
+        Ok(passed)
+    }
+
+    /// Drop the nodes that fail this one test.
+    fn keep_one(&self, network: &Network, mut nodes: Vec<bool>) -> Outcome {
+        let wanted = self.value.trim().to_lowercase();
         let mut keep = |passes: &dyn Fn(usize) -> bool| {
             for (i, is_in) in nodes.iter_mut().enumerate() {
                 *is_in = *is_in && passes(i) != self.not;
@@ -935,6 +964,7 @@ mod tests {
             test,
             value: value.into(),
             not: false,
+            ..Where::default()
         }
     }
 
@@ -960,6 +990,7 @@ mod tests {
             test,
             value: value.into(),
             not,
+            ..Where::default()
         };
         assert_eq!(
             run(by(Field::Name, StartsWith, "SRC/", false)),
@@ -1122,6 +1153,52 @@ mod tests {
             ],
             wires: vec![wire(4, 0, 0), wire(1, 2, 0), wire(2, 4, 0), wire(3, 4, 1)],
         }
+    }
+
+    #[test]
+    fn a_box_can_have_several_tests() {
+        let network = network();
+        let world = world(&network);
+        let test = |test, value: &str, not| Where {
+            test,
+            value: value.into(),
+            not,
+            ..Where::default()
+        };
+        let kept = |test: Where| -> Vec<&str> {
+            let nodes = Step::Where(test).apply(&world, [None, None]).unwrap();
+            let names = network.names.iter().zip(nodes);
+            names.filter(|(_, n)| *n).map(|(n, _)| &n[..]).collect()
+        };
+        let is_source = test(Test::StartsWith, "src/", false);
+        let sources = kept(is_source.clone());
+        assert!(sources.len() > 1 && sources.len() < network.names.len());
+        // One of those, by its name.
+        let one = test(Test::Is, sources[0], false);
+        let but_one = Where {
+            more: vec![test(Test::Is, sources[0], true)],
+            ..is_source.clone()
+        };
+        assert_eq!(kept(but_one), sources[1..]);
+        let either = |any| Where {
+            more: vec![test(Test::Is, sources[1], false), Where::default()],
+            any,
+            ..one.clone()
+        };
+        assert_eq!(
+            kept(either(true)),
+            sources[..2],
+            "the empty one doesn't count"
+        );
+        assert!(kept(either(false)).is_empty());
+        let empty = Where {
+            any: true,
+            ..Where::default()
+        };
+        assert_eq!(
+            kept(empty).len(),
+            world.absent.iter().filter(|a| !**a).count()
+        );
     }
 
     #[test]
