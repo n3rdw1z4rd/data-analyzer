@@ -7,6 +7,7 @@ use std::time::Duration;
 use da_analysis::filter::Analysis;
 use da_core::{Kind as Holds, Values};
 use eframe::egui;
+use egui_snarl::NodeId;
 
 use super::App;
 use super::boxes::Pick;
@@ -39,7 +40,7 @@ pub(super) struct Analyses {
     /// Arrange nodes in layers once those are found.
     pub wants_layers: bool,
     /// The one whose list shows beside the graph.
-    pub listed: Option<Analysis>,
+    pub listed: Option<Listed>,
 }
 
 impl Analyses {
@@ -56,6 +57,14 @@ impl Analyses {
     pub fn leave_alone(&mut self, analysis: Analysis) {
         self.quick.remove(&analysis);
     }
+}
+
+/// Whose results can be listed beside the graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Listed {
+    Tool(Analysis),
+    /// The lines that a box found in files.
+    Search(NodeId),
 }
 
 /// The settings of the tools, for their boxes to change.
@@ -489,7 +498,7 @@ impl Controls<'_> {
         ui.horizontal(|ui| {
             if analysis == Analysis::Connect {
                 if ui.button("Choose Details").clicked() {
-                    wish = Some(Wish::List(analysis));
+                    wish = Some(Wish::List(Listed::Tool(analysis)));
                 }
                 return;
             }
@@ -509,7 +518,7 @@ impl Controls<'_> {
                 wish = Some(Wish::Run(analysis));
             }
             if summary.has_results && ui.button("Show All").clicked() {
-                wish = Some(Wish::List(analysis));
+                wish = Some(Wish::List(Listed::Tool(analysis)));
             }
             if summary.is_stale {
                 ui.colored_label(ui.visuals().warn_fg_color, "out of date");

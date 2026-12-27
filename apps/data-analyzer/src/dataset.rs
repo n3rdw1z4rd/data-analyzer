@@ -27,6 +27,7 @@ use crate::oddities::Oddities;
 use crate::pins::Pins;
 use crate::repository::FileInfo;
 use crate::rescue;
+use crate::sources;
 use crate::versions::Versions;
 
 /// The ending of saved projects.
@@ -273,6 +274,9 @@ impl Dataset {
                 }
                 if let Some(repository) = repository {
                     dataset.set_files(repository);
+                    if let Some(files) = &mut dataset.files {
+                        files.source = sources::recall(path);
+                    }
                     let wires = view.get("wires").map(String::as_str);
                     if let Some(files) =
                         dataset.files.as_mut().filter(|_| wires == Some("together"))
@@ -347,6 +351,9 @@ impl Dataset {
                 if let Some(title) = dataset.view.get(rescue::TITLE) {
                     dataset.title.clone_from(title);
                 }
+                if let Some(files) = &mut dataset.files {
+                    files.source = dataset.view.get(rescue::FILES).map(PathBuf::from);
+                }
                 dataset.rescued = true;
                 Ok(dataset)
             }
@@ -392,6 +399,9 @@ impl Dataset {
         let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
         let mut dataset = Self::with_history(title_of(&path), import)?;
         dataset.set_files(found.repository);
+        if let Some(files) = &mut dataset.files {
+            files.source = Some(path);
+        }
         dataset.place_in_folders();
         dataset.needs_layout = false;
         Ok(dataset)

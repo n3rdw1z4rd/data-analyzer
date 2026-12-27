@@ -1,6 +1,7 @@
 //! What the app knows about a repository's files, beyond their network.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use da_analysis::folders::{self, Folder};
@@ -24,6 +25,8 @@ pub struct Hidden {
 
 /// The files of a repository.
 pub struct FileInfo {
+    /// The folder they're in, if it's known.
+    pub source: Option<PathBuf>,
     /// Commits, and both kinds of links. Shared, to save it in the background.
     pub repository: Arc<Repository>,
     /// Which links are shown now.
@@ -93,6 +96,7 @@ impl FileInfo {
             folder.files.iter().for_each(|&f| folder_of[f as usize] = i);
         }
         Self {
+            source: None,
             repository: Arc::new(repository),
             wires: Wires::Imports,
             folders,

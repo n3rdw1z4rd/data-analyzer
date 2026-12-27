@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use da_analysis::filter::{
-    Analysis, Combine, Effect, Field, Filter, Follow, Grow, Placed, Show, Start, Step, Test, These,
-    Where, Wire, World,
+    Analysis, Combine, Effect, Field, Filter, Follow, Grow, Outcome, Placed, Search, Show, Start,
+    Step, Test, These, Where, Wire, World,
 };
 use da_analysis::layers::Toward;
 use da_core::{Kind, Network, Summary, Values};
@@ -16,7 +16,7 @@ use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlW
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::App;
-use super::analyses::{self, Nodes};
+use super::analyses::{self, Listed, Nodes};
 use super::bottom::Tab;
 use super::looks::{Controls, Looks};
 use super::rule::with_commas;
@@ -59,6 +59,10 @@ pub(super) struct Boxes {
     pub on: bool,
     /// How many nodes come out of each box, or what's wrong with it.
     outcomes: HashMap<NodeId, Result<usize, String>>,
+    /// The nodes that come out of each box that looks inside files.
+    passed: HashMap<NodeId, Vec<bool>>,
+    /// Begin typing in the first of those when it's drawn next.
+    focus_search: bool,
     /// What the outcomes were worked out from.
     from: Option<Basis>,
     /// How the boxes were before each change, and the settings in them.
@@ -142,12 +146,14 @@ struct Basis {
     directed: usize,
     reversed: bool,
     on: bool,
+    answers: Arc<HashMap<Search, Outcome>>,
 }
 
 impl Basis {
     fn is_same(&self, other: &Self) -> bool {
         // Comparing whole networks would take long, and a changed one is always new.
         Arc::ptr_eq(&self.network, &other.network)
+            && Arc::ptr_eq(&self.answers, &other.answers)
             && same_logic(&self.filter, &other.filter)
             && self.absent == other.absent
             && (&self.selected, &self.pinned) == (&other.selected, &other.pinned)
@@ -173,6 +179,8 @@ impl Boxes {
             snarl: to_snarl(&filter),
             on,
             outcomes: HashMap::new(),
+            passed: HashMap::new(),
+            focus_search: false,
             from: None,
             undo: Vec::new(),
             last: filter,
@@ -246,7 +254,7 @@ impl Boxes {
             }
             let is_filter = matches!(
                 self.snarl[node],
-                Step::Where(_) | Step::These(_) | Step::Near(_)
+                Step::Where(_) | Step::Search(_) | Step::These(_) | Step::Near(_)
             );
             is_filter.then_some(node)
         };
@@ -394,6 +402,36 @@ impl Boxes {
             self.snarl.connect(OutPinId { node, output: 0 }, to);
         }
         self.snarl.connect(from, InPinId { node, input: 0 });
+    }
+
+    /// What each box for it looks for inside files.
+    pub fn searches(&self) -> Vec<Search> {
+        let searches = self.snarl.nodes().filter_map(|step| match step {
+            Step::Search(search) => Some(search.clone()),
+            _ => None,
+        });
+        searches.collect()
+    }
+
+    /// What this box looks for inside files, if that's what it does.
+    pub fn search_in(&self, node: NodeId) -> Option<&Search> {
+        match self.snarl.get_node(node)? {
+            Step::Search(search) => Some(search),
+            _ => None,
+        }
+    }
+
+    /// The nodes that come out of a box that looks inside files.
+    pub fn passed(&self, node: NodeId) -> Option<&Vec<bool>> {
+        self.passed.get(&node)
+    }
+
+    /// Have a box to look inside files, ready to type in.
+    pub fn start_search(&mut self) {
+        if self.searches().is_empty() {
+            self.add(Step::Search(Search::default()));
+        }
+        (self.on, self.focus_search, self.fit) = (true, true, true);
     }
 
     /// Have a box for a tool.
@@ -606,8 +644,17 @@ impl App {
                 .as_ref()
                 .map_or(self.links_reversed, |l| l.reversed),
             on: self.boxes.on,
+            answers: self.searching.answers(),
             filter,
         };
+        // Going back to everything just before there's an answer would flicker.
+        let is_like_before = |b: &Basis| {
+            Arc::ptr_eq(&b.network, &basis.network) && b.absent == basis.absent && b.on == basis.on
+        };
+        if self.boxes.from.as_ref().is_some_and(is_like_before) && self.searching.is_nearly_there()
+        {
+            return;
+        }
         if self.boxes.from.as_ref().is_some_and(|b| b.is_same(&basis)) {
             return;
         }
@@ -618,6 +665,7 @@ impl App {
             pinned: &basis.pinned,
             directed: basis.directed,
             reversed: basis.reversed,
+            answers: &basis.answers,
         });
         // All that are there counts as everything, whatever let them through.
         let is_all = |nodes: &[bool]| nodes.iter().zip(&basis.absent).all(|(n, a)| n != a);
@@ -628,6 +676,12 @@ impl App {
                 wired.insert(*analysis, nodes);
             }
         }
+        let boxes = ids.iter().zip(&basis.filter.boxes).zip(&outcomes);
+        let passed = boxes.filter_map(|((id, b), outcome)| match (&b.step, outcome) {
+            (Step::Search(_), Ok(nodes)) => Some((*id, nodes.clone())),
+            _ => None,
+        });
+        self.boxes.passed = passed.collect();
         let effect = Some(basis.filter.effect(&outcomes));
         let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
         let effect = effect.unwrap_or_default();
@@ -687,11 +741,20 @@ impl App {
 
         // Everything that a tool found, next to the boxes.
         let listed = self.analyses.listed;
-        if let Some(analysis) = listed.filter(|a| self.boxes.has_tool(*a)) {
-            egui::Panel::right("found")
-                .resizable(true)
-                .default_size(330.0)
-                .show(ui, |ui| self.found_list(ui, analysis));
+        let is_there = |listed: &Listed| match *listed {
+            Listed::Tool(analysis) => self.boxes.has_tool(analysis),
+            Listed::Search(node) => self.boxes.search_in(node).is_some(),
+        };
+        if let Some(listed) = listed.filter(is_there) {
+            let panel = match listed {
+                Listed::Tool(_) => egui::Panel::right("found").default_size(330.0),
+                // Lines of code are long.
+                Listed::Search(_) => egui::Panel::right("lines").default_size(560.0),
+            };
+            panel.resizable(true).show(ui, |ui| match listed {
+                Listed::Tool(analysis) => self.found_list(ui, analysis),
+                Listed::Search(node) => self.lines_found(ui, node),
+            });
         }
 
         // What was clicked in there may have changed the boxes.
@@ -714,10 +777,13 @@ impl App {
                 wish: None,
                 choices: choices.clone(),
                 summaries,
+                searching: &self.searching,
+                focus_search: std::mem::take(&mut boxes.focus_search),
                 can_run,
                 busy,
             },
             outcomes: &boxes.outcomes,
+            passed: &boxes.passed,
             to_screen: &mut boxes.to_screen,
             canvas: boxes.canvas,
             fit: std::mem::take(&mut boxes.fit),
@@ -805,7 +871,7 @@ impl App {
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Axes | Step::Look => TALL_BOX,
+        Step::Axes | Step::Look | Step::Search(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         _ => BOX,
     }
@@ -854,6 +920,10 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
             "Keep only nodes with a certain detail",
         ),
         (
+            Step::Search(Search::default()),
+            "Keep only files with some text in them",
+        ),
+        (
             Step::Near(grow),
             "Keep only what's linked to the selected node or folder",
         ),
@@ -886,6 +956,7 @@ fn title(step: &Step) -> &'static str {
     match step {
         Step::Start(_) => "Start",
         Step::Where(_) => "Filter",
+        Step::Search(_) => "Search",
         Step::These(_) => "Only These",
         Step::Near(_) => "Near Selection",
         Step::Grow(_) => "Follow Links",
@@ -905,6 +976,7 @@ struct Viewer<'a> {
     summaries: &'a [Summary],
     controls: Controls<'a>,
     outcomes: &'a HashMap<NodeId, Result<usize, String>>,
+    passed: &'a HashMap<NodeId, Vec<bool>>,
     to_screen: &'a mut TSTransform,
     canvas: egui::Rect,
     fit: bool,
@@ -996,6 +1068,10 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "start", start, &choices);
                 }
                 Step::Where(test) => self.show_test(ui, test),
+                Step::Search(search) => {
+                    let passed = self.passed.get(&node);
+                    self.controls.search(ui, node, search, passed);
+                }
                 Step::These(these) => {
                     let nodes = with_commas(these.names.len() as u64);
                     let some: Vec<&str> = these.names.iter().take(20).map(String::as_str).collect();
@@ -1020,6 +1096,8 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Show(show) => show_result(ui, show),
             }
             match (self.outcomes.get(&node), &snarl[node]) {
+                // It says so itself.
+                (_, Step::Search(_)) => {}
                 (Some(Err(problem)), _) => {
                     ui.colored_label(ui.visuals().warn_fg_color, problem);
                 }
@@ -1311,6 +1389,26 @@ fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn has_one_search_ready_and_filters_around_it() {
+        let mut boxes = Boxes::default();
+        boxes.start_search();
+        boxes.start_search();
+        assert_eq!(boxes.searches(), [Search::default()]);
+        // A folder that's picked comes after it, and picking another changes that box.
+        let folder = |path: &str| Pick::Folder(path.into());
+        boxes.pick(&folder("a"));
+        boxes.pick(&folder("b"));
+        assert_eq!(boxes.picked_folder(), Some("b"));
+        assert_eq!(boxes.last_filters().0.len(), 2);
+        // It's still there after saving.
+        let mut view = std::collections::BTreeMap::new();
+        boxes.save(&mut |name: &str, value| {
+            view.insert(name.to_string(), value);
+        });
+        assert_eq!(Boxes::restore(&view).searches().len(), 1);
+    }
 
     /// Boxes with nothing between the start and the end.
     fn plain() -> Boxes {

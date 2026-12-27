@@ -199,7 +199,8 @@ impl App {
             return;
         };
         let mut view = self.view_to_save();
-        rescue::describe(&mut view, &d.title, d.saved_at.as_deref());
+        let files = d.files.as_ref().and_then(|f| f.source.as_deref());
+        rescue::describe(&mut view, &d.title, d.saved_at.as_deref(), files);
         let history = d.versions.as_ref().map(|v| &*v.history);
         let repository = d.files.as_ref().map(|f| &*f.repository);
         let folder = file.parent().map_or(Ok(()), std::fs::create_dir_all);

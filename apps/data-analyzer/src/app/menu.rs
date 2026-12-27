@@ -21,6 +21,7 @@ pub(super) enum Command {
     SaveAs,
     Quit,
     Find,
+    SearchFiles,
     ClearSelection,
     PinSelection,
     BringBackPin,
@@ -81,6 +82,7 @@ const MENUS: &[(&str, &[Item])] = &[
         "Edit",
         &[
             Do(C::Find),
+            Do(C::SearchFiles),
             Do(C::ClearSelection),
             Line,
             Do(C::PinSelection),
@@ -134,6 +136,7 @@ impl Command {
             C::SaveAs => "Save As…",
             C::Quit => "Quit",
             C::Find => "Find",
+            C::SearchFiles => "Search Inside Files",
             C::ClearSelection => "Clear Selection",
             C::PinSelection => "Pin Selection",
             C::BringBackPin => "Bring Back Last Pin",
@@ -170,6 +173,7 @@ impl Command {
             C::SaveAs => shift(Key::S),
             C::Quit => command(Key::Q),
             C::Find => command(Key::F),
+            C::SearchFiles => shift(Key::F),
             C::Tab(Tab::Graph) => command(Key::G),
             C::Toggle(Switch::Tools) => command(Key::B),
             _ => None,
@@ -298,6 +302,7 @@ impl App {
                 let can_load = d.in_git.is_some() && d.versions.is_none();
                 need(can_load, "Only for a file in a Git repository")?;
             }
+            C::SearchFiles => need(d.files.is_some(), "Only for a folder or repository")?,
             C::ClearSelection => need(self.chosen().is_some(), "Nothing is selected")?,
             C::PinSelection => need(self.chosen().is_some(), "Select a node or folder first")?,
             C::BringBackPin => need(d.pins.removed().is_some(), "No pin was taken out")?,
@@ -332,6 +337,10 @@ impl App {
                 if let Some(table) = &mut self.table {
                     table.focus_search = true;
                 }
+            }
+            C::SearchFiles => {
+                self.boxes.start_search();
+                self.show_tab(Tab::Graph);
             }
             C::ClearSelection => self.clear_selection(),
             C::PinSelection => {

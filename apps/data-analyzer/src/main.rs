@@ -22,6 +22,7 @@ mod pins;
 mod recent;
 mod repository;
 mod rescue;
+mod sources;
 mod table;
 mod timeline;
 mod versions;

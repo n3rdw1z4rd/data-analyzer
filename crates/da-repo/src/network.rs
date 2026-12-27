@@ -271,6 +271,11 @@ fn areas(paths: &[String]) -> Vec<String> {
     result
 }
 
+/// Whether a file could be text, going by its ending.
+pub(crate) fn is_text(path: &str) -> bool {
+    !NOT_TEXT.contains(&&*kind_of(path))
+}
+
 /// Read the contents of files that aren't known yet.
 fn learn(
     source: &mut dyn Source,
@@ -278,11 +283,10 @@ fn learn(
     files: &[File],
     known: &mut HashMap<String, Contents>,
 ) -> Result<(), String> {
-    let is_text = |f: &&File| !NOT_TEXT.contains(&&*kind_of(&f.path));
     let mut asked = HashSet::new();
     let new = files
         .iter()
-        .filter(is_text)
+        .filter(|f| is_text(&f.path))
         .filter(|f| !known.contains_key(&f.content));
     let new: Vec<File> = new.filter(|f| asked.insert(&f.content)).cloned().collect();
     let mut waiting: Vec<(usize, Vec<u8>)> = Vec::new();

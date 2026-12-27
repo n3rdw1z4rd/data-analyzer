@@ -5,6 +5,7 @@
 //!   repository, and give the same [`Source`].
 //! - [`imports`] finds what a file imports, and [`resolve`] which files that means.
 //! - [`network`] puts it together.
+//! - [`search`] finds text in the files.
 //!
 //! Repositories come from anywhere, so nothing in them is trusted, and none of
 //! their own settings may run anything.
@@ -18,6 +19,7 @@ pub mod imports;
 pub mod network;
 pub mod resolve;
 mod rust;
+pub mod search;
 pub mod svn;
 #[cfg(test)]
 mod tests;

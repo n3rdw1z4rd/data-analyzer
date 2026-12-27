@@ -8,6 +8,7 @@ use da_core::history::LinkSpan;
 
 use da_core::time::DateOrder;
 
+use crate::search::{Query, Texts};
 use crate::{Found, Scratch, read};
 
 /// Run something, and stop the test if it fails.
@@ -70,6 +71,31 @@ fn shown(found: &Found, links: &[LinkSpan]) -> Vec<String> {
         )
     };
     (0..h.versions.len()).map(version).collect()
+}
+
+/// Search the files as they were at some moment, for the name of one of them.
+fn check_search(folder: &Path, found: &Found, time: Option<i64>, expected: &[&str]) {
+    let names = &found.history.names;
+    let mut calls = Vec::new();
+    let texts = Texts::read(folder, names, time, &mut |done, all| {
+        calls.push((done, all));
+        true
+    });
+    let texts = texts.unwrap();
+    assert_eq!(calls.last().unwrap().0, calls.len() - 1);
+    let query = Query {
+        text: "UTIL.H".into(),
+        ..Query::default()
+    };
+    let finder = query.finder().unwrap();
+    let files = texts.count(&finder, || true);
+    let names: Vec<&str> = files.iter().map(|f| &*names[f.0 as usize]).collect();
+    assert_eq!(names, expected);
+    for (file, _) in files {
+        let line = &texts.lines(&finder, file, 1)[0];
+        assert_eq!(line.text[line.found.clone()].to_lowercase(), "util.h");
+    }
+    assert!(texts.count(&finder, || false).is_empty());
 }
 
 /// Every system goes through the same three days: two files where one includes the
@@ -165,8 +191,23 @@ fn git() {
     commit("Moved", 2);
     // From a folder in it as well.
     for folder in [f.clone(), f.join("src")] {
-        check(&read(&folder).unwrap(), "Git", true);
+        let found = read(&folder).unwrap();
+        check(&found, "Git", true);
+        check_search(&folder, &found, None, &["src/start.c"]);
     }
+    // As it was when it was read, even if there's more by now.
+    let found = read(f).unwrap();
+    let last = found.repository.commits.last().unwrap().time;
+    write(f, "src/start.c", "int a;\n");
+    write(f, "b.h.txt", "util.h");
+    run(f, &["git", "add", "-A"], None);
+    let who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+    let line = [&["git"], &who[..], &["commit", "-q", "-m", "Later"]].concat();
+    run(f, &line, Some("2001-02-06T10:00:00Z"));
+    check_search(f, &found, Some(last), &["src/start.c"]);
+    check_search(f, &found, None, &["b.h.txt"]);
+    let others = Texts::read(f, &["else".into()], None, &mut |_, _| true);
+    assert_eq!(others.unwrap_err(), "none of these files are in it");
 }
 
 #[test]
@@ -194,7 +235,9 @@ fn mercurial() {
     run(f, &["hg", "mv", "src/main.c", "src/start.c"], None);
     run(f, &["hg", "rm", "a"], None);
     commit("Moved", 2);
-    check(&read(f).unwrap(), "Mercurial", true);
+    let found = read(f).unwrap();
+    check(&found, "Mercurial", true);
+    check_search(f, &found, None, &["src/start.c"]);
 }
 
 /// A file address, for paths without anything special.
@@ -272,7 +315,9 @@ fn subversion() {
     run(&copy, &["svn", "update", "-q"], None);
     // Both the working copy and the repository itself.
     for folder in [&copy, &store] {
-        check(&read(folder).unwrap(), "Subversion", true);
+        let found = read(folder).unwrap();
+        check(&found, "Subversion", true);
+        check_search(folder, &found, None, &["src/start.c"]);
     }
     // Moving a folder moves what's in it.
     run(&copy, &["svn", "mv", "-q", "src", "code"], None);
@@ -345,6 +390,9 @@ fn cvs() {
     master("b.h.txt,v", &[(1, false, "\u{e9}\n")]);
     let found = read(f).unwrap();
     check(&found, "CVS", false);
+    check_search(f, &found, None, &["src/start.c"]);
+    let earlier = found.repository.commits[1].time;
+    check_search(f, &found, Some(earlier), &["src/main.c"]);
 
     // A working copy leads to it, and one of a server says what to do.
     let copy = Scratch::new().unwrap();
