@@ -1,10 +1,12 @@
 //! Where the camera looks. It always orbits and zooms around something: the
-//! selected node or folder, or the centre of the network when nothing is selected.
+//! selected nodes or folder, or the centre of the network when nothing is selected.
 
 use da_analysis::alike::Alike;
+use eframe::egui;
 use glam::Vec3;
 
 use super::App;
+use super::card::Free;
 use crate::dataset::Dataset;
 
 /// With more connections than this, the farthest few may fall outside the view.
@@ -16,6 +18,8 @@ const ALONE: f32 = 40.0;
 const ROOM: f32 = 10.0;
 /// Room around a folder, to see some of what it's linked to.
 const FOLDER_ROOM: f32 = 1.35;
+/// The same around several nodes.
+const SEVERAL_ROOM: f32 = 1.15;
 /// Room left around the whole network.
 const MARGIN: f32 = 1.12;
 /// The eye is at least this far from a whole network, even a single node.
@@ -29,6 +33,7 @@ impl App {
         let d = self.dataset.as_ref()?;
         let folder = self.container.as_ref().and_then(|c| d.ball(c.folder));
         let around = folder.map_or(d.centre, |(centre, _)| centre);
+        let around = self.middle().map_or(around, |(centre, _)| centre);
         Some(self.selected.map_or(around, |node| d.place(node)))
     }
 
@@ -38,21 +43,28 @@ impl App {
     pub(super) fn fit(&mut self) {
         let Some(d) = &self.dataset else { return };
         let mut camera = self.camera;
+        // Only what the card leaves free.
+        let aspect = self.aspect * self.free.share;
         if let Some(node) = self.selected {
             let radius = reach(d, node, self.settings.node_scale, &self.matching.alike);
-            camera.frame(d.place(node), radius, self.aspect);
+            camera.frame(d.place(node), radius, aspect);
         } else if let Some((centre, radius)) =
             self.container.as_ref().and_then(|c| d.ball(c.folder))
         {
-            camera.frame(centre, radius * FOLDER_ROOM, self.aspect);
+            camera.frame(centre, radius * FOLDER_ROOM, aspect);
+        } else if let Some((centre, radius)) = self.middle() {
+            let sizes = self.several.nodes.iter().map(|&n| d.radii[n as usize]);
+            let size = sizes.fold(0.0, f32::max) * self.settings.node_scale;
+            let radius = (radius * SEVERAL_ROOM + size).max(size * ROOM);
+            camera.frame(centre, radius, aspect);
         } else {
             camera.focus = d.centre;
             let nodes = d.shown_places();
             let share = d.nearly_all();
-            let nodes = camera.distance_to_see(d.centre, nodes, share, self.aspect);
+            let nodes = camera.distance_to_see(d.centre, nodes, share, aspect);
             // The axes have to fit as well, with their titles.
             let axes = d.axis_ends().into_iter();
-            let axes = camera.distance_to_see(d.centre, axes, 1.0, self.aspect);
+            let axes = camera.distance_to_see(d.centre, axes, 1.0, aspect);
             let distance = nodes.unwrap_or(0.0).max(axes.unwrap_or(0.0));
             camera.distance = distance.max(SMALLEST) * MARGIN;
         }
@@ -88,7 +100,7 @@ impl App {
 
     /// Select nothing and look at the whole network's centre.
     pub(super) fn clear_selection(&mut self) {
-        if self.chosen().is_some() {
+        if self.has_selection() {
             self.select(None);
             self.look_at_selection();
         }
@@ -101,7 +113,22 @@ impl App {
         {
             self.glide = None;
         }
-        self.glide.is_some()
+        let is_aside = self.camera.slide(self.free.aside, dt);
+        self.glide.is_some() || !is_aside
+    }
+
+    /// Keep what's selected in the middle of what the card leaves free. Returns whether
+    /// that changed.
+    pub(super) fn make_room(&mut self, rect: egui::Rect, card: Option<egui::Rect>) -> bool {
+        let free = card.map_or(Free::default(), |card| Free::beside(card, rect));
+        if self.free == free {
+            return false;
+        }
+        self.free = free;
+        if self.following {
+            self.fit();
+        }
+        true
     }
 
     /// Slide the view sideways by hand. What it orbits comes back to the middle

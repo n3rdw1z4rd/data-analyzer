@@ -14,10 +14,11 @@ use crate::rescue;
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// What a project keeps that's only about where someone is looking, or how they like
 /// the app. Nobody would miss it.
-const PASSING: [&str; 7] = [
+const PASSING: [&str; 8] = [
     "camera",
     "selected",
     "selected folder",
+    "selected nodes",
     "version",
     "time at",
     "names",

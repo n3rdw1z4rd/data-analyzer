@@ -16,7 +16,8 @@ const MAX_COMMITS: usize = 200;
 const MAX_LISTED: usize = 300;
 
 impl App {
-    /// What's selected: a node, a folder or nothing.
+    /// The one thing that's selected: a node or a folder. There's none while several nodes
+    /// are, which [`Self::chosen_nodes`] has.
     pub(super) fn chosen(&self) -> Option<Spot> {
         let folder = self.container.as_ref().map(|c| Spot::Folder(c.folder));
         self.selected.map(Spot::Node).or(folder)
@@ -24,9 +25,12 @@ impl App {
 
     /// Select a node or a folder and highlight its links, or clear the selection.
     pub(super) fn choose(&mut self, what: Option<Spot>) {
-        if self.chosen() == what {
+        let had_several = !self.several.nodes.is_empty();
+        if self.chosen() == what && !had_several {
             return;
         }
+        self.several = Default::default();
+        self.look_later = false;
         self.commits_with = None;
         self.selected = None;
         self.container = None;
@@ -36,6 +40,10 @@ impl App {
             None => {}
         }
         self.scan();
+        if had_several {
+            // Their rings are part of how nodes look.
+            self.recolour();
+        }
     }
 
     /// Select something and look at it.
@@ -61,6 +69,7 @@ impl App {
         if let Some(folder) = self.container.as_ref().map(|c| c.folder) {
             self.gather(folder);
         }
+        self.count_again();
     }
 
     /// The most important things about the selected folder, in a few lines.

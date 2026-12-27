@@ -58,7 +58,7 @@ impl App {
         };
         table.absent.clone_from(&d.absent);
         table.links_changed(&d.network, !d.has_direction());
-        let styles = styles(d, &self.colouring, table, None);
+        let styles = styles(d, &self.colouring, table, None, &self.several.nodes);
         let shown =
             self.renderer
                 .set_network(&self.gpu.device, &d.positions, &styles, &d.links_to_draw());

@@ -7,7 +7,7 @@ use da_render::{FrameInput, OrbitCamera, Settings};
 use eframe::{egui, wgpu};
 use glam::Vec2;
 
-use super::App;
+use super::{App, panel};
 use crate::colour::FADED;
 use crate::dataset::Arrangement;
 use crate::detail::matching_opacity;
@@ -125,7 +125,12 @@ impl App {
                 (self.sight.folders, self.sight.names) = self.names(&painter, rect);
                 self.point(&painter, &response, rect, input);
             }
-            if let Some(card) = self.selection_card(ui, rect)
+            self.draw_box(&painter);
+            let card = self.selection_card(ui, rect);
+            if self.make_room(rect, card) {
+                ctx.request_repaint();
+            }
+            if let Some(card) = card
                 && let Some(shape) = self.card_line(rect, card)
             {
                 painter.set(line, shape);
@@ -211,9 +216,10 @@ impl App {
 
     /// Apply drags, scrolling and keys.
     fn move_camera(&mut self, ctx: &egui::Context, r: &egui::Response, rect: egui::Rect) {
+        let is_boxing = self.drag_box(r, rect);
         let drag = Vec2::new(r.drag_delta().x, r.drag_delta().y);
         let shift = ctx.input(|i| i.modifiers.shift);
-        if drag != Vec2::ZERO {
+        if drag != Vec2::ZERO && !is_boxing {
             if r.dragged_by(egui::PointerButton::Primary) && !shift {
                 self.camera.orbit(drag);
             } else {
@@ -230,7 +236,11 @@ impl App {
                 self.fit();
             }
             if !self.menu_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.clear_selection();
+                // One thing at a time.
+                match self.window.take() {
+                    Some(_) => {}
+                    None => self.clear_selection(),
+                }
             }
         }
     }
@@ -352,8 +362,12 @@ impl App {
             ctx.request_repaint();
         }
         if r.clicked() && !self.turning {
+            let is_adding = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
             match self.hovered.map(Spot::Node).or(folder.map(Spot::Folder)) {
+                Some(what) if is_adding => self.choose_more_at(what),
                 Some(what) => self.go_to_spot(what),
+                // Just missed one, probably.
+                None if is_adding => {}
                 None => self.clear_selection(),
             }
             ctx.request_repaint();
@@ -411,6 +425,11 @@ impl App {
                 nodes[1..].sort_by_key(|&n| !self.sight.sees(n));
                 nodes
             }
+            None if !self.several.nodes.is_empty() => {
+                let mut nodes = self.several.nodes.clone();
+                nodes.sort_by_key(|&n| !self.sight.sees(n));
+                nodes
+            }
             None if self.container.is_some() => {
                 // What's in the folder. The rest is there to click on.
                 let inside = |n: u32| self.container.as_ref().is_some_and(|c| c.has(n));
@@ -447,7 +466,7 @@ impl App {
         let first = usize::from(self.selected.is_some());
         nodes.splice(first..first, pins);
         let mut nodes: Vec<(u32, bool)> = nodes.into_iter().map(|n| (n, true)).collect();
-        if self.chosen().is_some() {
+        if self.has_selection() {
             let others = self.sight.seen.iter().filter(|&&n| table.finds(n));
             nodes.extend(others.map(|&n| (n, false)));
         }
@@ -478,7 +497,7 @@ impl App {
                 continue;
             };
             let mut radius = d.radii[node as usize] * self.settings.node_scale * scale;
-            if self.selected == Some(node) {
+            if self.is_chosen(node) {
                 // Room for the ring around it.
                 radius = radius * 1.5 + 5.0;
             }
@@ -577,7 +596,11 @@ impl App {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     // Stay inside the 3D view.
                     ui.set_max_width((rect.width() - 40.0).min(420.0));
-                    ui.horizontal(|ui| self.legend_colour(ui));
+                    ui.horizontal(|ui| {
+                        self.legend_colour(ui);
+                        // For the × in the corner.
+                        ui.add_space(panel::CORNER);
+                    });
                     let entries = self.legend_entries();
                     if self.legend_open {
                         let room = (rect.height() - 110.0).max(40.0);
@@ -611,6 +634,10 @@ impl App {
                         if ui.small_button(word).clicked() {
                             self.legend_open = !self.legend_open;
                         }
+                    }
+                    let hint = "Close it. View > Legend brings it back.";
+                    if panel::corner_button(ui, ui.min_rect(), hint) {
+                        self.show_legend = false;
                     }
                 });
             });

@@ -1,4 +1,5 @@
-//! The table of nodes: search it, sort it, and click a row to go there.
+//! The table of nodes: search it, sort it, and click a row to go there, or several to
+//! select them.
 
 use std::cmp::Ordering;
 
@@ -39,6 +40,8 @@ pub struct Table {
     found: Vec<bool>,
     /// Scroll to this row next frame.
     scroll_to: Option<usize>,
+    /// The node clicked last without Shift, where a range begins.
+    last: Option<u32>,
 }
 
 /// What happened in the table this frame.
@@ -46,6 +49,10 @@ pub struct Table {
 pub struct Events {
     /// Go to this node.
     pub go_to: Option<u32>,
+    /// Add this node to the selection, or take it out.
+    pub toggle: Option<u32>,
+    /// Select these nodes instead of what was selected.
+    pub select: Option<Vec<u32>>,
     /// The search now finds different nodes.
     pub search_changed: bool,
 }
@@ -65,6 +72,7 @@ impl Table {
             rows: Vec::new(),
             found: Vec::new(),
             scroll_to: None,
+            last: None,
         };
         table.update(network);
         table
@@ -98,6 +106,18 @@ impl Table {
     /// Bring a node's row into view.
     pub fn scroll_to(&mut self, node: u32) {
         self.scroll_to = self.rows.iter().position(|&n| n == node);
+    }
+
+    /// The nodes in all rows from the one clicked last, or `selected`, to `node`.
+    fn range_to(&self, node: u32, selected: &[u32]) -> Vec<u32> {
+        let row = |node: u32| self.rows.iter().position(|&n| n == node);
+        let from = self.last.or(selected.first().copied()).and_then(row);
+        let Some(to) = row(node) else {
+            return Vec::new();
+        };
+        // The search may have left out where it began.
+        let from = from.unwrap_or(to);
+        self.rows[from.min(to)..=from.max(to)].to_vec()
     }
 
     /// Search and sort again.
@@ -145,12 +165,13 @@ impl Table {
         self.sort = key;
     }
 
-    /// Draw it. `lead` draws whatever goes before the search box.
+    /// Draw it. `selected` nodes are in order. `lead` draws whatever goes before the
+    /// search box.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         network: &Network,
-        selected: Option<u32>,
+        selected: &[u32],
         lead: impl FnOnce(&mut egui::Ui),
     ) -> Events {
         let mut events = Events::default();
@@ -195,7 +216,7 @@ impl Table {
         let details = network.columns.iter().enumerate();
         headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
 
-        let mut clicked_heading = None;
+        let (mut clicked_heading, mut clicked) = (None, None);
         // The table scrolls down by itself, and this scrolls it sideways.
         let sideways = egui::ScrollArea::horizontal().auto_shrink(false);
         sideways.show(ui, |ui| {
@@ -237,7 +258,7 @@ impl Table {
                     // Only the rows in view are made, so 100,000 are no problem.
                     body.rows(18.0, self.rows.len(), |mut row| {
                         let node = self.rows[row.index()];
-                        row.set_selected(selected == Some(node));
+                        row.set_selected(selected.binary_search(&node).is_ok());
                         for &(_, key) in &headings {
                             row.col(|ui| {
                                 let text = cell(network, key, node);
@@ -246,11 +267,23 @@ impl Table {
                             });
                         }
                         if row.response().clicked() {
-                            events.go_to = Some(node);
+                            clicked = Some(node);
                         }
                     });
                 });
         });
+        if let Some(node) = clicked {
+            let keys = ui.input(|i| i.modifiers);
+            if keys.shift {
+                events.select = Some(self.range_to(node, selected));
+            } else {
+                self.last = Some(node);
+                match keys.command {
+                    true => events.toggle = Some(node),
+                    false => events.go_to = Some(node),
+                }
+            }
+        }
         if let Some(key) = clicked_heading {
             self.sort_by(key);
             self.update(network);
@@ -346,6 +379,20 @@ mod tests {
         assert_eq!((table.rows(), table.sort), (&[2, 1][..], Key::Links));
         table.links_changed(&network, false);
         assert_eq!(table.sort, Key::LinksIn);
+    }
+
+    #[test]
+    fn ranges_follow_the_order_of_the_rows() {
+        let network = network();
+        let mut table = Table::new(&network, false);
+        assert_eq!(table.rows(), [1, 0, 2, 3]);
+        assert_eq!(table.range_to(2, &[]), [2], "nothing to begin at");
+        assert_eq!(table.range_to(2, &[1]), [1, 0, 2]);
+        table.last = Some(3);
+        assert_eq!(table.range_to(0, &[1]), [0, 2, 3], "upwards too");
+        table.search = "git".into();
+        table.update(&network);
+        assert_eq!(table.range_to(2, &[]), [2], "3 isn't listed now");
     }
 
     #[test]

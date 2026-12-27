@@ -16,7 +16,7 @@ struct View {
     selected: u32,        // node index, or NONE
     pixel_ratio: f32,
     link_step: f32,       // draw every nth link; 1 draws them all
-    pad: u32,
+    marks: u32,           // 1 to draw marked nodes as such, 0 to treat them like any
 }
 
 struct Style {
@@ -47,6 +47,11 @@ fn is_hidden(node: u32) -> bool {
     return (styles[node].color >> 24u) == 0u;
 }
 
+// One of several that are selected together.
+fn is_marked(node: u32) -> bool {
+    return view.marks == 1u && (styles[node].color >> 24u) == 254u;
+}
+
 struct Node {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -74,12 +79,18 @@ fn node_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: 
     var radius = max(style.radius * view.node_scale * view.focal / clip.w, 0.8);
     if id == view.selected {
         radius = max(radius * 1.25, 7.0 * view.pixel_ratio);
+    } else if is_marked(id) {
+        // There can be many, so not as large.
+        radius = max(radius * 1.25, 4.5 * view.pixel_ratio);
     }
     let offset = out.uv * radius * 2.0 / view.viewport * clip.w;
     var depth = clip.z;
     if id == view.selected {
         // In front of everything, so it can't get lost.
         depth = clip.w;
+    } else if is_marked(id) {
+        // In front too, but the nearest of them first.
+        depth = 0.5 * (clip.w + clip.z);
     }
     out.clip = cropped(vec4<f32>(clip.xy + offset, depth, clip.w));
     return out;
@@ -96,7 +107,7 @@ fn node_fragment(in: Node) -> @location(0) vec4<f32> {
     let light = 0.55 + 0.5 * max(dot(normal, vec3<f32>(-0.4, 0.55, 0.73)), 0.0);
     var color = in.color * light;
     // A ring, not only a colour, marks the selected node.
-    if in.id == view.selected && d > 0.68 {
+    if (in.id == view.selected || is_marked(in.id)) && d > 0.68 {
         color = vec3<f32>(1.0);
     }
     // With multisampling on, alpha becomes coverage and smooths the rim.
@@ -165,7 +176,7 @@ fn link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) id: 
     return out;
 }
 
-// Links of the selected node: wider and in front of everything but that node.
+// Links of what's selected: wider and in front of everything but that.
 // Each takes two entries: its ends, then its colour and which ends are faded.
 // Without a colour they're solid and near white.
 @vertex
@@ -186,7 +197,8 @@ fn chosen_link_vertex(@builtin(vertex_index) vertex: u32, @builtin(instance_inde
     if ((look.y >> end) & 1u) == 1u {
         out.opacity *= 0.06;
     }
-    out.clip.z = out.clip.w * 0.999;
+    // Just behind selected nodes. Others are only this near when they're almost in the eye.
+    out.clip.z = out.clip.w * 0.499;
     return out;
 }
 

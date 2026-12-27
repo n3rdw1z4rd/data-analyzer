@@ -437,12 +437,9 @@ impl App {
 
     /// Everything a tool found, beside the graph.
     pub(super) fn found_list(&mut self, ui: &mut egui::Ui, analysis: Analysis) {
-        ui.horizontal(|ui| {
-            ui.strong(title(analysis));
-            if ui.button("×").on_hover_text("Close this list").clicked() {
-                self.analyses.listed = None;
-            }
-        });
+        if super::panel::closing_title(ui, title(analysis), "Close this list") {
+            self.analyses.listed = None;
+        }
         // Each stays scrolled to where it was.
         ui.push_id(title(analysis), |ui| {
             super::scroll_both_ways(ui, |ui| {

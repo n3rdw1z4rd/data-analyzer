@@ -65,6 +65,7 @@ fn input() -> FrameInput {
             yaw: 0.0,
             pitch: 0.0,
             distance: 100.0,
+            aside: 0.0,
         },
         size: SIZE,
         pixel_ratio: 1.0,
@@ -301,6 +302,30 @@ fn the_selected_node_gets_a_ring() {
     assert_eq!(white(&g.draw(&i)), 0);
     i.selected = Some(0);
     assert!(white(&g.draw(&i)) > 50);
+}
+
+#[test]
+fn marked_nodes_get_a_ring_and_show_through_but_cover_nothing() {
+    let Some(mut g) = gpu() else { return };
+    let [r, gr, b, _] = RED.color;
+    let marked = NodeStyle {
+        color: [r, gr, b, MARKED],
+        ..RED
+    };
+    let cover = NodeStyle {
+        radius: 15.0,
+        ..BLUE
+    };
+    let nodes = [[0.0; 4], [0.0, 0.0, 30.0, 0.0]];
+    g.load(&nodes, &[marked, cover], &[]);
+    let i = input();
+    let p = g.draw(&i);
+    let [r, _, b, _] = at(&p, 160, 100);
+    assert!(r > 100 && b == 0, "in front: {r} {b}");
+    let white = p.iter().filter(|p| p[..3].iter().all(|&c| c > 200));
+    assert!(white.count() > 50);
+    // What's under the pointer doesn't depend on what's selected.
+    assert_eq!(g.pick(&i, [160.0, 100.0]), Some(1));
 }
 
 fn plain(ends: [u32; 2]) -> ChosenLink {

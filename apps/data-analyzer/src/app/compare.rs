@@ -147,7 +147,7 @@ impl App {
         } else {
             panel::tall_list(ui, "differences", |ui| {
                 for (title, node) in &lines {
-                    let is_selected = self.selected == Some(*node);
+                    let is_selected = self.is_chosen(*node);
                     if ui
                         .selectable_label(is_selected, panel::line(title, self.stands_out(*node)))
                         .clicked()

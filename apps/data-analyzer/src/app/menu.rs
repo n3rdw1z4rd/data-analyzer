@@ -5,7 +5,8 @@ use eframe::egui::{self, AtomExt, Key, KeyboardShortcut, Modifiers};
 
 use super::App;
 use super::bottom::Tab;
-use super::tools::Tool;
+use super::several::MAX_PINS;
+use super::windows::Window;
 use crate::dataset::Source;
 
 /// Where the guide is.
@@ -31,15 +32,15 @@ pub(super) enum Command {
     Toggle(Switch),
     /// Show one of the tabs at the bottom.
     Tab(Tab),
-    /// Show one of the tools on the left.
-    Show(Tool),
+    /// Open one of the small windows.
+    Show(Window),
     Guide,
 }
 
 /// Something that's on or off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Switch {
-    Tools,
+    Files,
     Selection,
     Bottom,
     Fill,
@@ -73,7 +74,9 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Save),
             Do(C::SaveAs),
             Line,
-            Do(C::Show(Tool::Sample)),
+            Do(C::Show(Window::Sample)),
+            Line,
+            Do(C::Show(Window::Settings)),
             Line,
             Do(C::Quit),
         ],
@@ -99,7 +102,7 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Toggle(Switch::Orbit)),
             Do(C::Toggle(Switch::FrameSelection)),
             Line,
-            Do(C::Toggle(Switch::Tools)),
+            Do(C::Toggle(Switch::Files)),
             Do(C::Toggle(Switch::Selection)),
             Do(C::Toggle(Switch::Bottom)),
             Do(C::Toggle(Switch::Fill)),
@@ -110,20 +113,9 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Tab(Tab::Table)),
             Do(C::Tab(Tab::Graph)),
             Do(C::Tab(Tab::Timeline)),
-            Line,
-            Do(C::Show(Tool::Files)),
-            Do(C::Show(Tool::Drawing)),
         ],
     ),
-    (
-        "Help",
-        &[
-            Do(C::Show(Tool::Controls)),
-            Do(C::Guide),
-            Line,
-            Do(C::Show(Tool::Speed)),
-        ],
-    ),
+    ("Help", &[Do(C::Show(Window::Controls)), Do(C::Guide)]),
 ];
 
 impl Command {
@@ -144,7 +136,7 @@ impl Command {
             C::RemoveRuleLinks => "Remove Links From Your Rule",
             C::Fit => "Fit",
             C::Toggle(switch) => match switch {
-                Switch::Tools => "Side Panel",
+                Switch::Files => "Files and Folders",
                 Switch::Selection => "Selection Card",
                 Switch::Bottom => "Bottom Panel",
                 Switch::Fill => "Fill the Window With It",
@@ -154,7 +146,9 @@ impl Command {
                 Switch::Orbit => "Orbit",
             },
             C::Tab(tab) => tab.title(),
-            C::Show(tool) => tool.title(),
+            C::Show(Window::Settings) => "Settings…",
+            C::Show(Window::Sample) => "Generate a Sample…",
+            C::Show(window) => window.title(),
             C::Guide => "Guide on the Web",
         }
     }
@@ -172,10 +166,11 @@ impl Command {
             C::Save => command(Key::S),
             C::SaveAs => shift(Key::S),
             C::Quit => command(Key::Q),
+            C::Show(Window::Settings) => command(Key::Comma),
             C::Find => command(Key::F),
             C::SearchFiles => shift(Key::F),
             C::Tab(Tab::Graph) => command(Key::G),
-            C::Toggle(Switch::Tools) => command(Key::B),
+            C::Toggle(Switch::Files) => command(Key::B),
             _ => None,
         }
     }
@@ -269,7 +264,7 @@ impl App {
 
     fn is_on(&self, switch: Switch) -> bool {
         match switch {
-            Switch::Tools => self.show_tools,
+            Switch::Files => self.shows_files(),
             Switch::Selection => self.card.shown,
             Switch::Bottom => self.bottom.shown,
             Switch::Fill => self.bottom.fills,
@@ -286,12 +281,11 @@ impl App {
         // can then return early from.
         let need = |yes: bool, or: &'static str| yes.then_some(()).ok_or(or);
         match command {
-            C::Quit
-            | C::Guide
-            | C::Toggle(_)
-            | C::Tab(_)
-            | C::Show(Tool::Controls | Tool::Speed | Tool::Drawing) => return Ok(()),
-            C::Open | C::OpenFolder | C::Show(Tool::Sample) => {
+            C::Quit | C::Guide | C::Tab(_) | C::Show(Window::Controls | Window::Settings) => {
+                return Ok(());
+            }
+            C::Toggle(switch) if switch != Switch::Files => return Ok(()),
+            C::Open | C::OpenFolder | C::Show(Window::Sample) => {
                 return need(!self.busy(), "Wait until the file is open or saved");
             }
             _ => {}
@@ -302,16 +296,20 @@ impl App {
                 let can_load = d.in_git.is_some() && d.versions.is_none();
                 need(can_load, "Only for a file in a Git repository")?;
             }
+            C::Toggle(_) => need(d.files.is_some(), "Only for a folder or repository")?,
             C::SearchFiles => need(d.files.is_some(), "Only for a folder or repository")?,
-            C::ClearSelection => need(self.chosen().is_some(), "Nothing is selected")?,
-            C::PinSelection => need(self.chosen().is_some(), "Select a node or folder first")?,
+            C::ClearSelection => need(self.has_selection(), "Nothing is selected")?,
+            C::PinSelection => {
+                need(self.has_selection(), "Select a node or folder first")?;
+                let count = self.several.nodes.len();
+                need(count <= MAX_PINS, "That's too many to pin at once")?;
+            }
             C::BringBackPin => need(d.pins.removed().is_some(), "No pin was taken out")?,
             C::CopyPins => need(!d.pins.list().is_empty(), "There are no pins")?,
             C::RemoveRuleLinks => {
                 need(d.rule.is_some(), "You haven't made any links")?;
                 need(!self.rule.is_busy(), "Links are being worked out")?;
             }
-            C::Show(tool) => tool.suits(d)?,
             _ => {}
         }
         let changes = [C::LoadHistory, C::Save, C::SaveAs, C::RemoveRuleLinks];
@@ -344,11 +342,10 @@ impl App {
             }
             C::ClearSelection => self.clear_selection(),
             C::PinSelection => {
-                if let Some(what) = self.chosen() {
-                    self.pin(what);
-                    // That's where its note is.
-                    (self.card.shown, self.card.open) = (true, true);
-                }
+                self.pin_selection();
+                self.card.shown = true;
+                // That's where the note of a single one is.
+                self.card.open |= self.chosen().is_some();
             }
             C::BringBackPin => {
                 if let Some(d) = &mut self.dataset {
@@ -365,7 +362,7 @@ impl App {
             C::Fit => self.fit(),
             C::Toggle(switch) => {
                 let on = match switch {
-                    Switch::Tools => &mut self.show_tools,
+                    Switch::Files => &mut self.show_files,
                     Switch::Selection => &mut self.card.shown,
                     Switch::Bottom => &mut self.bottom.shown,
                     Switch::Fill => &mut self.bottom.fills,
@@ -379,7 +376,7 @@ impl App {
                     self.bottom.shown = true;
                 }
             }
-            C::Show(tool) => self.show_tool(tool),
+            C::Show(window) => self.window = Some(window),
             C::Guide => ctx.open_url(egui::OpenUrl::new_tab(GUIDE)),
         }
     }
@@ -458,11 +455,12 @@ mod tests {
     }
 
     #[test]
-    fn every_tool_is_in_a_menu() {
-        for tool in Tool::ALL {
+    fn every_window_is_in_a_menu() {
+        for window in Window::ALL {
             let is_there = MENUS.iter().flat_map(|(_, items)| items.iter());
-            let mut is_there = is_there.filter(|i| matches!(i, Do(Command::Show(t)) if *t == tool));
-            assert!(is_there.next().is_some(), "{tool:?}");
+            let mut is_there =
+                is_there.filter(|i| matches!(i, Do(Command::Show(w)) if *w == window));
+            assert!(is_there.next().is_some(), "{window:?}");
         }
     }
 }
