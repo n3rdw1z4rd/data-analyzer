@@ -10,11 +10,6 @@ use serde_json::Value;
 /// whatever is there. The second is a path from the folder the file is in.
 pub type Alias = (String, String);
 
-/// Whether a file has settings for TypeScript, by its name.
-pub(crate) fn is_settings(name: &str) -> bool {
-    (name.starts_with("tsconfig") || name.starts_with("jsconfig")) && name.ends_with(".json")
-}
-
 /// The names that a file with settings makes up, or `package.json`.
 pub(crate) fn aliases(text: &str) -> Vec<Alias> {
     // What's broken makes up nothing.

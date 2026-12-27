@@ -5,6 +5,7 @@ use eframe::egui::{self, AtomExt, Key, KeyboardShortcut, Modifiers};
 
 use super::App;
 use super::analyses::Listed;
+use super::histories;
 use super::several::MAX_PINS;
 use super::windows::Window;
 use super::work::Tab;
@@ -305,8 +306,8 @@ impl App {
         let d = self.dataset.as_ref().ok_or("Nothing is open")?;
         match command {
             C::LoadHistory => {
-                let can_load = d.in_git.is_some() && d.versions.is_none();
-                need(can_load, "Only for a file in a Git repository")?;
+                let why = "Only for a folder under version control, or a file in a Git repository";
+                need(histories::can_load(d), why)?;
             }
             C::Toggle(_) => need(d.files.is_some(), "Only for a folder or repository")?,
             C::SearchFiles => need(d.files.is_some(), "Only for a folder or repository")?,

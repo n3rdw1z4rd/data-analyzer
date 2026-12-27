@@ -2,6 +2,7 @@
 
 use da_analysis::alike::{Field, Source, Unit};
 use da_analysis::linking::{Detail, Linker, Making, PointsTo, Same, can_point};
+use da_core::language;
 use eframe::egui;
 
 use super::looks::Controls;
@@ -10,12 +11,15 @@ use super::{App, details, styles};
 use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::{Job, on_spare_cores};
 use crate::links::{GAPS, Made};
+use crate::repository::FileInfo;
 
 /// The links that boxes ask for.
 #[derive(Default)]
 pub(super) struct Linking {
     /// What they ask for now. `None` until that's known.
     pub wanted: Option<Vec<Making>>,
+    /// The version control systems whose history they ask for.
+    pub histories: Option<Vec<String>>,
     /// Making them.
     job: Option<Job<Made>>,
 }
@@ -33,6 +37,10 @@ pub(super) fn title(linker: &Linker) -> &'static str {
         Linker::PointsTo(_) => "Points to Another Row",
         Linker::Same(_) => "Same Detail",
         Linker::Imports => "Imports",
+        Linker::Code(name) => {
+            let known = language::NAMES.iter().find(|known| *known == name);
+            known.copied().unwrap_or("Imports")
+        }
         Linker::Together => "Changed Together",
     }
 }
@@ -51,7 +59,7 @@ pub(super) fn all() -> [(Linker, &'static str); 5] {
         ),
         (
             Linker::Imports,
-            "Link each file to the files it imports, includes or uses",
+            "Link each file to the files it imports, includes or uses, in every language",
         ),
         (
             Linker::Together,
@@ -97,10 +105,15 @@ fn suits(linker: &Linker, d: &Dataset) -> Result<(), &'static str> {
     let (can, or) = match linker {
         Linker::File => (d.files.is_none(), "Files are linked by other boxes"),
         Linker::Imports => (d.files.is_some(), "Only for a repository or folder"),
+        Linker::Code(name) => {
+            let is_there = |f: &FileInfo| f.languages.iter().any(|known| known == name);
+            let is_there = d.files.as_ref().is_some_and(is_there);
+            (is_there, "There are no files in this language")
+        }
         Linker::Together => {
             let files = d.files.as_ref();
             let has_commits = files.is_some_and(|f| !f.repository.commits.is_empty());
-            (has_commits, "Only for a repository with commits")
+            (has_commits, "It needs a history from a box like Git")
         }
         Linker::PointsTo(_) | Linker::Same(_) => {
             (d.versions.is_none(), "Not in a network with versions")
@@ -136,7 +149,7 @@ impl Controls<'_> {
         match linker {
             Linker::PointsTo(points) => points_to(ui, d, points),
             Linker::Same(same) => same_detail(ui, d, same),
-            Linker::File | Linker::Imports | Linker::Together => {}
+            Linker::File | Linker::Imports | Linker::Code(_) | Linker::Together => {}
         }
         // Until they're made, there's nothing to say about them.
         let Some(part) = d.parts.iter().find(|p| p.making.linker == *linker) else {
@@ -153,7 +166,10 @@ impl Controls<'_> {
             return;
         }
         ui.label(count_of(part.links.len(), "link"));
-        if part.skipped > 0 {
+        if part.skipped > 0 && d.files.is_some() {
+            // How many there are changes from version to version.
+            ui.weak("The rest are from other boxes");
+        } else if part.skipped > 0 {
             let more = with_commas(part.skipped as u64);
             ui.weak(format!("{more} more linked by other boxes"));
         }

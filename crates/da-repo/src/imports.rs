@@ -4,38 +4,10 @@
 
 use std::sync::LazyLock;
 
+pub use da_core::language::{Language, language};
 use regex::Regex;
 
-use crate::aliases::{aliases, is_settings};
-
-/// A language whose imports are known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[expect(missing_docs, reason = "they're names of languages")]
-pub enum Language {
-    Script,
-    Rust,
-    Python,
-    C,
-    Java,
-    Go,
-    Php,
-    Ruby,
-    Perl,
-    Lua,
-    Shell,
-    Css,
-    Html,
-    Dart,
-    Proto,
-    Zig,
-    Cobol,
-    Fortran,
-    Pascal,
-    Ada,
-    Assembler,
-    /// A file about a package: `package.json`, `tsconfig.json`, `Cargo.toml` or `go.mod`.
-    Package,
-}
+use crate::aliases::aliases;
 
 /// One import, as it's written.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -65,41 +37,6 @@ pub struct Contents {
     pub declares: Vec<String>,
     /// Names it makes up for folders and files, and what they stand for.
     pub aliases: Vec<crate::aliases::Alias>,
-}
-
-/// The language a file is in, if it's one whose imports are known.
-pub fn language(path: &str) -> Option<Language> {
-    use Language::*;
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if ["package.json", "Cargo.toml", "go.mod"].contains(&name) || is_settings(name) {
-        return Some(Package);
-    }
-    let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
-    Some(match extension.as_str() {
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "vue" | "svelte" => Script,
-        "rs" => Rust,
-        "py" | "pyw" | "pyi" => Python,
-        "c" | "h" | "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "inl" | "ipp" | "m"
-        | "mm" | "pc" | "idl" | "rc" => C,
-        "java" | "kt" | "kts" | "scala" | "groovy" => Java,
-        "go" => Go,
-        "php" | "php3" | "php4" | "php5" | "phtml" | "inc" => Php,
-        "rb" | "rake" => Ruby,
-        "pl" | "pm" | "t" => Perl,
-        "lua" => Lua,
-        "sh" | "bash" | "ksh" | "zsh" | "csh" => Shell,
-        "css" | "scss" | "sass" | "less" => Css,
-        "html" | "htm" | "xhtml" | "asp" | "aspx" | "jsp" => Html,
-        "dart" => Dart,
-        "proto" => Proto,
-        "zig" => Zig,
-        "cbl" | "cob" | "cpy" | "cobol" => Cobol,
-        "f" | "for" | "f77" | "f90" | "f95" | "f03" | "f08" | "ftn" => Fortran,
-        "pas" | "pp" | "dpr" | "lpr" => Pascal,
-        "ads" | "adb" => Ada,
-        "asm" | "s" | "mac" => Assembler,
-        _ => return None,
-    })
 }
 
 /// Text from a file that may be in UTF-16, as Windows programs like to write.

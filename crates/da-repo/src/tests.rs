@@ -9,7 +9,7 @@ use da_core::history::LinkSpan;
 use da_core::time::DateOrder;
 
 use crate::search::{Query, Texts};
-use crate::{Found, Scratch, read};
+use crate::{Control, Found, Scratch, read};
 
 /// Run something, and stop the test if it fails.
 fn run(folder: &Path, line: &[&str], date: Option<&str>) {
@@ -77,7 +77,7 @@ fn shown(found: &Found, links: &[LinkSpan]) -> Vec<String> {
 fn check_search(folder: &Path, found: &Found, time: Option<i64>, expected: &[&str]) {
     let names = &found.history.names;
     let mut calls = Vec::new();
-    let texts = Texts::read(folder, names, time, &mut |done, all| {
+    let texts = Texts::read(folder, names, true, time, &mut |done, all| {
         calls.push((done, all));
         true
     });
@@ -189,14 +189,39 @@ fn git() {
     run(f, &["git", "mv", "src/main.c", "src/start.c"], None);
     run(f, &["git", "rm", "-q", "a"], None);
     commit("Moved", 2);
-    // From a folder in it as well.
-    for folder in [f.clone(), f.join("src")] {
-        let found = read(&folder).unwrap();
-        check(&found, "Git", true);
-        check_search(&folder, &found, None, &["src/start.c"]);
-    }
+    let found = read(f, true).unwrap();
+    check(&found, "Git", true);
+    check_search(f, &found, None, &["src/start.c"]);
+    // A folder in it is only about what's there.
+    let inner = read(&f.join("src"), true).unwrap();
+    let mut names = inner.history.names.clone();
+    names.sort_unstable();
+    assert_eq!(names, ["start.c", "util.h"]);
+    let changed = |c: &da_core::repository::Commit| !c.nodes.is_empty();
+    assert!(inner.repository.commits.iter().all(changed));
+    check_search(&f.join("src"), &inner, None, &["start.c"]);
+    let up = read(&f.join("src/.."), true).unwrap();
+    assert_eq!(up.history.names, found.history.names);
+    // Without the history it's only what's on the disk.
+    let control = Some(Control {
+        system: "Git",
+        is_bare: false,
+    });
+    assert_eq!(
+        (crate::control(f), crate::control(&f.join("src"))),
+        (control, control)
+    );
+    assert!(crate::control(&f.join(".git")).unwrap().is_bare);
+    write(f, "new.txt", "");
+    let now = read(f, false).unwrap();
+    assert!(now.repository.system.is_empty() && now.repository.commits.is_empty());
+    assert!(now.history.names.iter().any(|n| n == "new.txt"));
+    std::fs::remove_file(f.join("new.txt")).unwrap();
+    std::fs::create_dir(f.join("other")).unwrap();
+    let why = read(&f.join("other"), true).unwrap_err();
+    assert_eq!(why, "Git has no files from this folder");
     // As it was when it was read, even if there's more by now.
-    let found = read(f).unwrap();
+    let found = read(f, true).unwrap();
     let last = found.repository.commits.last().unwrap().time;
     write(f, "src/start.c", "int a;\n");
     write(f, "b.h.txt", "util.h");
@@ -206,7 +231,7 @@ fn git() {
     run(f, &line, Some("2001-02-06T10:00:00Z"));
     check_search(f, &found, Some(last), &["src/start.c"]);
     check_search(f, &found, None, &["b.h.txt"]);
-    let others = Texts::read(f, &["else".into()], None, &mut |_, _| true);
+    let others = Texts::read(f, &["else".into()], true, None, &mut |_, _| true);
     assert_eq!(others.unwrap_err(), "none of these files are in it");
 }
 
@@ -235,7 +260,7 @@ fn mercurial() {
     run(f, &["hg", "mv", "src/main.c", "src/start.c"], None);
     run(f, &["hg", "rm", "a"], None);
     commit("Moved", 2);
-    let found = read(f).unwrap();
+    let found = read(f, true).unwrap();
     check(&found, "Mercurial", true);
     check_search(f, &found, None, &["src/start.c"]);
 }
@@ -315,14 +340,14 @@ fn subversion() {
     run(&copy, &["svn", "update", "-q"], None);
     // Both the working copy and the repository itself.
     for folder in [&copy, &store] {
-        let found = read(folder).unwrap();
+        let found = read(folder, true).unwrap();
         check(&found, "Subversion", true);
         check_search(folder, &found, None, &["src/start.c"]);
     }
     // Moving a folder moves what's in it.
     run(&copy, &["svn", "mv", "-q", "src", "code"], None);
     run(&copy, &["svn", "commit", "-q", "-m", "Folder"], None);
-    let found = read(&copy).unwrap();
+    let found = read(&copy, true).unwrap();
     assert!(found.history.names.iter().any(|n| n == "code/start.c"));
     assert!(found.history.names.iter().all(|n| !n.starts_with("src/")));
 }
@@ -388,7 +413,7 @@ fn cvs() {
     );
     master("Attic/a,v", &[(2, true, "will go"), (1, false, "")]);
     master("b.h.txt,v", &[(1, false, "\u{e9}\n")]);
-    let found = read(f).unwrap();
+    let found = read(f, true).unwrap();
     check(&found, "CVS", false);
     check_search(f, &found, None, &["src/start.c"]);
     let earlier = found.repository.commits[1].time;
@@ -398,13 +423,16 @@ fn cvs() {
     let copy = Scratch::new().unwrap();
     write(&copy.0, "CVS/Root", &format!("{}\n", f.display()));
     write(&copy.0, "CVS/Repository", ".\n");
-    assert_eq!(read(&copy.0).unwrap().history.names, found.history.names);
+    assert_eq!(
+        read(&copy.0, true).unwrap().history.names,
+        found.history.names
+    );
     write(
         &copy.0,
         "CVS/Root",
         ":pserver:me:secret@old.example.com:/cvs\n",
     );
-    let why = read(&copy.0).unwrap_err();
+    let why = read(&copy.0, true).unwrap_err();
     assert!(
         why.contains("old.example.com") && !why.contains("secret"),
         "{why}"
@@ -439,7 +467,7 @@ fn cvs_as_the_program_writes_it() {
         &["cvs", "-Q", "commit", "-f", "-m", "Two", "main.c"],
         None,
     );
-    let mut source = crate::open(&m).unwrap();
+    let mut source = crate::open(&m, true).unwrap();
     let commits = source.commits().unwrap();
     let count = |i: usize| (commits[i].subject.as_str(), commits[i].changes.len());
     assert_eq!([count(0), count(1)], [("One", 2), ("Two", 1)]);
@@ -460,7 +488,7 @@ fn a_plain_folder() {
     let top = Scratch::new().unwrap();
     first(&top.0);
     write(&top.0, "node_modules/x/index.js", "");
-    let found = read(&top.0).unwrap();
+    let found = read(&top.0, false).unwrap();
     assert_eq!(
         shown(&found, &found.repository.imports),
         ["now: src/main.c src/util.h | src/main.c>src/util.h"]
@@ -488,14 +516,15 @@ fn a_plain_folder() {
         use std::os::unix::fs::PermissionsExt;
         let path = top.0.join("src/main.c");
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o640)).unwrap();
-        let network = read(&top.0).unwrap().history.at(0);
+        let network = read(&top.0, false).unwrap().history.at(0);
         let last = network.columns.last().unwrap();
         assert_eq!(last.values.show(0), "rw-r-----");
         assert!(!value("owner").is_empty());
     }
-    assert!(read(&top.0.join("nothing")).is_err());
+    assert!(crate::control(&top.0).is_none() && read(&top.0, true).is_err());
+    assert!(read(&top.0.join("nothing"), false).is_err());
     std::fs::create_dir(top.0.join("empty")).unwrap();
-    assert!(read(&top.0.join("empty")).is_err());
+    assert!(read(&top.0.join("empty"), false).is_err());
 }
 
 #[test]
@@ -511,7 +540,7 @@ fn knows_who_changed_a_file_most_and_last() {
         let line = [&["git"], &who[..], &["commit", "-q", "-m", "x"]].concat();
         run(f, &line, Some(DAYS[0]));
     }
-    let network = read(f).unwrap().history.at(0);
+    let network = read(f, true).unwrap().history.at(0);
     let value = |name: &str| {
         let column = network.columns.iter().find(|c| c.name == name).unwrap();
         column.values.show(0)
@@ -545,6 +574,6 @@ fn a_git_repository_runs_nothing_of_its_own() {
         run(f, &["git", "config", name, &script], None);
     }
     write(f, ".gitattributes", "* diff=x\n");
-    read(f).unwrap();
+    read(f, true).unwrap();
     assert!(!mark.exists());
 }

@@ -87,21 +87,22 @@ pub struct Texts {
 }
 
 impl Texts {
-    /// Read the files in a repository that have one of these names, which are numbered
-    /// by their place. `time` is the moment to read them at, if the system can go back
-    /// to it.
+    /// Read the files in a folder that have one of these names, which are numbered by
+    /// their place. With their history, `time` is the moment to read them at, if the system
+    /// can go back to it. Without, they're read from the disk.
     ///
     /// Tells `progress` how many files there are, and calls it again after every file
     /// with how many are done. If that returns `false`, nothing more is kept.
     pub fn read(
         folder: &Path,
         names: &[String],
+        with_history: bool,
         time: Option<i64>,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Self, String> {
-        let mut source = crate::open(folder)?;
+        let mut source = crate::open(folder, with_history)?;
         // A plain folder has no past, and some servers take too long to ask about it.
-        let has_past = !source.system().is_empty() && source.knows_past_contents();
+        let has_past = with_history && source.knows_past_contents();
         let time = time.filter(|_| has_past);
         let numbers: HashMap<&str, u32> = (0u32..)
             .zip(names)

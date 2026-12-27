@@ -30,13 +30,7 @@ impl Controls<'_> {
         let title = egui::RichText::new(&d.title).strong();
         ui.add(egui::Label::new(title).truncate());
         self.table_choice(ui);
-        if d.in_git.is_some() && d.versions.is_none() {
-            let button = ui.add_enabled(!self.busy, egui::Button::new("Load its history"));
-            let hint = "Reads every version of this file from its Git repository";
-            if button.on_hover_text(hint).clicked() {
-                self.wish = Some(Wish::LoadHistory);
-            }
-        }
+        self.earlier(ui);
         if d.arrangement == Arrangement::Scattered {
             ui.weak("Scattered at random")
                 .on_hover_text("There are no links or coordinates to place nodes by");

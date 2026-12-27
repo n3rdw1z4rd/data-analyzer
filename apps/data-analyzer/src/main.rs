@@ -51,9 +51,8 @@ Usage: data-analyzer [options] [files]
 
 A file is a saved .network, a table (.csv, .tsv), a workbook (.xlsx, .xls, .ods), an SQLite
 database (.db, .sqlite), a network from another program (.graphml, .gexf, .json) or a
-Cargo.lock. Several are opened as versions of one network. A folder is opened as a
-repository (Git, Mercurial, Subversion or CVS), with its files as nodes. Without any,
-it makes up rows of sample data:
+Cargo.lock. Several are opened as versions of one network. A folder is opened with
+its files as nodes. Without any, it makes up rows of sample data:
 
   --rows N          rows to make up (default 2000)
   --seed N          random seed (default 42)

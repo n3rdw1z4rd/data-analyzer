@@ -3,6 +3,7 @@
 //!
 //! - [`git`], [`hg`], [`svn`], [`cvs`] and [`folder`] each read one kind of
 //!   repository, and give the same [`Source`].
+//! - [`open`] finds out which it is, and [`control`] only looks.
 //! - [`imports`] finds what a file imports, and [`resolve`] which files that means.
 //! - [`network`] puts it together.
 //! - [`search`] finds text in the files.
@@ -23,8 +24,9 @@ pub mod search;
 pub mod svn;
 #[cfg(test)]
 mod tests;
+mod within;
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub use network::{Found, read};
@@ -122,38 +124,102 @@ pub trait Source {
 /// Largest file that's looked into, in bytes. Larger ones aren't written by hand.
 const MAX_LOOK: u64 = 2 << 20;
 
-/// Find out what kind of repository a folder is, or is in.
-pub fn open(path: &Path) -> Result<Box<dyn Source>, String> {
-    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
-    if !path.is_dir() {
-        return Err("that isn't a folder".into());
+/// The systems whose history can be read.
+pub const SYSTEMS: [&str; 4] = ["CVS", "Git", "Mercurial", "Subversion"];
+
+/// The version control that a folder is under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Control {
+    /// One of [`SYSTEMS`].
+    pub system: &'static str,
+    /// There's only the history, and no files to look at without it.
+    pub is_bare: bool,
+}
+
+/// Where a history is.
+enum Kept {
+    Cvs,
+    /// In a CVS repository that this is a working copy of.
+    CvsElsewhere,
+    Svn,
+    /// This folder, or one that it's in, is a working copy.
+    SvnCopy,
+    BareGit,
+    /// In this folder, which can be further up.
+    Git(PathBuf),
+    Hg(PathBuf),
+}
+
+fn look_for(path: &Path) -> Option<Kept> {
+    if cvs::is_repository(path) {
+        return Some(Kept::Cvs);
     }
-    if cvs::is_repository(&path) {
-        return Ok(Box::new(cvs::Cvs::open(&path)?));
-    }
-    if svn::is_repository(&path) {
-        return Ok(Box::new(svn::Svn::open(&path)?));
+    if svn::is_repository(path) {
+        return Some(Kept::Svn);
     }
     // A Git repository without a working copy.
     if path.join("HEAD").is_file() && path.join("objects").is_dir() {
-        return Ok(Box::new(git::Git::open(&path)?));
+        return Some(Kept::BareGit);
     }
     // The closest one counts, for repositories in repositories.
     for folder in path.ancestors() {
         if folder.join(".git").exists() {
-            return Ok(Box::new(git::Git::open(folder)?));
+            return Some(Kept::Git(folder.into()));
         }
         if folder.join(".hg").is_dir() {
-            return Ok(Box::new(hg::Hg::open(folder)?));
+            return Some(Kept::Hg(folder.into()));
         }
         if folder.join(".svn").is_dir() {
-            return Ok(Box::new(svn::Svn::open(folder)?));
+            return Some(Kept::SvnCopy);
         }
     }
-    if path.join("CVS").join("Root").is_file() {
-        return Ok(Box::new(cvs::Cvs::open_copy(&path)?));
+    (path.join("CVS").join("Root").is_file()).then_some(Kept::CvsElsewhere)
+}
+
+/// A folder's full path.
+fn folder_at(path: &Path) -> Result<PathBuf, String> {
+    let mut path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    if !path.is_dir() {
+        return Err("that isn't a folder".into());
     }
-    Ok(Box::new(folder::Folder::open(&path)))
+    if path.components().any(|c| c == Component::ParentDir) {
+        // Going by names alone, `a/../b` would be in `a`.
+        path = path.canonicalize().map_err(|e| e.to_string())?;
+    }
+    Ok(path)
+}
+
+/// Which version control a folder is under, if any. This only looks for its traces.
+pub fn control(path: &Path) -> Option<Control> {
+    let (system, is_bare) = match look_for(&folder_at(path).ok()?)? {
+        Kept::Cvs => ("CVS", true),
+        Kept::CvsElsewhere => ("CVS", false),
+        Kept::Svn => ("Subversion", true),
+        Kept::SvnCopy => ("Subversion", false),
+        Kept::BareGit => ("Git", true),
+        Kept::Git(_) => ("Git", false),
+        Kept::Hg(_) => ("Mercurial", false),
+    };
+    Some(Control { system, is_bare })
+}
+
+/// Open the files in a folder: as they are on the disk, or with their history. That's only
+/// about this folder, even if the repository has more.
+pub fn open(path: &Path, with_history: bool) -> Result<Box<dyn Source>, String> {
+    let path = folder_at(path)?;
+    if !with_history {
+        return Ok(Box::new(folder::Folder::open(&path)));
+    }
+    let kept = look_for(&path).ok_or("it isn't under version control")?;
+    Ok(match kept {
+        Kept::Cvs => Box::new(cvs::Cvs::open(&path)?),
+        Kept::CvsElsewhere => Box::new(cvs::Cvs::open_copy(&path)?),
+        // It goes by the folder it's given.
+        Kept::Svn | Kept::SvnCopy => Box::new(svn::Svn::open(&path)?),
+        Kept::BareGit => Box::new(git::Git::open(&path)?),
+        Kept::Git(top) => within::part_of(git::Git::open(&top)?, &top, &path),
+        Kept::Hg(top) => within::part_of(hg::Hg::open(&top)?, &top, &path),
+    })
 }
 
 /// Run a command and give what it prints.

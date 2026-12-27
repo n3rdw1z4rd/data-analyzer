@@ -20,6 +20,7 @@ use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::analyses::{self, Listed, Nodes};
 use super::fourth::window;
+use super::histories;
 use super::linkers;
 use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
@@ -31,7 +32,7 @@ use super::{App, scroll_both_ways};
 use super::{details, older, start};
 use crate::colour::COLOURS;
 use crate::dataset::Dataset;
-use crate::links::HAS_LINKS;
+use crate::links::{HAS_HISTORY, HAS_LINKS};
 
 /// How far apart boxes in a row are put.
 const APART: f32 = 290.0;
@@ -126,6 +127,8 @@ pub(super) struct Boxes {
     menu_at: egui::Pos2,
     /// The wire whose menu is open, and where that is on screen.
     wire_clicked: Option<(OutPinId, InPinId, egui::Pos2)>,
+    /// Boxes that only make sense for what's open, such as its languages.
+    pub offers: Vec<Step>,
 }
 
 /// Something chosen from the menu of a box or wire.
@@ -277,6 +280,7 @@ impl Boxes {
             folder_list: None,
             menu_at: egui::Pos2::ZERO,
             wire_clicked: None,
+            offers: Vec::new(),
         }
     }
 
@@ -358,6 +362,7 @@ impl Boxes {
     pub fn save(&self, put: &mut impl FnMut(&str, String)) {
         // Without any, there shouldn't be links when it's opened again.
         put(HAS_LINKS, "true".into());
+        put(HAS_HISTORY, "true".into());
         let (mut filter, _) = self.filter();
         if !self.by_hand {
             // Where they are then depends on the window, which is no change to save.
@@ -585,7 +590,7 @@ impl Boxes {
         .style(egui::containers::menu::menu_style)
         .open_bool(&mut open)
         .show(|ui| {
-            if let Some(step) = choose_injected(ui, &self.snarl) {
+            if let Some(step) = choose_injected(ui, &self.snarl, &self.offers) {
                 chosen = Some(Change::IntoWire(from, to, step));
             }
             if ui.button("Delete").clicked() {
@@ -712,9 +717,12 @@ impl Boxes {
             node: start,
             output: 0,
         };
-        // After those that make links, which shouldn't change with what's looked at.
+        // After those that make links, which shouldn't change with what's looked at. A
+        // history comes before all of them.
+        let is_history = matches!(step, Step::History(_));
         while let [to] = self.snarl.out_pin(from).remotes[..]
-            && matches!(self.snarl[to.node], Step::Link(_))
+            && !is_history
+            && matches!(self.snarl[to.node], Step::Link(_) | Step::History(_))
             && self.snarl.in_pin(to).remotes.len() == 1
         {
             start = to.node;
@@ -1082,6 +1090,8 @@ impl App {
             }
         }
         self.linking.wanted = Some(wanted);
+        let histories = basis.filter.histories().into_iter();
+        self.linking.histories = Some(histories.map(String::from).collect());
         let outcomes = basis.filter.evaluate(&World {
             network: &basis.network,
             absent: &basis.absent,
@@ -1144,10 +1154,14 @@ impl App {
         let boxes = &mut self.boxes;
         self.work.bar(ui, |ui| {
             ui.menu_button("Add", |ui| {
-                if let Some(step) = choose_step(ui, |s| can_add(&boxes.snarl, s)) {
+                if let Some(step) = choose_step(ui, &boxes.offers, |s| can_add(&boxes.snarl, s)) {
                     match step {
                         // Boxes that come after it can use what it reads.
-                        Step::Values(_) | Step::Times(_) | Step::Folder(_) | Step::Link(_) => {
+                        Step::Values(_)
+                        | Step::Times(_)
+                        | Step::Folder(_)
+                        | Step::Link(_)
+                        | Step::History(_) => {
                             boxes.add_first(step);
                         }
                         step => boxes.add(step),
@@ -1298,6 +1312,7 @@ impl App {
             controls: Controls {
                 dataset: d,
                 linking: self.linking.is_busy(),
+                refused: self.history_refused,
                 looks: looks.clone(),
                 folders,
                 scrolled,
@@ -1323,6 +1338,7 @@ impl App {
             has_grown: false,
             was_placed: false,
             menu_at: boxes.menu_at,
+            offers: &boxes.offers,
             started,
             wire_clicked: None,
             change: None,
@@ -1485,9 +1501,9 @@ fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
 }
 
 /// Choose a box to put between others, from a menu inside a menu.
-fn choose_injected(ui: &mut egui::Ui, snarl: &Snarl<Step>) -> Option<Step> {
+fn choose_injected(ui: &mut egui::Ui, snarl: &Snarl<Step>, offers: &[Step]) -> Option<Step> {
     let fits = |s: &Step| s.inputs() > 0 && s.outputs() > 0 && can_add(snarl, s);
-    let menu = ui.menu_button("Inject", |ui| choose_step(ui, fits));
+    let menu = ui.menu_button("Inject", |ui| choose_step(ui, offers, fits));
     menu.inner.flatten()
 }
 
@@ -1510,8 +1526,8 @@ fn fitting(
     TSTransform::new(shift, scale)
 }
 
-/// A menu of boxes to add.
-fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> {
+/// A menu of boxes to add. `offers` are those that only make sense for what's open.
+fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool) -> Option<Step> {
     let grow = Grow {
         along: Follow::Links,
         steps: 1,
@@ -1566,7 +1582,17 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
     let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
     let linkers = linkers::all().map(|(linker, hint)| (Step::Link(linker), hint));
     let steps = steps.into_iter().chain(tools).chain(linkers);
-    let mut steps: Vec<_> = steps.filter(|(step, _)| fits(step)).collect();
+    let steps = steps.map(|(step, hint)| (step, hint.to_string()));
+    let offers = offers.iter().map(|step| {
+        let hint = match step {
+            Step::History(system) => {
+                format!("Go by what {system} knows: who changed the files, and when")
+            }
+            step => format!("Link each {} file to those it uses", title(step)),
+        };
+        (step.clone(), hint)
+    });
+    let mut steps: Vec<_> = steps.chain(offers).filter(|(s, _)| fits(s)).collect();
     steps.sort_by_key(|(step, _)| title(step));
     let mut chosen = None;
     for (step, hint) in steps {
@@ -1597,6 +1623,7 @@ fn title(step: &Step) -> &'static str {
         Step::Look => "Look",
         Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Link(linker) => linkers::title(linker),
+        Step::History(system) => histories::title(system),
         Step::Show(_) => "Result",
     }
 }
@@ -1646,6 +1673,8 @@ struct Viewer<'a> {
     was_placed: bool,
     /// Where that is: where the menu was opened.
     menu_at: egui::Pos2,
+    /// Boxes that only make sense for what's open.
+    offers: &'a [Step],
     /// How many nodes each output of the start has.
     started: [usize; 3],
     /// A wire that was right-clicked.
@@ -1785,6 +1814,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Look => self.controls.look(ui),
                 Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
                 Step::Link(linker) => self.controls.linker(ui, linker),
+                Step::History(system) => self.controls.history(ui, system),
                 Step::Values(from) => self.controls.read_text(ui, Reading::Numbers, from),
                 Step::Times(from) => self.controls.read_text(ui, Reading::Times, from),
                 Step::Show(show) => show_result(ui, show),
@@ -1818,7 +1848,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
 
     /// The place it's given is the menu's, which can be anywhere there's room for that.
     fn show_graph_menu(&mut self, _: egui::Pos2, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
-        if let Some(step) = choose_step(ui, |s| can_add(snarl, s)) {
+        if let Some(step) = choose_step(ui, self.offers, |s| can_add(snarl, s)) {
             snarl.insert_node(snap(self.menu_at), step);
             self.was_placed = true;
         }
@@ -1838,7 +1868,9 @@ impl SnarlViewer<Step> for Viewer<'_> {
     ) {
         match from {
             AnyPins::Out(pins) => {
-                if let Some(step) = choose_step(ui, |s| s.inputs() > 0 && can_add(snarl, s)) {
+                if let Some(step) =
+                    choose_step(ui, self.offers, |s| s.inputs() > 0 && can_add(snarl, s))
+                {
                     // Its dot goes where the wire ended.
                     let node = snarl.insert_node(snap(self.menu_at - FIRST_DOT), step);
                     self.was_placed = true;
@@ -1847,7 +1879,9 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 }
             }
             AnyPins::In(pins) => {
-                if let Some(step) = choose_step(ui, |s| s.outputs() > 0 && can_add(snarl, s)) {
+                if let Some(step) =
+                    choose_step(ui, self.offers, |s| s.outputs() > 0 && can_add(snarl, s))
+                {
                     let dot = egui::vec2(room_for(&step).x - FIRST_DOT.x, FIRST_DOT.y);
                     let node = snarl.insert_node(snap(self.menu_at - dot), step);
                     self.was_placed = true;
@@ -1880,7 +1914,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) {
-        if let Some(step) = choose_injected(ui, snarl) {
+        if let Some(step) = choose_injected(ui, snarl, self.offers) {
             self.change = Some(Change::Beside(node, step));
         }
         if can_add(snarl, &snarl[node]) && ui.button("Duplicate").clicked() {
@@ -2530,7 +2564,10 @@ mod tests {
         };
         let moved = boxes.filter().1[0];
         boxes.prepare_fit();
-        assert_eq!(view_of(&boxes).keys().collect::<Vec<_>>(), [HAS_LINKS]);
+        assert_eq!(
+            view_of(&boxes).keys().collect::<Vec<_>>(),
+            [HAS_HISTORY, HAS_LINKS]
+        );
         let far = egui::pos2(500.0, 700.0);
         boxes.snarl.get_node_info_mut(moved).unwrap().pos = far;
         boxes.by_hand = true;
@@ -2561,7 +2598,10 @@ mod tests {
     #[test]
     fn boxes_survive_saving() {
         let mut boxes = Boxes::default();
-        assert_eq!(view_of(&boxes).keys().collect::<Vec<_>>(), [HAS_LINKS]);
+        assert_eq!(
+            view_of(&boxes).keys().collect::<Vec<_>>(),
+            [HAS_HISTORY, HAS_LINKS]
+        );
         boxes.add(Step::Where(Where {
             field: Field::Column("a \"b\"\n= c".into()),
             test: Test::AtMost,

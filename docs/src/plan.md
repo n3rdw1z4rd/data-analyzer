@@ -324,9 +324,10 @@ cards and the table show what reaches **Result**.
    before them in the graph.
 3. **Done:** the table shows the name first, then the data's own columns, then what boxes worked out, marked with
    the box. Rows have the colour that the graph gives their node.
-4. **Folder**, **Git** or another history, and languages such as **Rust** and **TypeScript** as boxes of
-   their own. A folder gives files, a history adds who changed what and when, and a language adds
-   imports. They use the same interface that plugins will.
+4. **Done:** a folder opens as it is on the disk. **Git** or another history, and languages such as **Rust** and
+   **TypeScript**, are boxes of their own: a history adds who changed what and when, and a language adds
+   imports. Plugins should be able to add such boxes too. That needs an interface, which comes with
+   plugins.
 5. **Done:** new sample data to open with instead of the random network: rows of numbers and text without
    links, with 42 as the default seed. The solar system is under **File > Examples**. A box makes its links
    from the `orbits` column.

@@ -113,6 +113,10 @@ pub enum Step {
     Times(String),
     /// Make links between the nodes that come in, which all pass through.
     Link(Linker),
+    /// Go by what a version control system, such as Git, knows about the files. While this
+    /// is in use, the app reads their history: only what's kept there, with who changed it
+    /// and when.
+    History(String),
     /// The end: do something with the nodes.
     Show(Show),
 }
@@ -344,7 +348,8 @@ impl Step {
     /// Whether everything that comes in goes out again.
     pub fn is_passing(&self) -> bool {
         match self {
-            Self::Analyze(_) | Self::Values(_) | Self::Times(_) | Self::Link(_) => true,
+            Self::Analyze(_) | Self::Values(_) | Self::Times(_) => true,
+            Self::Link(_) | Self::History(_) => true,
             Self::Folder(path) => path.is_empty(),
             step => step.is_settings(),
         }
@@ -465,9 +470,8 @@ impl Filter {
         }
     }
 
-    /// Put a box that makes links right after everything begins, before anything is left
-    /// out.
-    pub fn insert_linker(&mut self, linker: Linker) {
+    /// Put a box right after everything begins, before anything is left out.
+    pub fn insert_first(&mut self, step: Step) {
         let is_start = |b: &Placed| matches!(b.step, Step::Start(_));
         let Some(start) = self.boxes.iter().position(is_start) else {
             return;
@@ -477,8 +481,7 @@ impl Filter {
             b.at[0] += LINKER_ROOM;
         }
         let new = self.boxes.len();
-        self.boxes
-            .push(Placed::new([x + 240.0, y], Step::Link(linker)));
+        self.boxes.push(Placed::new([x + 240.0, y], step));
         // It takes over every wire that everything left by.
         for wire in &mut self.wires {
             if (wire.from, wire.output) == (start, 0) {
@@ -492,6 +495,18 @@ impl Filter {
             to: new,
             input,
         });
+    }
+
+    /// The systems whose history is asked for, by boxes that something comes in to.
+    pub fn histories(&self) -> Vec<&str> {
+        let is_start = |i: &usize| matches!(self.boxes[*i].step, Step::Start(_));
+        let is_in_use = |i: usize| self.before(i).iter().any(is_start);
+        let boxes = self.boxes.iter().enumerate();
+        let histories = boxes.filter_map(|(i, b)| match &b.step {
+            Step::History(system) if is_in_use(i) => Some(system.as_str()),
+            _ => None,
+        });
+        histories.collect()
     }
 
     /// Which boxes make links, and between which nodes, or why one can't. Boxes are
@@ -881,6 +896,7 @@ impl Step {
             | Self::Look
             | Self::Analyze(_)
             | Self::Link(_)
+            | Self::History(_)
             | Self::Values(_)
             | Self::Times(_) => Ok(first.unwrap_or_else(everything)),
             Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),
@@ -1219,12 +1235,18 @@ mod tests {
 
         // The one put in last comes first, and everything goes through both.
         let mut filter = Filter::usual();
-        filter.insert_linker(Linker::Imports);
-        filter.insert_linker(Linker::File);
+        filter.insert_first(Step::Link(Linker::Imports));
+        filter.insert_first(Step::Link(Linker::File));
+        filter.insert_first(Step::History("Git".into()));
         assert_eq!(filter.check(), Ok(()));
         let made = filter.makings(&world, |_| false);
         let made: Vec<Linker> = made.into_iter().map(|(_, m)| m.unwrap().linker).collect();
         assert_eq!(made, [Linker::File, Linker::Imports]);
+        // It counts for as long as something comes in.
+        assert_eq!(filter.histories(), ["Git"]);
+        let git = filter.boxes.len() - 1;
+        filter.wires.retain(|w| w.to != git);
+        assert!(filter.histories().is_empty());
     }
 
     #[test]

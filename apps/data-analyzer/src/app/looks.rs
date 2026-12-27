@@ -56,8 +56,10 @@ pub(super) enum Wish {
     Stop,
     /// Show everything a box found, beside the graph.
     List(Listed),
-    /// Load earlier versions of the file.
+    /// Load earlier versions of the file, or the history of a folder.
     LoadHistory,
+    /// Read that history again, after it went wrong.
+    TryAgain,
     /// Open something, or read it another way.
     Load(Source),
     /// Play the versions, or pause.
@@ -81,6 +83,8 @@ pub(super) struct Controls<'a> {
     pub dataset: &'a Dataset,
     /// Links are being made.
     pub linking: bool,
+    /// The history that a box asks for couldn't be read.
+    pub refused: bool,
     pub looks: Looks,
     pub wish: Option<Wish>,
     /// The folders to choose from, if there are any.
@@ -397,6 +401,7 @@ impl App {
                 self.analyses.listed = (!is_open).then_some(listed);
             }
             Wish::LoadHistory => self.load_history(ctx),
+            Wish::TryAgain => self.history_refused = false,
             Wish::Load(source) => self.load(ctx, source),
             Wish::PlayVersions => self.play_versions(),
             Wish::PlayVersionsIn(seconds) => {

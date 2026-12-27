@@ -1,7 +1,7 @@
 //! A repository's files: what links them, their folders and their commits.
 
 use da_analysis::linking::Linker;
-use da_core::time;
+use da_core::{language, time};
 use eframe::egui;
 use glam::Vec2;
 
@@ -82,9 +82,9 @@ impl App {
         let d = self.dataset.as_ref()?;
         let files = d.files.as_ref()?;
         let commits = files.repository.commits.len();
-        let about = match files.repository.system.as_str() {
-            "" => "No version control".into(),
-            system => format!("{system}, {} commits", with_commas(commits as u64)),
+        let about = match files.system() {
+            None => "As they are on the disk".into(),
+            Some(system) => format!("{system}, {} commits", with_commas(commits as u64)),
         };
         let pairs = self.hidden_pairs.as_ref().map(|h| h.1.len());
         Some(FolderBox {
@@ -147,11 +147,18 @@ impl App {
         let names = &d.network.names;
         let now = versions.now;
         let (mut go, mut with) = (None, self.commits_with);
-        let imports = files
-            .repository
-            .imports
-            .iter()
-            .filter(|l| l.span.contains(now));
+        // Those are links, and links come from boxes.
+        let is_linked = |file: u32| {
+            d.parts.iter().any(|p| match &p.making.linker {
+                Linker::Imports => true,
+                Linker::Code(name) => {
+                    language::name_of(&names[file as usize]).is_some_and(|found| found == name)
+                }
+                _ => false,
+            })
+        };
+        let imports = files.repository.imports.iter();
+        let imports = imports.filter(|l| l.span.contains(now) && is_linked(l.ends[0]));
         let (mut to, mut back) = (Vec::new(), Vec::new());
         for [a, b] in imports.map(|l| l.ends) {
             if a == file {
@@ -160,10 +167,8 @@ impl App {
                 back.push(a);
             }
         }
-        // Those are links, and links come from boxes.
-        let is_linked = d.parts.iter().any(|p| p.making.linker == Linker::Imports);
         for (title, others) in [("Imports", to), ("Imported by", back)] {
-            if others.is_empty() || !is_linked {
+            if others.is_empty() {
                 continue;
             }
             egui::CollapsingHeader::new(format!("{title} ({})", others.len()))
