@@ -355,7 +355,7 @@ mod tests {
                 },
                 da_core::Column {
                     name: "source".into(),
-                    values: Values::Text(words),
+                    values: Values::Text(words.into()),
                 },
             ],
         )

@@ -5,7 +5,8 @@
 use std::collections::HashSet;
 
 use da_core::time::{self, DateOrder};
-use da_core::{Column, Graph, Kind, Network, Values};
+use da_core::{Column, Graph, Kind, Network, Texts, Values, Words};
+use rayon::prelude::*;
 
 use crate::{Import, Problems};
 
@@ -30,7 +31,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
     let headings = unique_headings(&headings);
     let mut problems = Problems::default();
     // One list of cells per column.
-    let mut cells: Vec<Vec<String>> = vec![Vec::new(); headings.len()];
+    let mut cells = vec![Texts::default(); headings.len()];
     let mut row = csv::ByteRecord::new();
     loop {
         let line = rows.position().line();
@@ -48,12 +49,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
         }
         for (i, column) in cells.iter_mut().enumerate() {
             let cell = String::from_utf8_lossy(row.get(i).unwrap_or_default());
-            let known = !is_missing(&cell);
-            column.push(if known {
-                cell.into_owned()
-            } else {
-                String::new()
-            });
+            column.push(if is_missing(&cell) { "" } else { &cell });
         }
     }
     let count = cells[0].len();
@@ -63,15 +59,24 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
     }
 
     let (names, names_from) = names(&headings, &cells);
-    let columns = (0..).zip(headings).zip(cells);
-    let columns = columns
+    let columns: Vec<_> = (0..).zip(headings).zip(cells).collect();
+    // Rust: `into_par_iter` spreads the columns over all cores, and `collect` puts them
+    // back in order.
+    let columns: Vec<(Column, Problems)> = columns
+        .into_par_iter()
         // It would only repeat the names.
         .filter(|((i, _), _)| Some(*i) != names_from)
-        .map(|((_, name), cells)| Column {
-            values: recognise(&name, "row", cells, &mut problems),
-            name,
+        .map(|((_, name), cells)| {
+            let mut problems = Problems::default();
+            let values = recognise(&name, "row", &cells, &mut problems);
+            (Column { name, values }, problems)
         })
         .collect();
+    let columns = columns.into_iter().map(|(column, found)| {
+        problems.append(found);
+        column
+    });
+    let columns = columns.collect();
     let graph = Graph::new(nodes, vec![]).map_err(|e| e.to_string())?;
     let network = Network::new(graph, names, vec![], columns)?;
     Ok(Import {
@@ -125,23 +130,23 @@ pub(crate) fn is_missing(text: &str) -> bool {
 
 /// Work out what a column holds, and convert it. Empty cells are unknown. `what`
 /// each cell belongs to, such as a row, is for telling about problems.
-pub(crate) fn recognise(
-    name: &str,
-    what: &str,
-    cells: Vec<String>,
-    problems: &mut Problems,
-) -> Values {
+pub(crate) fn recognise(name: &str, what: &str, cells: &Texts, problems: &mut Problems) -> Values {
     let known = cells.iter().filter(|c| !c.is_empty()).count();
-    let enough = |good: usize| good > 0 && good as f64 >= known as f64 * NEARLY_ALL;
-
-    let numbers: Vec<Option<f64>> = cells.iter().map(|c| number(c)).collect();
-    if enough(numbers.iter().flatten().count()) {
-        report([name, what], "a number", &cells, &numbers, problems);
+    if let Some(numbers) = convert(cells, known, number) {
+        report([name, what], "a number", cells, &numbers, problems);
         return Values::Number(numbers);
+    }
+    // Looking for dates is slow, so first see if there's any point.
+    let either = |cell: &str| {
+        let read = |order| time::parse(cell, order);
+        read(DateOrder::MonthFirst).or_else(|| read(DateOrder::DayFirst))
+    };
+    if convert(cells, known, either).is_none() {
+        return Values::Text(Words::from(cells));
     }
 
     // One date that only makes sense one way settles it for the whole column.
-    let mut orders = cells.iter().filter_map(|c| time::order_of(c));
+    let mut orders = cells.iter().filter_map(time::order_of);
     let day_first = orders.next() == Some(DateOrder::DayFirst)
         && orders.all(|order| order == DateOrder::DayFirst);
     let order = if day_first {
@@ -149,9 +154,8 @@ pub(crate) fn recognise(
     } else {
         DateOrder::MonthFirst
     };
-    let times: Vec<Option<i64>> = cells.iter().map(|c| time::parse(c, order)).collect();
-    if enough(times.iter().flatten().count()) {
-        report([name, what], "a date", &cells, &times, problems);
+    if let Some(times) = convert(cells, known, |c| time::parse(c, order)) {
+        report([name, what], "a date", cells, &times, problems);
         let settled = cells.iter().any(|c| time::order_of(c).is_some());
         let unclear = cells.iter().find(|c| time::is_ambiguous(c));
         if let Some(example) = unclear.filter(|_| !settled) {
@@ -161,14 +165,36 @@ pub(crate) fn recognise(
         }
         return Values::Time(times);
     }
-    Values::Text(cells)
+    Values::Text(Words::from(cells))
+}
+
+/// Read every cell as something else. `None` if too many of the `known` ones aren't
+/// that, which is usually clear long before the end.
+fn convert<T>(
+    cells: &Texts,
+    known: usize,
+    read: impl Fn(&str) -> Option<T>,
+) -> Option<Vec<Option<T>>> {
+    let mut wrong = 0;
+    let mut values = Vec::with_capacity(cells.len());
+    for cell in cells.iter() {
+        let value = read(cell);
+        if value.is_none() && !cell.is_empty() {
+            wrong += 1;
+            if ((known - wrong) as f64) < known as f64 * NEARLY_ALL {
+                return None;
+            }
+        }
+        values.push(value);
+    }
+    (known > wrong).then_some(values)
 }
 
 /// Report the values that didn't fit the rest of their column.
 fn report<T>(
     [name, what]: [&str; 2],
     wanted: &str,
-    cells: &[String],
+    cells: &Texts,
     values: &[Option<T>],
     problems: &mut Problems,
 ) {
@@ -181,33 +207,35 @@ fn report<T>(
 
 /// A unique name for each row, and the column they're from if that's all it was
 /// good for.
-fn names(headings: &[String], cells: &[Vec<String>]) -> (Vec<String>, Option<usize>) {
-    let short = |column: &[String]| {
-        let length: usize = column.iter().map(|c| c.len()).sum();
+fn names(headings: &[String], cells: &[Texts]) -> (Vec<String>, Option<usize>) {
+    let short = |column: &Texts| {
+        let length: usize = column.iter().map(str::len).sum();
         length <= column.len() * MAX_NAME / 2
     };
-    let is_unique = |column: &[String]| {
+    let is_unique = |column: &Texts| {
         let mut seen = HashSet::new();
         column
             .iter()
-            .all(|c| !c.is_empty() && c.chars().count() <= MAX_NAME && seen.insert(c.as_str()))
+            .all(|c| !c.is_empty() && c.chars().count() <= MAX_NAME && seen.insert(c))
     };
     let called = |wanted: &str| headings.iter().position(|h| h.eq_ignore_ascii_case(wanted));
     let named = NAMES.iter().find_map(|wanted| called(wanted));
 
     // Otherwise, words that vary a lot say the most: a city, rather than a country.
     let guess = || {
-        let good = |column: &Vec<String>| {
+        let good = |column: &Texts| {
             let mut words = column.iter().filter(|c| !c.is_empty()).take(100).peekable();
             let is_words = words.peek().is_some() && words.all(|c| !is_figure(c));
-            is_words && short(column) && Values::Text(column.clone()).summary().kind == Kind::Text
+            is_words
+                && short(column)
+                && Values::Text(Words::from(column)).summary().kind == Kind::Text
         };
         cells.iter().position(good)
     };
     let from = named.or_else(|| {
         cells
             .iter()
-            .position(|c| is_unique(c) && !c.iter().any(|c| is_figure(c)))
+            .position(|c| is_unique(c) && !c.iter().any(is_figure))
     });
     let Some(from) = from.or_else(guess) else {
         return (
@@ -217,10 +245,10 @@ fn names(headings: &[String], cells: &[Vec<String>]) -> (Vec<String>, Option<usi
     };
     let column = &cells[from];
     if is_unique(column) {
-        return (column.clone(), Some(from));
+        return (column.iter().map(String::from).collect(), Some(from));
     }
     // The row's number makes it unique, and easy to find in the file.
-    let numbered = (1..).zip(column).map(|(row, cell)| {
+    let numbered = (1..).zip(column.iter()).map(|(row, cell)| {
         if cell.is_empty() {
             return format!("row {row}");
         }

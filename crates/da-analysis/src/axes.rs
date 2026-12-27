@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use da_core::{Values, time};
+use da_core::{Values, Words, time};
 
 /// About how many ticks an axis gets.
 const TICKS: usize = 6;
@@ -176,20 +176,12 @@ fn time_part(times: &[Option<i64>], part: Part) -> (Vec<Option<f64>>, Meaning) {
 }
 
 /// Each word's place in a list with the commonest first.
-fn ranks(words: &[String]) -> (Vec<Option<f64>>, Meaning) {
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    for word in words.iter().filter(|w| !w.is_empty()) {
-        *counts.entry(word).or_default() += 1;
-    }
-    // Sorted by name too, because a HashMap's own order changes from run to run.
-    let mut order: Vec<(&str, usize)> = counts.into_iter().collect();
-    order.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+fn ranks(words: &Words) -> (Vec<Option<f64>>, Meaning) {
+    let order = words.commonest();
     let rank: HashMap<&str, usize> = order.iter().map(|o| o.0).zip(0..).collect();
-    let places = words
-        .iter()
-        .map(|w| rank.get(w.as_str()).map(|&r| r as f64));
+    let places = words.map(|w| rank.get(w).map(|&r| r as f64));
     let labels = order.iter().map(|o| o.0.to_string()).collect();
-    (places.collect(), Meaning::Labels(labels))
+    (places, Meaning::Labels(labels))
 }
 
 /// Multiples of `step` from `low` to `high`.
@@ -327,7 +319,7 @@ mod tests {
         );
         assert_eq!(labels(&axis), ["a", "b", "c"]);
         let many: Vec<String> = (0..300).map(|i| i.to_string()).collect();
-        let axis = Axis::new(&Values::Text(many), Part::Whole, false);
+        let axis = Axis::new(&Values::Text(many.into()), Part::Whole, false);
         assert!(axis.ticks().len() <= MAX_LABELS);
     }
 

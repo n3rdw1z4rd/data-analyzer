@@ -674,7 +674,7 @@ impl Dataset {
     pub fn new(title: String, network: Network, positions: Vec<[f32; 4]>) -> Self {
         let looks = Looks::new(&network);
 
-        let summaries: Vec<Summary> = network.columns.iter().map(|c| c.values.summary()).collect();
+        let summaries = network.summaries();
         let mut dataset = Self {
             title,
             saved_at: None,

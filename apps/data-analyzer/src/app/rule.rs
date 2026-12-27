@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn links_only_nodes_that_are_wired_in() {
-        let kinds = Values::Text(["x", "x", "y", "x"].map(String::from).to_vec());
+        let kinds = Values::Text(vec!["x", "x", "y", "x"].into());
         let network = Network {
             graph: Graph::new(4, vec![[2, 3]]).unwrap(),
             names: ["a", "b", "c", "d"].map(String::from).to_vec(),

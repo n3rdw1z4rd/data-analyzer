@@ -794,6 +794,9 @@ dependencies = [
 [[package]]
 name = "da-core"
 version = "0.1.0"
+dependencies = [
+ "rayon",
+]
 
 [[package]]
 name = "da-io"
@@ -803,6 +806,7 @@ dependencies = [
  "csv",
  "da-core",
  "quick-xml 0.39.4",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",

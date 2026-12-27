@@ -340,7 +340,7 @@ fn on_disk(files: &[File]) -> Vec<Column> {
     add("created", is_known(&created), Values::Time(created));
     add("last saved", is_known(&saved), Values::Time(saved));
     let has_owners = owner.iter().any(|o| !o.is_empty());
-    add("owner", has_owners, Values::Text(owner));
+    add("owner", has_owners, Values::Text(owner.into()));
     add("permissions", true, Values::Text(permissions.collect()));
     columns
 }
@@ -498,7 +498,7 @@ fn assemble(source: &mut dyn Source, commits: &[Commit]) -> Result<Found, String
                 Values::Text(
                     ids()
                         .map(|f| match folder_of(&names[f]) {
-                            "" => "(top)".into(),
+                            "" => "(top)".to_string(),
                             folder => folder.into(),
                         })
                         .collect(),

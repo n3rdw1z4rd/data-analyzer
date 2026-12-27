@@ -59,14 +59,9 @@ pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
         let Values::Text(values) = &network.columns[i].values else {
             return false;
         };
-        let mut counts: HashMap<&str, usize> = HashMap::new();
-        for value in values.iter().filter(|v| !v.is_empty()) {
-            *counts.entry(value).or_default() += 1;
-        }
-        counts
-            .values()
-            .max()
-            .is_some_and(|most| most * 2 < values.len())
+        let used = values.commonest();
+        used.first()
+            .is_some_and(|(_, most)| most * 2 < values.len())
     };
     let varied = groups.iter().copied().find(|&i| is_varied(i));
     varied.or(groups.first().copied())
@@ -100,20 +95,11 @@ impl Colouring {
                 ..Self::default()
             };
         };
-        let mut counts: HashMap<&str, u32> = HashMap::new();
-        for value in values.iter().filter(|v| !v.is_empty()) {
-            *counts.entry(value).or_default() += 1;
-        }
-        // Sorted, because a HashMap's own order changes from run to run.
-        let mut common: Vec<(&str, u32)> = counts.into_iter().collect();
-        common.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let mut common = values.commonest();
         common.truncate(COLOURS.len());
         let place: HashMap<&str, u8> = common.iter().map(|c| c.0).zip(0..).collect();
         let other = common.len() as u8;
-        let group: Vec<u8> = values
-            .iter()
-            .map(|v| place.get(v.as_str()).copied().unwrap_or(other))
-            .collect();
+        let group = values.map(|v| place.get(v).copied().unwrap_or(other));
         Self {
             column,
             by_change: false,
@@ -161,8 +147,7 @@ impl Colouring {
         };
         let place: HashMap<&str, u8> = self.groups.iter().map(String::as_str).zip(0..).collect();
         let other = self.groups.len() as u8;
-        let group = |v: &String| place.get(v.as_str()).copied().unwrap_or(other);
-        self.group = values.iter().map(group).collect();
+        self.group = values.map(|v| place.get(v).copied().unwrap_or(other));
     }
 
     /// A node's place in `groups`; past the end if it has no colour of its own.
@@ -239,21 +224,18 @@ mod tests {
             .map(String::from)
             .to_vec();
         let best = |net: &Network| {
-            let summaries: Vec<_> = net.columns.iter().map(|c| c.values.summary()).collect();
+            let summaries = net.summaries();
             best_column(net, &summaries)
         };
         assert_eq!(best(&net), Some(0), "all there is");
         net.columns.push(Column {
             name: "shape".into(),
-            values: Values::Text(kinds),
+            values: Values::Text(kinds.into()),
         });
         assert_eq!(best(&net), Some(0), "half in one group is still too many");
-        net.columns[1].values = Values::Text(
-            ["disc", "disc", "light", "light", "ring", "ring"]
-                .map(String::from)
-                .to_vec(),
-        );
-        net.columns[0].values = Values::Text(["us"; 6].map(String::from).to_vec());
+        net.columns[1].values =
+            Values::Text(vec!["disc", "disc", "light", "light", "ring", "ring"].into());
+        net.columns[0].values = Values::Text(vec!["us"; 6].into());
         assert_eq!(best(&net), Some(1), "more varied");
         assert_eq!(best(&network(&["a", "b", "c", "d"])), None, "no groups");
     }

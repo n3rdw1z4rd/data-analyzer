@@ -684,7 +684,7 @@ impl Where {
         };
         let values = match &self.field {
             Field::Name => {
-                let fits = self.text_test(&network.names, &wanted);
+                let fits = self.text_test(network.names.iter().map(String::as_str), &wanted);
                 keep(&|i| fits(&network.names[i]));
                 return Ok(nodes);
             }
@@ -700,8 +700,8 @@ impl Where {
         };
         match values {
             Values::Text(values) => {
-                let fits = self.text_test(values, &wanted);
-                keep(&|i| fits(&values[i]));
+                let passes = values.map(self.text_test(values.different().iter(), &wanted));
+                keep(&|i| passes[i]);
             }
             Values::Number(values) => {
                 let number = read_number(&wanted, self.test)?;
@@ -720,12 +720,16 @@ impl Where {
     }
 
     /// The test for texts, given all of them.
-    fn text_test(&self, texts: &[String], wanted: &str) -> impl Fn(&str) -> bool {
+    fn text_test<'a>(
+        &self,
+        mut texts: impl Iterator<Item = &'a str>,
+        wanted: &str,
+    ) -> impl Fn(&str) -> bool {
         // On some systems "Docs" and "docs" are two folders. Whoever picks one from a
         // list should get that one.
         let exact = self.value.trim();
-        let is_exact = matches!(self.test, Test::Is | Test::Within)
-            && texts.iter().any(|t| self.fits_text(t, exact));
+        let is_exact =
+            matches!(self.test, Test::Is | Test::Within) && texts.any(|t| self.fits_text(t, exact));
         move |text| match is_exact {
             true => self.fits_text(text, exact),
             false => self.fits_text(&text.to_lowercase(), wanted),
@@ -877,11 +881,7 @@ mod tests {
             columns: vec![
                 column(
                     "kind",
-                    Values::Text(
-                        ["Code", "code", "code", "test", ""]
-                            .map(String::from)
-                            .to_vec(),
-                    ),
+                    Values::Text(vec!["Code", "code", "code", "test", ""].into()),
                 ),
                 column(
                     "lines",
@@ -1020,7 +1020,7 @@ mod tests {
     fn finds_what_is_inside_a_folder() {
         let folders = ["src", "src/ui", "src-old", "Src/ui", "(top)"].map(String::from);
         let mut network = network();
-        network.columns[0].values = Values::Text(folders.to_vec());
+        network.columns[0].values = Values::Text(folders.to_vec().into());
         let world = world(&network);
         let run = |test, value| run(&[Step::Where(column("kind", test, value))], &world);
         assert_eq!(run(Test::Within, "src"), Ok(vec![0, 1]));

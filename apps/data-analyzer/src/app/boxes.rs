@@ -1412,9 +1412,9 @@ impl Viewer<'_> {
                     .width(8.0)
                     .height(260.0)
                     .show_ui(ui, |ui| {
-                        for (value, count) in commonest(values) {
+                        for (value, count) in values.commonest().into_iter().take(MOST_VALUES) {
                             let line = format!("{value} ({})", with_commas(count as u64));
-                            let is_it = test.value == *value;
+                            let is_it = test.value == value;
                             if ui.selectable_label(is_it, line).clicked() {
                                 test.value = value.into();
                             }
@@ -1423,18 +1423,6 @@ impl Viewer<'_> {
             }
         });
     }
-}
-
-/// The values that most nodes have, commonest first.
-fn commonest(values: &[String]) -> Vec<(&str, usize)> {
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    for value in values.iter().filter(|v| !v.is_empty()) {
-        *counts.entry(value).or_default() += 1;
-    }
-    let mut counts: Vec<_> = counts.into_iter().collect();
-    counts.sort_unstable_by_key(|&(value, count)| (std::cmp::Reverse(count), value));
-    counts.truncate(MOST_VALUES);
-    counts
 }
 
 fn show_grow(ui: &mut egui::Ui, grow: &mut Grow, keep: &str) {
@@ -1910,12 +1898,6 @@ mod tests {
         assert_eq!(wires(&boxes).len(), 2);
         boxes.undo();
         assert_eq!(to_filter(&boxes.snarl).0, Filter::new());
-    }
-
-    #[test]
-    fn lists_the_commonest_first() {
-        let values = ["b", "a", "", "c", "c"].map(String::from);
-        assert_eq!(commonest(&values), [("c", 2), ("a", 1), ("b", 1)]);
     }
 
     #[test]

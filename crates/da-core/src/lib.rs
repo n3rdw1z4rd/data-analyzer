@@ -5,6 +5,7 @@
 //! - [`generate`]: networks with planted communities, for tests and benchmarks.
 //! - [`history`]: a network at several moments, and what changed between them.
 //! - [`time`]: reading and writing dates.
+//! - [`words`]: long lists of text, in little memory.
 //! - [`hash`], [`rng`]: repeatable randomness. The same seed gives the same
 //!   result on every platform.
 
@@ -17,6 +18,7 @@ pub mod network;
 pub mod repository;
 pub mod rng;
 pub mod time;
+pub mod words;
 
 pub use compare::Comparison;
 pub use graph::{Graph, GraphError};
@@ -24,3 +26,4 @@ pub use history::History;
 pub use network::{Column, Kind, Network, Summary, Values};
 pub use repository::Repository;
 pub use rng::Pcg32;
+pub use words::{Texts, Words};
