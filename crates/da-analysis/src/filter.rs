@@ -1,7 +1,7 @@
 //! Filters made of boxes joined by wires. Each box takes a set of nodes and passes on
 //! another; boxes at the end say what happens to the nodes that got there.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use da_core::time::{DateOrder, parse, start_of_month, year_and_month};
 use da_core::{Network, Values};
@@ -54,6 +54,8 @@ pub enum Step {
     Start(Start),
     /// Keep only nodes with a certain detail.
     Where(Where),
+    /// Keep only files with some text in them.
+    Search(Search),
     /// Keep only these nodes.
     These(These),
     /// Keep only what's selected and what's linked to it. Without a selection,
@@ -160,6 +162,22 @@ pub enum Test {
     Known,
 }
 
+/// Text to look for inside files.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Search {
+    /// The text, as it was typed. Empty lets everything through.
+    pub text: String,
+    /// Capitals matter.
+    pub case: bool,
+    /// Only whole words.
+    pub words: bool,
+    /// The text is a regular expression.
+    pub pattern: bool,
+    /// Keep the files without it instead.
+    pub not: bool,
+}
+
 /// A list of nodes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct These {
@@ -228,6 +246,9 @@ pub struct World<'a> {
     pub directed: usize,
     /// Links lead from what's needed to what needs it, instead of the other way.
     pub reversed: bool,
+    /// Which files have the text of each [`Search::question`]. Reading files takes
+    /// too long to do here.
+    pub answers: &'a HashMap<Search, Outcome>,
 }
 
 /// For each node, whether it's in a set. Or why there's no telling.
@@ -267,6 +288,29 @@ impl Step {
     /// How many outputs it has. Any number of wires can leave from one.
     pub fn outputs(&self) -> usize {
         usize::from(!matches!(self, Self::Show(_)))
+    }
+}
+
+impl Search {
+    /// What to look for, whichever files are kept then. `None` if it's nothing.
+    pub fn question(&self) -> Option<Self> {
+        let not = false;
+        (!self.text.is_empty()).then(|| Self {
+            not,
+            ..self.clone()
+        })
+    }
+
+    /// Drop the files without the text, or those with it.
+    fn keep(&self, world: &World, mut nodes: Vec<bool>) -> Outcome {
+        let Some(question) = self.question() else {
+            return Ok(nodes);
+        };
+        let answer = world.answers.get(&question);
+        let found = answer.ok_or("Not searched yet")?.as_ref();
+        let all = nodes.iter_mut().zip(found.map_err(String::clone)?);
+        all.for_each(|(is_in, has_it)| *is_in = *is_in && *has_it != self.not);
+        Ok(nodes)
     }
 }
 
@@ -502,6 +546,7 @@ impl Step {
                 pinned => Ok(only(pinned)),
             },
             Self::Where(test) => test.keep(world.network, first.unwrap_or_else(everything)),
+            Self::Search(search) => search.keep(world, first.unwrap_or_else(everything)),
             Self::These(these) => {
                 let names: HashSet<&str> = these.names.iter().map(String::as_str).collect();
                 let mut nodes = first.unwrap_or_else(everything);
@@ -731,6 +776,8 @@ impl Grow {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use da_core::Graph;
     use da_core::network::Column;
 
@@ -776,8 +823,11 @@ mod tests {
         }
     }
 
+    static NO_ANSWERS: LazyLock<HashMap<Search, Outcome>> = LazyLock::new(HashMap::new);
+
     fn world(network: &Network) -> World<'_> {
         World {
+            answers: &NO_ANSWERS,
             network,
             absent: &[false; 5],
             selected: &[1],
@@ -785,6 +835,32 @@ mod tests {
             directed: 4,
             reversed: false,
         }
+    }
+
+    #[test]
+    fn keeps_files_with_text_in_them() {
+        let network = network();
+        let search = |text: &str, not| Search {
+            text: text.into(),
+            not,
+            ..Search::default()
+        };
+        let has_it = vec![true, false, true, false, false];
+        let answers = HashMap::from([
+            (search("a", false), Ok(has_it)),
+            (search("(", false), Err("No".to_string())),
+        ]);
+        let world = World {
+            answers: &answers,
+            absent: &[true, false, false, false, false],
+            ..world(&network)
+        };
+        let run = |text, not| run(&[Step::Search(search(text, not))], &world);
+        assert_eq!(run("a", false), Ok(vec![2]));
+        assert_eq!(run("a", true), Ok(vec![1, 3, 4]));
+        assert_eq!(run("", true), Ok(vec![1, 2, 3, 4]));
+        assert_eq!(run("(", true), Err("No".into()));
+        assert!(run("b", false).is_err());
     }
 
     /// The nodes that come out at the end of a row of boxes.
@@ -1161,6 +1237,7 @@ mod tests {
                     pinned: &[],
                     directed: links,
                     reversed: true,
+                    answers: &NO_ANSWERS,
                 };
                 let found = run(&[Step::Start(Start::Selection), grow.clone()], &world);
                 let mut reach = dependencies.reach(n, toward);

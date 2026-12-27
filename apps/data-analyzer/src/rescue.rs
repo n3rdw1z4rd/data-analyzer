@@ -10,6 +10,9 @@ pub const FROM: &str = "rescued from";
 /// What it was called.
 pub const TITLE: &str = "rescued title";
 
+/// The folder that its files are in.
+pub const FILES: &str = "rescued files";
+
 /// The file with what was put aside, whether it's there or not. `None` if the
 /// system doesn't say where such things go.
 pub fn file() -> Option<PathBuf> {
@@ -36,11 +39,19 @@ fn folder(variable: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 }
 
 /// Add what's needed to carry on where it was left.
-pub fn describe(view: &mut BTreeMap<String, String>, title: &str, saved_at: Option<&Path>) {
+pub fn describe(
+    view: &mut BTreeMap<String, String>,
+    title: &str,
+    saved_at: Option<&Path>,
+    files: Option<&Path>,
+) {
     view.insert(TITLE.into(), title.into());
     // A path that isn't proper text is left out; then saving asks where.
     if let Some(path) = saved_at.and_then(Path::to_str) {
         view.insert(FROM.into(), path.into());
+    }
+    if let Some(path) = files.and_then(Path::to_str) {
+        view.insert(FILES.into(), path.into());
     }
 }
 

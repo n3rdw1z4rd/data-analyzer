@@ -392,6 +392,7 @@ and passes on others, and shows how many. The network changes as you build.
 |---|---|
 | **Start** | Begins with everything, the selected node, or the nodes with a pin |
 | **Filter** | Keeps nodes by name, number of links, or any detail. Dates can be a year, a month or a day. |
+| **Search** | Keeps files with some [text in them](#search-inside-files) |
 | **Near Selection** | Keeps the selected node and what's linked to it, and follows as you select others |
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
@@ -422,6 +423,31 @@ For example, to see what a change to one folder of a repository could reach, apa
 1. **Add > Filter**: `folder`, `is in folder`, `src/engine`.
 2. **Add > Follow Links**: `to what needs it`. Drag the number down to `all the way`.
 3. **Add > Filter**: tick `not`, then `name`, `contains`, `test`.
+
+### Search inside files
+
+In a repository or folder, press `Cmd+Shift+F` (Mac) or `Ctrl+Shift+F`, or choose **Add > Search**, and type.
+Files with that text pass on, and the others fade.
+
+- **case** makes capitals matter, **word** finds only whole words, and **pattern** takes a
+  [regular expression](https://docs.rs/regex/latest/regex/#syntax), such as `TODO|FIXME`.
+- **not** keeps the files without it. Those that can't be searched are among them.
+- **Show All** lists the lines beside the graph, for files that got through the box. Click one to go to
+  its file.
+- It's a box like any other: put a filter before it to search one folder, or **Follow Links** after it
+  to see what uses the files it found. For files with two texts, put two in a row.
+
+Each line is searched by itself, so nothing is found that goes on on the next one. Files that aren't
+text or are larger than 2 MB are left out, and **Show All** says how many.
+
+In a repository it searches what's been committed, up to the latest commit that was there when you opened it,
+also while you look at an earlier version. In a plain folder it searches the files as they were when
+you first searched.
+
+A project doesn't say where its files are, since you may give it to others. The app remembers
+that on your computer, and asks with **Choose Folder** if it doesn't know.
+
+### Other ways to filter
 
 **Clicks elsewhere are boxes too.** Choosing a folder, a community, a circle, **What it needs** or
 **What needs it** adds a box right before the result. Another folder changes that box; a
@@ -494,6 +520,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
 | `Cmd+O` or `Ctrl+O` | Open. With Shift, open a folder. |
 | `Cmd+S` or `Ctrl+S` | Save. With Shift, save as another file. |
+| `Cmd+Shift+F` or `Ctrl+Shift+F` | Search inside files |
 | `Cmd+B` or `Ctrl+B` | Close or open the panel on the left |
 
 The view turns and zooms around the selected node, or around the centre of the network

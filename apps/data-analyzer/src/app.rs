@@ -33,6 +33,7 @@ mod odd;
 mod panel;
 mod pins;
 mod rule;
+mod searching;
 mod tools;
 mod unsaved;
 mod versions;
@@ -58,6 +59,7 @@ use crate::pins::Spot;
 use crate::recent::Recent;
 use crate::repository::{Container, Hidden};
 use crate::rescue;
+use crate::sources;
 use crate::table::Table;
 use crate::timeline::Timeline;
 
@@ -102,6 +104,8 @@ pub struct App {
     finding: finding::Finding,
     /// The tools in the node graph, and which nodes each works on.
     analyses: analyses::Analyses,
+    /// The files, for boxes that look inside them.
+    searching: searching::Searching,
     /// How fine the communities to look for are.
     communities_detail: f64,
     /// Which list of key nodes is showing.
@@ -240,6 +244,7 @@ impl App {
             rule: rule::Rule::default(),
             finding: finding::Finding::default(),
             analyses: analyses::Analyses::default(),
+            searching: searching::Searching::default(),
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
             compare_list: compare::List::default(),
@@ -561,6 +566,9 @@ impl App {
                         d.title = path
                             .file_stem()
                             .map_or(String::new(), |s| s.to_string_lossy().into_owned());
+                        if let Some(folder) = d.files.as_ref().and_then(|f| f.source.as_ref()) {
+                            sources::remember(&path, folder);
+                        }
                         d.saved_at = Some(path);
                     }
                     let saved = std::mem::take(&mut self.unsaved.saving);
@@ -639,6 +647,7 @@ impl App {
         self.forget_rule();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
+        self.searching = searching::Searching::default();
         self.commits_with = None;
         self.hidden_pairs = None;
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
@@ -859,6 +868,7 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
+        self.update_searches(&ctx);
         self.update_boxes();
         self.refresh_analyses(&ctx);
         self.notice_changes(&ctx);

@@ -11,9 +11,10 @@ use da_core::repository::Wires;
 use eframe::egui;
 
 use super::App;
-use super::analyses::{Choices, Summary};
+use super::analyses::{Choices, Listed, Summary};
 use super::boxes::Pick;
 use super::rule::with_commas;
+use super::searching::Searching;
 use crate::dataset::{Along, Arrangement, Dataset};
 
 /// What decides the nodes' colours.
@@ -53,8 +54,10 @@ pub(super) enum Wish {
     Run(Analysis),
     /// Stop the tool that's at work.
     Stop,
-    /// Show everything a tool found, beside the graph.
-    List(Analysis),
+    /// Show everything a box found, beside the graph.
+    List(Listed),
+    /// Ask where the files are.
+    ChooseSource,
     /// Select a node and go there.
     GoTo(u32),
     /// See only this, or everything again.
@@ -69,6 +72,10 @@ pub(super) struct Controls<'a> {
     /// The tools' settings, and what they have to say.
     pub choices: Choices,
     pub summaries: HashMap<Analysis, Summary>,
+    /// What was found inside files.
+    pub searching: &'a Searching,
+    /// Begin typing in the first box for that.
+    pub focus_search: bool,
     /// Whether a tool can start.
     pub can_run: bool,
     /// Nothing can change while a file is read or written.
@@ -360,10 +367,11 @@ impl App {
             }
             Wish::Run(analysis) => self.ask_for(analysis),
             Wish::Stop => self.stop_analysis(),
-            Wish::List(analysis) => {
-                let is_open = self.analyses.listed == Some(analysis);
-                self.analyses.listed = (!is_open).then_some(analysis);
+            Wish::List(listed) => {
+                let is_open = self.analyses.listed == Some(listed);
+                self.analyses.listed = (!is_open).then_some(listed);
             }
+            Wish::ChooseSource => self.choose_source(),
             Wish::GoTo(node) => self.go_to(node),
             Wish::Pick(pick) => self.boxes.pick(&pick),
         }

@@ -93,7 +93,7 @@ pub(super) fn with_commas(number: u64) -> String {
 }
 
 /// "1 link", "2 links".
-fn count_of(number: usize, what: &str) -> String {
+pub(super) fn count_of(number: usize, what: &str) -> String {
     let plural = if number == 1 { "" } else { "s" };
     format!("{} {what}{plural}", with_commas(number as u64))
 }
