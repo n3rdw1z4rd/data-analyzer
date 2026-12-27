@@ -6,6 +6,7 @@ use da_core::Pcg32;
 use da_core::hash::purpose;
 
 const BALL: u64 = purpose("place in a ball");
+const LINE: u64 = purpose("place along a line");
 /// Distance between nodes that share a place on the globe.
 const SPACING: f32 = 0.2;
 /// The angle that spreads points most evenly around a circle, in radians.
@@ -80,6 +81,12 @@ pub fn spread(places: &mut Places) {
     }
 }
 
+/// Places along a line at random, from -1 to 1. Every `seed` gives others.
+pub fn at_random(count: usize, seed: u64) -> impl Iterator<Item = f32> {
+    let mut rng = Pcg32::keyed(seed, LINE, &[]);
+    (0..count).map(move |_| rng.next_f32() * 2.0 - 1.0)
+}
+
 /// Scatter nodes through a ball at random, for when nothing says where they go.
 pub fn in_ball(count: usize, seed: u64) -> Vec<[f32; 4]> {
     // The same scale as a layout: 100,000 nodes in a radius of 100.
@@ -98,6 +105,24 @@ pub fn in_ball(count: usize, seed: u64) -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn places_at_random_fill_the_line() {
+        let some: Vec<f32> = at_random(1_000, 1).collect();
+        assert!(
+            some.iter()
+                .eq(at_random(1_000, 1).collect::<Vec<_>>().iter())
+        );
+        assert!(
+            some.iter()
+                .ne(at_random(1_000, 2).collect::<Vec<_>>().iter())
+        );
+        assert!(some.iter().all(|p| (-1.0..=1.0).contains(p)));
+        for quarter in [-1.0, -0.5, 0.0, 0.5] {
+            let there = |p: &&f32| (quarter..quarter + 0.5).contains(*p);
+            assert!((200..300).contains(&some.iter().filter(there).count()));
+        }
+    }
 
     #[test]
     fn north_is_up_and_east_is_right() {

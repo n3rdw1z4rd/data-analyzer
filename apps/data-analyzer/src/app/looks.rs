@@ -247,9 +247,12 @@ impl Controls<'_> {
                 }
             }
             Some(Place::Axes) => {
-                // Something to begin with, if no column was ever chosen.
+                // Something to begin with, if nothing was ever chosen.
                 let along = [0, 1, 2].map(|i| d.read_along(&looks.along[i]));
-                if !along.iter().any(|a| matches!(a, Along::Column { .. })) {
+                if !along
+                    .iter()
+                    .any(|a| matches!(a, Along::Column { .. } | Along::Random))
+                {
                     looks.along = write(first_along(d));
                 }
                 looks.arrangement = Arrangement::Axes;
@@ -456,7 +459,6 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
         });
 }
 
-/// What links between files stand for.
 /// Choosing what decides x, y and z.
 fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
     for (i, name) in ["x", "y", "z"].iter().enumerate() {
@@ -479,6 +481,7 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
     };
     let shown = match *choice {
         Along::Flat => "flat".into(),
+        Along::Random => "random".into(),
         Along::Links => "from links".into(),
         Along::Column { column, part, .. } => title(column, part),
     };
@@ -495,6 +498,13 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
                 .clicked()
             {
                 picked = Some(Along::Flat);
+            }
+            if ui
+                .selectable_label(*choice == Along::Random, "random")
+                .on_hover_text("Spreads nodes out. Where they are means nothing.")
+                .clicked()
+            {
+                picked = Some(Along::Random);
             }
             if !d.draw_links.is_empty()
                 && ui

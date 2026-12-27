@@ -563,6 +563,8 @@ In the node graph, choose **along axes** in the **Layout** box. Each of x, y and
 
 - **from links**: linked nodes pull together
 - **flat**: every node is level
+- **random**: nodes are spread out, which means nothing but keeps them apart. The same nodes always go to the same
+  places.
 - **any column**, with its values marked along a line
 
 The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
