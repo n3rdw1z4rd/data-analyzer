@@ -151,6 +151,8 @@ pub struct Lane {
     at: Vec<Option<f32>>,
     /// It goes this far either side of the middle.
     pub half: f32,
+    /// Where the other axes cross it, from -1 to 1.
+    origin: f32,
     /// Places worth marking, from -1 to 1, and their labels.
     pub ticks: Vec<(f32, String)>,
 }
@@ -964,6 +966,7 @@ impl Dataset {
             self.lanes[i] = axis.map(|axis| Lane {
                 title: self.title_along(along[i]),
                 ticks: axis.ticks(),
+                origin: axis.origin(),
                 at: axis.at,
                 half: halves[i],
             });
@@ -1044,10 +1047,10 @@ impl Dataset {
         (0.35 * (self.network.names.len() as f32).sqrt()).clamp(15.0, 400.0)
     }
 
-    /// Where the axes meet: the low end of each.
-    pub fn corner(&self) -> [f32; 3] {
+    /// Where the axes meet: at zero, or as near to it as they get.
+    pub fn origin(&self) -> [f32; 3] {
         std::array::from_fn(|i| match (&self.lanes[i], self.along[i]) {
-            (Some(lane), _) => -lane.half,
+            (Some(lane), _) => lane.origin * lane.half,
             (None, Along::Links) => self.lowest[i],
             _ => 0.0,
         })
@@ -1217,14 +1220,17 @@ impl Dataset {
         if self.arrangement != Arrangement::Axes {
             return Vec::new();
         }
-        let corner = self.corner();
+        let origin = self.origin();
         let lanes = self.lanes.iter().enumerate();
-        let ends = lanes.filter_map(|(i, lane)| {
-            let mut end = corner;
-            end[i] = lane.as_ref()?.half * 1.1;
-            Some(Vec3::from(end))
+        let lanes = lanes.filter_map(|(i, lane)| Some((i, lane.as_ref()?.half)));
+        let ends = lanes.flat_map(|(i, half)| {
+            [-1.1, 1.1].map(|end| {
+                let mut place = origin;
+                place[i] = end * half;
+                Vec3::from(place)
+            })
         });
-        ends.chain([Vec3::from(corner)]).collect()
+        ends.collect()
     }
 
     /// Where a node is, in the three dimensions that are shown.
@@ -1376,7 +1382,8 @@ mod tests {
         assert_eq!(d.place(1), Vec3::new(0.0, half, 0.0));
         assert_eq!(d.place(2), Vec3::new(half, -half, 0.0));
         assert_eq!(d.hidden, [false, false, false, true]);
-        assert_eq!(d.corner(), [-half, -half, 0.0]);
+        assert_eq!(d.origin(), [-half, -half, 0.0]);
+        assert_eq!(d.axis_ends().len(), 4);
         // What's saved can be read back.
         for a in along.into_iter().chain([Along::Links]) {
             assert_eq!(d.read_along(&d.write_along(a)), a);
@@ -1404,6 +1411,27 @@ mod tests {
         d.spread = false;
         d.place_on_axes(along, d.positions.clone());
         assert_eq!(d.place(0), d.place(3));
+    }
+
+    #[test]
+    fn axes_meet_at_zero() {
+        // The sample has numbers on both sides of zero.
+        let mut d = Dataset::load(&Source::Sample(Sample::default())).unwrap();
+        let along = ["int1", "int2", "float1"].map(|name| column(&d, name, false));
+        d.spread = false;
+        d.place_on_axes(along, d.positions.clone());
+        let origin = d.origin();
+        // Nodes just above zero are just above where the axes meet.
+        for (i, name) in ["int1", "int2", "float1"].into_iter().enumerate() {
+            let column = d.network.columns.iter().find(|c| c.name == name).unwrap();
+            let Values::Number(numbers) = &column.values else {
+                unreachable!("{name} has numbers");
+            };
+            for (number, place) in numbers.iter().zip(&d.positions) {
+                let is_above = number.unwrap() > 0.0;
+                assert_eq!(is_above, place[i] > origin[i], "{name}: {number:?}");
+            }
+        }
     }
 
     #[test]

@@ -130,6 +130,17 @@ impl Axis {
         self.range.0 / 2.0 + self.range.1 / 2.0
     }
 
+    /// Where other axes cross this one, from -1 to 1: at zero, or at the end nearest to it.
+    /// Where zero means nothing, such as for dates and words, that's where it begins.
+    pub fn origin(&self) -> f32 {
+        let (low, high) = self.range;
+        match self.meaning {
+            Meaning::Number => self.place(0f64.clamp(low, high)),
+            // On a log scale zero is further down than any number.
+            _ => self.place(low),
+        }
+    }
+
     /// Places worth marking, from -1 to 1, and what to write there.
     pub fn ticks(&self) -> Vec<(f32, String)> {
         let (low, high) = self.range;
@@ -316,6 +327,21 @@ mod tests {
         assert_eq!(axis.at, [Some(-1.0), Some(0.0), Some(1.0)]);
         assert_eq!(labels(&axis), ["0", "2", "4", "6", "8", "10"]);
         assert_eq!(axis.ticks()[5].0, 1.0);
+    }
+
+    #[test]
+    fn axes_cross_at_zero_or_near_it() {
+        let origin = |values: &[f64], log| Axis::new(&numbers(values), Part::Whole, log).origin();
+        assert_eq!(origin(&[-5.0, 15.0], false), -0.5);
+        assert_eq!(origin(&[3.0, 9.0], false), -1.0);
+        assert_eq!(origin(&[-9.0, -3.0], false), 1.0);
+        assert_eq!(origin(&[7.0, 7.0], false), 0.0);
+        assert_eq!(origin(&[], false), 0.0);
+        assert_eq!(origin(&[0.01, 100.0], true), -1.0);
+        let dates = Axis::new(&times(&["1950-01-01", "1990-01-01"]), Part::Whole, false);
+        assert_eq!(dates.origin(), -1.0);
+        let kinds = Axis::new(&words(&["a", "b"]), Part::Whole, false);
+        assert_eq!(kinds.origin(), -1.0);
     }
 
     #[test]

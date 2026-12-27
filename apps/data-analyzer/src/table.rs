@@ -19,6 +19,10 @@ enum Key {
     Detail(usize),
 }
 
+/// How strongly a row has the colour of its node, out of 255: enough to see, and faint
+/// enough to read.
+const TINT: u8 = 36;
+
 /// The table's state between frames.
 pub struct Table {
     /// What to look for in names and details. Upper and lower case are the same.
@@ -44,6 +48,14 @@ pub struct Table {
     last: Option<u32>,
     /// What the names are called, such as "id".
     pub names_title: String,
+}
+
+/// Something to know about a column.
+pub struct About {
+    /// For pointing at its heading.
+    pub text: String,
+    /// The box that made it. `None` if it's in the data.
+    pub maker: Option<&'static str>,
 }
 
 /// What happened in the table this frame.
@@ -183,8 +195,9 @@ impl Table {
         ui: &mut egui::Ui,
         network: &Network,
         selected: &[u32],
-        // Something to know about each column, for pointing at its heading.
-        about: &[String],
+        about: &[About],
+        // The colour of a node in the 3D view.
+        colour_of: impl Fn(u32) -> [u8; 3],
         // Puts what's at the top of the table there, after the tabs.
         bar: impl FnOnce(&mut egui::Ui, &mut dyn FnMut(&mut egui::Ui)),
     ) -> Events {
@@ -236,7 +249,8 @@ impl Table {
         let sideways = egui::ScrollArea::horizontal().auto_shrink(false);
         sideways.show(ui, |ui| {
             let mut table = TableBuilder::new(ui)
-                .striped(true)
+                // What's in a cell goes side by side.
+                .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                 .sense(egui::Sense::click())
                 .auto_shrink(false)
                 // By default it's never less than 200 high, and then the panel around
@@ -259,26 +273,31 @@ impl Table {
                                 (true, true) => " ▼",
                                 (true, false) => " ▲",
                             };
+                            let about = match key {
+                                Key::Detail(i) => about.get(i),
+                                _ => None,
+                            };
                             let is_counted =
                                 matches!(key, Key::Links | Key::LinksIn | Key::LinksOut);
+                            let maker = about.and_then(|a| a.maker);
+                            // What isn't in the data is in a weaker colour.
+                            let is_made = is_counted || maker.is_some();
                             let text = egui::RichText::new(format!("{text}{arrow}"));
-                            let text = if is_counted {
-                                text.weak()
-                            } else {
-                                text.strong()
-                            };
+                            let text = if is_made { text.weak() } else { text.strong() };
                             let label = egui::Label::new(text)
                                 .selectable(false)
                                 .sense(egui::Sense::click());
                             let mut label = ui.add(label);
-                            if let Key::Detail(i) = key
-                                && let Some(about) = about.get(i)
-                            {
-                                label = label.on_hover_text(about);
+                            if let Some(about) = about {
+                                label = label.on_hover_text(&about.text);
                             }
                             if is_counted {
                                 let about = "Counts the links that boxes in the node graph make";
                                 label = label.on_hover_text(about);
+                            }
+                            if let Some(maker) = maker {
+                                let maker = egui::RichText::new(maker).small().weak();
+                                ui.add(egui::Label::new(maker).selectable(false).truncate());
                             }
                             if label.clicked() {
                                 clicked_heading = Some(key);
@@ -290,9 +309,22 @@ impl Table {
                     // Only the rows in view are made, so 100,000 are no problem.
                     body.rows(18.0, self.rows.len(), |mut row| {
                         let node = self.rows[row.index()];
-                        row.set_selected(selected.binary_search(&node).is_ok());
+                        let is_selected = selected.binary_search(&node).is_ok();
+                        row.set_selected(is_selected);
+                        let [r, g, b] = colour_of(node);
                         for &(_, key) in &headings {
                             row.col(|ui| {
+                                if !is_selected {
+                                    // Up to the next cell, so the row is in one piece.
+                                    let cell = ui.max_rect();
+                                    let cell = cell.expand2(ui.spacing().item_spacing / 2.0);
+                                    let tint = egui::Color32::from_rgba_unmultiplied(r, g, b, TINT);
+                                    ui.painter().rect_filled(cell, 0.0, tint);
+                                }
+                                if key == Key::Name {
+                                    let colour = egui::Color32::from_rgb(r, g, b);
+                                    ui.label(egui::RichText::new("●").color(colour));
+                                }
                                 let text = cell(network, key, node);
                                 // Not selectable, so clicks reach the row.
                                 ui.add(egui::Label::new(text).selectable(false).truncate());

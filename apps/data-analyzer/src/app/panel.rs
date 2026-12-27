@@ -8,6 +8,7 @@ use super::{App, linkers};
 use crate::bench::Bench;
 use crate::dataset::Source;
 use crate::pins::Spot;
+use crate::table::About;
 
 /// Room for the × in a corner.
 pub(super) const CORNER: f32 = 22.0;
@@ -16,7 +17,7 @@ const MAX_LISTED: usize = 200;
 
 impl App {
     /// What was recognised in each column.
-    pub(super) fn about_columns(&self) -> Vec<String> {
+    pub(super) fn about_columns(&self) -> Vec<About> {
         let Some(d) = &self.dataset else {
             return Vec::new();
         };
@@ -36,7 +37,11 @@ impl App {
             if missing > 0 {
                 about += &format!(", {missing} missing");
             }
-            about
+            let maker = d.made_by(&column.name);
+            if let Some(maker) = maker {
+                about += &format!("\nmade by {maker}");
+            }
+            About { text: about, maker }
         });
         about.collect()
     }

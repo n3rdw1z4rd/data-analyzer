@@ -322,8 +322,8 @@ cards and the table show what reaches **Result**.
 2. **Done:** the data gives only its rows. Every link comes from a box, several of which can work
    side by side, and a node's card says which box made a link. Tools and filters still see all links, not only those made
    before them in the graph.
-3. The table shows the name first, then the data's own columns, then what boxes worked out, marked with
-   the box. Counts of links are there already. Rows have the colour that the graph gives their node.
+3. **Done:** the table shows the name first, then the data's own columns, then what boxes worked out, marked with
+   the box. Rows have the colour that the graph gives their node.
 4. **Folder**, **Git** or another history, and languages such as **Rust** and **TypeScript** as boxes of
    their own. A folder gives files, a history adds who changed what and when, and a language adds
    imports. They use the same interface that plugins will.
