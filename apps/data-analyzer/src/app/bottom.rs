@@ -127,10 +127,10 @@ impl App {
             self.history_button(ui);
             ui.add_space(4.0);
             ui.label(
-                "Time: choose a date or number column for it. A To Time box reads dates in text.",
+                "A 4th axis: choose a date or number column for it. A To Time box reads dates in text.",
             );
-            if ui.button("Axes and Time").clicked() {
-                self.boxes.add_axes();
+            if ui.button("4th Axis").clicked() {
+                self.boxes.add_fourth_axis();
                 self.show_tab(Tab::Graph);
             }
         }

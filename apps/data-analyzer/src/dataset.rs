@@ -42,14 +42,13 @@ pub const UNDIRECTED: &str = "undirected links";
 /// The busiest nodes, which get their names shown.
 const LANDMARKS: usize = 40;
 
-/// The usual boxes with one for the axes, as a project would have them.
+/// The usual boxes with room for the axes, as a project would have them.
 fn boxes_with_axes() -> Vec<(&'static str, String)> {
     let steps = [
         (0.0, Step::Start(Start::Everything)),
-        (240.0, Step::Arrange),
-        (500.0, Step::Axes),
-        (885.0, Step::Look),
-        (1270.0, Step::Show(Show::FadeRest)),
+        (240.0, Step::Layout),
+        (625.0, Step::Look),
+        (1010.0, Step::Show(Show::FadeRest)),
     ];
     let wires = (1..steps.len()).map(|to| Wire {
         from: to - 1,

@@ -122,6 +122,7 @@ impl App {
             self.arrange_by_links(ctx);
             return;
         }
+        self.boxes.make_room();
         let Some(d) = &mut self.dataset else { return };
         let was_flat = d.along[2] == Along::Flat;
         let is_flat = along[2] == Along::Flat;

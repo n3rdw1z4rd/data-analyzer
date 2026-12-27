@@ -31,7 +31,7 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
   **More** shows everything there is to know.
 - **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** decides how
-  everything is [arranged, looks](#arrange-and-look) and is [filtered](#filter-with-the-node-graph), and has
+  everything is [arranged, looks](#layout-4th-axis-and-look) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#tools-are-boxes) that find things.
   **Timeline** is for [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with it.
@@ -77,7 +77,7 @@ Choose **File > Open…**, drop a file on the window, or give its name on the co
 - **Links without a direction** stay that way. **Dependencies** can't make layers of them. A JSON
   file that doesn't say is read as going from source to target.
 - **Places** aren't used, because the app lays networks out itself in 3D. From Gephi and Cytoscape they're
-  kept as columns, so the [**Axes and Time**](#choose-what-decides-positions) box can put nodes back where they were.
+  kept as columns, so the [**Layout**](#choose-what-decides-positions) box can put nodes back where they were.
 - In a GEXF file that changes over time, only the last value of each detail is read.
 
 ### Tables of links
@@ -167,7 +167,7 @@ Nothing in a repository is run or changed.
 
 - **Folders** are circles, one inside the other. Under **View > Files and Folders**, click
   a folder to show only what's in it, and again to show everything. To bring this arrangement back after
-  another one, choose **by folder** in the **Arrange** box.
+  another one, choose **by folder** in the **Layout** box.
 - **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
   that lead out of it stand out. Its card counts those links. **More** lists the folders and
   files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
@@ -195,7 +195,7 @@ Use them like any other column: search, sort, filter, colour, size, or put them 
 
 In a repository these come from its history, since the disk only knows when a file was fetched.
 "Created" is the first commit that has the file. In a plain folder a date can also be **time**, in
-the **Axes and Time** box, to replay how it filled up. Windows doesn't tell the owner, and some
+a **4th Axis** box, to replay how it filled up. Windows doesn't tell the owner, and some
 disks don't know when a file was created.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -296,7 +296,7 @@ that way. It counts them first, and nothing changes until you press **Make links
   one don't get another.
 - One rule holds at a time: applying another replaces its links. **Remove these links**
   takes them away again.
-- **by links** in the **Arrange** box then groups nodes by what they share. Usually many nodes have no
+- **by links** in the **Layout** box then groups nodes by what they share. Usually many nodes have no
   links at all; tick **hide … without links** in the **Look** box to leave them out.
 
 The rule and its links are saved with the project.
@@ -400,7 +400,7 @@ suits this best, but any links with a direction will do.
 
 - Set **links lead to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
-- **Arrange in layers**, or **in layers** in the **Arrange** box, makes height the layer, while links decide the rest.
+- **Arrange in layers**, or **in layers** in the **Layout** box, makes height the layer, while links decide the rest.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
   many need them.
 - **Circles** are nodes that all need each other. They share a layer. If most of the network
@@ -429,8 +429,8 @@ and passes on others, and shows how many. The network changes as you build.
 | **Everything Else** | Passes on what didn't come in |
 | **To Values** | Reads the [numbers in text](#numbers-in-text), like x and y from `Point(12.5, -3)` |
 | **To Time** | Reads [dates and times in text](#dates-and-times-in-text) |
-| **Arrange** | Decides where nodes go: by links, by folder, on a globe, in layers, by orbit or along axes |
-| **Axes and Time** | Which details decide x, y, z and time |
+| **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
+| **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
 | **Look** | Colours, sizes, what links are, how many of them show, and whether nodes without links do |
 | **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies**, **Connect** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
@@ -453,12 +453,12 @@ the nodes the box passes on. Its wire gets that colour too, and the legend says 
 - **To colour without leaving anything out**, don't lead the box to **Result**.
 - **No Colour** goes back to what **Look** says.
 
-**Arrange**, **Axes and Time**, **Look** and the tools pass every node on, so they have no ring.
+**Layout**, **4th Axis**, **Look** and the tools pass every node on, so they have no ring.
 
-### Arrange and look
+### Layout, 4th Axis and Look
 
-A network opens with **Start**, **Arrange**, **Look** and **Result** in a row. **Arrange**, **Axes and
-Time** and **Look** hold settings for the whole network:
+A network opens with **Start**, **Layout**, **Look** and **Result** in a row. **Layout**, **4th Axis**
+and **Look** hold settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
@@ -522,15 +522,14 @@ the table's search, and follows you through versions. It's saved with the projec
 
 ## Choose what decides positions
 
-In the node graph, choose **along axes** in the **Arrange** box. That adds an **Axes and Time** box,
-where each of x, y and z can be:
+In the node graph, choose **along axes** in the **Layout** box. Each of x, y and z can then be:
 
 - **from links**: linked nodes pull together
 - **flat**: every node is level
 - **any column**, with its values marked along a line
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
-a timeline. Two choices set all three at once: **on a globe** in the **Arrange** box, and the **Flat map** button.
+a timeline. For places on Earth, **on a globe** and **on a flat map** set all three at once.
 
 - **Dates** can go by the hour, the day of the week or the month alone, to look for
   patterns that repeat.
@@ -543,7 +542,8 @@ a timeline. Two choices set all three at once: **on a globe** in the **Arrange**
 
 ## Move through time
 
-In the **Axes and Time** box, choose a date or number column as **time**. The bars in the
+x, y and z say where nodes are. The fourth axis is one to move along, such as time. Add a **4th Axis**
+box, and choose a date or number column in it. The bars in the
 **Timeline** tab then show how much there is at each moment, with quiet times drawn a
 little taller than they really are. Press **Play**, or drag along them. There are
 two ways to go through time:
@@ -632,7 +632,7 @@ seed always gives the same rows; it starts at 42.
 |---|---|
 | **id** | 1, 2, 3 and so on |
 | **int1** to **int3** | Whole numbers from -1000 to 1000 |
-| **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Axes and Time** box. |
+| **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** box. |
 | **string1** | Six hexadecimal digits, which are a colour |
 | **string2** | Eight letters |
 | **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
@@ -648,13 +648,13 @@ A **To Values** box reads the numbers out of text. Add one, and choose **string3
 
 - Any text with numbers works, up to 8 in each: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` don't count.
 - Every row is read, wherever the box is in the graph.
-- If it's all points on Earth, **on a globe** in the **Arrange** box works too.
+- If it's all points on Earth, **on a globe** in the **Layout** box works too.
 - The new details go when the box does.
 
 ### Dates and times in text
 
 A **To Time** box does the same for dates. Add one and choose **time_stamp**: that makes a new detail,
-**time_stamp time**. Choose it next to **time** in the **Axes and Time** box, and press **Play** in the **Timeline**
+**time_stamp time**. Add a **4th Axis** box, choose it there, and press **Play** in the **Timeline**
 tab to see the rows appear one after the other. It also works along an axis and in filters.
 
 - It reads dates with or without a time, like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits.
@@ -679,7 +679,7 @@ Things to try:
 - Find `Jupiter` in the **Table** and select it, to see its moons around it.
 - Add a **Filter** where **kind** is `moon`, or a **Dependencies** box, which finds that moons need
   planets and planets need the Sun.
-- In **Axes and Time**, put **distance (AU)** along x and **inclination** along y. Tick **log** for the distance.
+- In **Layout**, choose **along axes** and put **distance (AU)** along x and **inclination** along y. Tick **log** for the distance.
   The belts and the gaps between them appear.
 - Set **% of links** to 100 to see the links of the asteroids too. At first only
   those of planets and moons show.

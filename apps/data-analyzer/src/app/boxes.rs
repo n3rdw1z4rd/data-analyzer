@@ -235,6 +235,11 @@ impl Boxes {
             found.for_each(|(_, analysis)| boxes.add_first(Step::Analyze(*analysis)));
             boxes.last = boxes.filter().0;
         }
+        if view.get("arrangement").is_some_and(|a| a == "axes") {
+            // In older projects, x, y and z were in a box of their own.
+            boxes.make_room();
+            boxes.last = boxes.filter().0;
+        }
         boxes
     }
 
@@ -546,10 +551,32 @@ impl Boxes {
         texts.collect()
     }
 
-    /// Have a box for the axes, and bring it into view.
-    pub fn add_axes(&mut self) {
-        if !has(&self.snarl, &Step::Axes) {
-            self.add(Step::Axes);
+    /// Make room for x, y and z in the box for the layout, if what comes after is too near.
+    pub fn make_room(&mut self) {
+        let mut boxes = self.snarl.nodes_ids_data();
+        let layout = boxes.find(|(_, b)| b.value == Step::Layout);
+        let Some((layout, left)) = layout.map(|(id, b)| (id, b.pos.x)) else {
+            return;
+        };
+        let after = self.after(layout);
+        let places = after.iter().filter_map(|&id| self.snarl.get_node_info(id));
+        let next = places.map(|b| b.pos.x).reduce(f32::min);
+        let missing = next.map_or(0.0, |x| left + step_width(&Step::Layout) - x);
+        if missing <= 0.0 {
+            return;
+        }
+        for id in after {
+            if let Some(b) = self.snarl.get_node_info_mut(id) {
+                b.pos.x += missing;
+            }
+        }
+        self.fit = true;
+    }
+
+    /// Have a box for the fourth axis, and bring it into view.
+    pub fn add_fourth_axis(&mut self) {
+        if !has(&self.snarl, &Step::FourthAxis) {
+            self.add(Step::FourthAxis);
         }
         self.fit = true;
     }
@@ -946,7 +973,12 @@ impl App {
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Axes | Step::Look | Step::Search(_) | Step::Values(_) | Step::Times(_) => TALL_BOX,
+        Step::Layout
+        | Step::FourthAxis
+        | Step::Look
+        | Step::Search(_)
+        | Step::Values(_)
+        | Step::Times(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
@@ -1019,8 +1051,14 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
             Step::Show(Show::Colour([255, 215, 74])),
             "Fade, hide or colour",
         ),
-        (Step::Arrange, "What decides where nodes go"),
-        (Step::Axes, "Details for x, y and z, and for time"),
+        (
+            Step::Layout,
+            "What decides where nodes go: links, folders, or details for x, y and z",
+        ),
+        (
+            Step::FourthAxis,
+            "A detail to play through in the Timeline, such as a date",
+        ),
         (Step::Look, "Colours, sizes and links, for all nodes"),
     ];
     let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
@@ -1048,8 +1086,8 @@ fn title(step: &Step) -> &'static str {
         Step::Invert => "Everything Else",
         Step::Values(_) => "To Values",
         Step::Times(_) => "To Time",
-        Step::Arrange => "Arrange",
-        Step::Axes => "Axes and Time",
+        Step::Layout => "Layout",
+        Step::FourthAxis => "4th Axis",
         Step::Look => "Look",
         Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Show(_) => "Result",
@@ -1230,8 +1268,8 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "combine", how, &choices);
                 }
                 Step::Invert => {}
-                Step::Arrange => self.controls.arrange(ui),
-                Step::Axes => self.controls.axes(ui),
+                Step::Layout => self.controls.layout(ui),
+                Step::FourthAxis => self.controls.fourth_axis(ui),
                 Step::Look => self.controls.look(ui),
                 Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
                 Step::Values(from) => self.controls.read_text(ui, Reading::Numbers, from),
@@ -1890,12 +1928,42 @@ mod tests {
     }
 
     #[test]
+    fn the_layout_gets_room_for_its_axes() {
+        let mut boxes = Boxes::default();
+        let at = |boxes: &Boxes, step: Step| {
+            let mut all = boxes.snarl.nodes_ids_data();
+            all.find(|(_, b)| b.value == step).unwrap().1.pos.x
+        };
+        let gap = |boxes: &Boxes| at(boxes, Step::Look) - at(boxes, Step::Layout);
+        let start = at(&boxes, Step::Start(Start::Everything));
+        boxes.make_room();
+        let wide = gap(&boxes);
+        assert!(wide >= step_width(&Step::Layout));
+        // Once is enough, and what comes before stays where it is.
+        boxes.make_room();
+        assert_eq!(gap(&boxes), wide);
+        assert_eq!(at(&boxes, Step::Start(Start::Everything)), start);
+    }
+
+    #[test]
+    fn projects_keep_the_names_of_boxes() {
+        // As saved when the boxes were called Arrange, and Axes and Time.
+        let filter: Filter = toml::from_str(
+            "wires = []\n[[boxes]]\nat = [0.0, 0.0]\nstep = \"Arrange\"\n\
+             [[boxes]]\nat = [0.0, 0.0]\nstep = \"Axes\"\n",
+        )
+        .unwrap();
+        let steps: Vec<&Step> = filter.boxes.iter().map(|b| &b.step).collect();
+        assert_eq!(steps, [&Step::Layout, &Step::FourthAxis]);
+    }
+
+    #[test]
     fn one_box_for_each_kind_of_setting() {
         let mut boxes = Boxes::default();
         assert!(!can_add(&boxes.snarl, &Step::Look));
-        assert!(can_add(&boxes.snarl, &Step::Axes) && can_add(&boxes.snarl, &Step::Invert));
-        boxes.add_axes();
-        boxes.add_axes();
+        assert!(can_add(&boxes.snarl, &Step::FourthAxis) && can_add(&boxes.snarl, &Step::Invert));
+        boxes.add_fourth_axis();
+        boxes.add_fourth_axis();
         assert_eq!(to_filter(&boxes.snarl).0.boxes.len(), 5);
     }
 

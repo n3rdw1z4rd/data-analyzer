@@ -78,10 +78,14 @@ pub enum Step {
     Combine(Combine),
     /// Everything that didn't come in.
     Invert,
-    /// Where the app shows how nodes are arranged. Nodes just pass through.
-    Arrange,
-    /// Where the app shows what decides the axes and time. Nodes just pass through.
-    Axes,
+    /// Where the app shows how nodes are arranged, and what decides x, y and z. Nodes just
+    /// pass through.
+    // Rust: projects saved before it got this name still say "Arrange".
+    #[serde(rename = "Arrange")]
+    Layout,
+    /// Where the app shows what to play through, such as time. Nodes just pass through.
+    #[serde(rename = "Axes")]
+    FourthAxis,
     /// Where the app shows colours, sizes and which links it draws. Nodes just pass
     /// through.
     Look,
@@ -299,7 +303,7 @@ impl Step {
 
     /// Whether it's only a place for settings, which are the same for every node.
     pub fn is_settings(&self) -> bool {
-        matches!(self, Self::Arrange | Self::Axes | Self::Look)
+        matches!(self, Self::Layout | Self::FourthAxis | Self::Look)
     }
 
     /// Whether everything that comes in goes out again.
@@ -398,7 +402,7 @@ impl Filter {
             }
         }
         let arrange = self.boxes.len();
-        for (step, right) in [(Step::Arrange, 240.0), (Step::Look, 480.0)] {
+        for (step, right) in [(Step::Layout, 240.0), (Step::Look, 480.0)] {
             let at = [x + right, y];
             self.boxes.push(Placed::new(at, step));
         }
@@ -646,8 +650,8 @@ impl Step {
                 let rest = nodes.iter().zip(world.absent);
                 Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
             }
-            Self::Arrange
-            | Self::Axes
+            Self::Layout
+            | Self::FourthAxis
             | Self::Look
             | Self::Analyze(_)
             | Self::Values(_)
