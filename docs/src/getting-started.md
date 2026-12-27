@@ -22,11 +22,9 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 ## Find your way around
 
 - **The menus** hold every command. Point at a grey one to see why it can't be used now.
-- **The panel on the left** has the files and folders of a repository. `Cmd+B` (Mac) or `Ctrl+B` closes it
-  and brings it back.
 - **The card** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
-- **The panel at the bottom** has three tabs. **Network** has what's open, its details and your
+- **The Work Panel** has three tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** decides how
   everything is [arranged, looks](#layout-4th-axis-and-look) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#tools-are-boxes) that find things.
@@ -35,8 +33,10 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 - **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
   looking at. Click that to go to the **4th Axis** box.
 
-Drag the upper edge of the panel at the bottom to give it more or less room. Double-click that edge to put it
-halfway up the window.
+The four small buttons next to the Work Panel's **×** put it at the left, the top, the bottom or the right of the
+window. Beside the 3D view, there's room for both. The app remembers the side for next time. Drag the panel's
+edge to give it more or less room, or double-click the edge to put it in the middle of the window. `Cmd+B` (Mac)
+or `Ctrl+B` closes the panel and brings it back.
 
 Names appear on nodes that nothing covers, as far as there's room. Zoom in to see more. They settle
 when the view stops moving. Click a name to select its node, or a folder's name to select the
@@ -163,7 +163,7 @@ file becomes a node, and files are linked by what they import.
 
 Nothing in a repository is run or changed.
 
-- **Folders** are circles, one inside the other. Under **View > Files and Folders**, click
+- **Folders** are circles, one inside the other. In the **Folder** box of the node graph, click
   a folder to show only what's in it, and again to show everything. To bring this arrangement back after
   another one, choose **by folder** in the **Layout** box.
 - **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
@@ -174,7 +174,7 @@ Nothing in a repository is run or changed.
 - **Changes together** joins files that the same commits keep changing, stronger
   the more often. Commits with over 30 files are left out, since they say nothing about
   which belong together.
-- **Hidden pairs** change together although neither imports the other. Click one to see
+- **Hidden pairs**, in the **Folder** box, change together although neither imports the other. Click one to see
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
@@ -421,6 +421,7 @@ and passes on others, and shows how many. The network changes as you build.
 |---|---|
 | **Start** | Begins with everything, the selected node, or the nodes with a pin |
 | **Filter** | Keeps nodes by name, number of links, or any detail. Dates can be a year, a month or a day. |
+| **Folder** | Keeps the files in a folder of a repository, and lists its folders to choose from |
 | **Search** | Keeps files with some [text in them](#search-inside-files) |
 | **Near Selection** | Keeps the selected node and what's linked to it, and follows as you select others |
 | **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
@@ -435,6 +436,11 @@ and passes on others, and shows how many. The network changes as you build.
 | **Result** | Fades or hides the rest, or gives the nodes a colour. Takes any number of wires. |
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
+
+Boxes arrange themselves in rows to suit the panel, until you move one. From then on they stay where you put them,
+on a grid. **Tidy Up** puts them in order again, and **Undo** takes that back.
+
+Lists of details show the first value next to each name, to tell what's in it.
 
 ### Several tests in one filter
 
@@ -501,9 +507,10 @@ that on your computer, and asks with **Choose Folder** if it doesn't know.
 
 ### Other ways to filter
 
-**Clicks elsewhere are boxes too.** Choosing a folder, a community, a circle, **What it needs** or
-**What needs it** adds a box right before the result. Another folder changes that box; a
-community joins it, to show only what's in both. The same click again takes the box out.
+**Clicks elsewhere are boxes too.** Choosing a community, a circle, **What it needs** or
+**What needs it** adds a box right before the result. Another community changes that box, and
+other choices join it, to show only what's in both. The same click again takes the box out. **Only this**, on
+a folder's card, chooses that folder in the **Folder** box.
 
 **Working with boxes:**
 
@@ -576,7 +583,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd+O` or `Ctrl+O` | Open. With Shift, open a folder. |
 | `Cmd+S` or `Ctrl+S` | Save. With Shift, save as another file. |
 | `Cmd+Shift+F` or `Ctrl+Shift+F` | Search inside files |
-| `Cmd+B` or `Ctrl+B` | Close or open the panel on the left |
+| `Cmd+B` or `Ctrl+B` | Close or open the Work Panel |
 | `Cmd+,` or `Ctrl+,` | Settings |
 
 The view turns and zooms around the selected node, or around the centre of the network

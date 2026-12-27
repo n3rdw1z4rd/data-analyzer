@@ -38,6 +38,17 @@ impl Part {
             Self::Month => "month of year",
         }
     }
+
+    /// This part of a moment, as shown to people.
+    pub fn show(self, seconds: i64) -> String {
+        let (numbers, meaning) = time_part(&[Some(seconds)], self);
+        let number = numbers.into_iter().flatten().next().unwrap_or_default();
+        match meaning {
+            Meaning::Labels(labels) => labels[number as usize].clone(),
+            Meaning::Hour => format!("{}:{:02}", number as u32, (number.fract() * 60.0) as u32),
+            _ => time::format(seconds),
+        }
+    }
 }
 
 /// What the numbers along an axis mean, which decides its ticks.
@@ -271,6 +282,16 @@ fn time_ticks(low: f64, high: f64) -> Vec<(f64, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_of_a_moment_are_shown_in_words() {
+        // Thursday the 1st of January 1970, at half past one in the afternoon.
+        let time = 13 * 3_600 + 30 * 60;
+        assert_eq!(Part::Hour.show(time), "13:30");
+        assert_eq!(Part::Weekday.show(time), "Thu");
+        assert_eq!(Part::Month.show(time), "Jan");
+        assert_eq!(Part::Whole.show(time), time::format(time));
+    }
 
     fn numbers(values: &[f64]) -> Values {
         Values::Number(values.iter().map(|&n| Some(n)).collect())

@@ -3,8 +3,8 @@
 use eframe::egui;
 
 use super::App;
-use super::bottom::Tab;
 use super::rule::with_commas;
+use super::work::Tab;
 use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::LayoutJob;
 

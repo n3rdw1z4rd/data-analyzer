@@ -46,8 +46,9 @@ That's for Debian and Ubuntu. Use `appimage` for a file that runs on most others
 
 ## From GitHub
 
-Start the [CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml) by
-hand, and it attaches packages to the run: for Linux, and for macOS and Windows if you tick them.
+Open [Package app](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/package.yml), in the list
+of workflows on the Actions tab, and choose **Run workflow**. It makes the Linux package, and the ones for macOS
+and Windows if you tick them. They're under **Artifacts** at the bottom of the finished run, for 14 days.
 
 ## The icon
 

@@ -10,6 +10,7 @@ use da_core::time::format;
 use eframe::egui;
 
 use super::App;
+use super::details;
 use super::looks::Controls;
 use super::matching::Matching;
 use crate::columns;
@@ -257,9 +258,19 @@ impl Controls<'_> {
             egui::ComboBox::from_id_salt("text")
                 .selected_text(shown.to_string())
                 .show_ui(ui, |ui| {
+                    let widest = details::widest(&d.network.columns);
                     for column in &d.network.columns {
-                        if matches!(column.values, Values::Text(_)) {
-                            ui.selectable_value(from, column.name.clone(), &column.name);
+                        let is_it = *from == column.name;
+                        if matches!(column.values, Values::Text(_))
+                            && details::line(
+                                ui,
+                                is_it,
+                                &column.name,
+                                column.values.example(),
+                                widest,
+                            )
+                        {
+                            from.clone_from(&column.name);
                         }
                     }
                 });

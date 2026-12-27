@@ -63,6 +63,9 @@ pub struct Wire {
 pub enum Step {
     /// Begin with some nodes.
     Start(Start),
+    /// Keep only files in this folder, or in folders inside it. Empty lets everything
+    /// through.
+    Folder(String),
     /// Keep only nodes with a certain detail.
     Where(Where),
     /// Keep only files with some text in them.
@@ -308,7 +311,11 @@ impl Step {
 
     /// Whether everything that comes in goes out again.
     pub fn is_passing(&self) -> bool {
-        self.is_settings() || matches!(self, Self::Analyze(_) | Self::Values(_) | Self::Times(_))
+        match self {
+            Self::Analyze(_) | Self::Values(_) | Self::Times(_) => true,
+            Self::Folder(path) => path.is_empty(),
+            step => step.is_settings(),
+        }
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
@@ -509,7 +516,7 @@ impl Filter {
     }
 
     /// How many boxes come before each, at most.
-    fn depths(&self) -> Vec<usize> {
+    pub fn depths(&self) -> Vec<usize> {
         let mut depths = vec![0; self.boxes.len()];
         // Each round gets at least one more box right, and wires never go round.
         for _ in 0..self.boxes.len() {
@@ -611,6 +618,16 @@ impl Step {
                 [] => Err("There are no pins".into()),
                 pinned => Ok(only(pinned)),
             },
+            Self::Folder(path) if path.is_empty() => Ok(first.unwrap_or_else(everything)),
+            Self::Folder(path) => {
+                let test = Where {
+                    field: Field::Column("folder".into()),
+                    test: Test::Within,
+                    value: path.clone(),
+                    ..Where::default()
+                };
+                test.keep(world.network, first.unwrap_or_else(everything))
+            }
             Self::Where(test) => test.keep(world.network, first.unwrap_or_else(everything)),
             Self::Search(search) => search.keep(world, first.unwrap_or_else(everything)),
             Self::These(these) => {
@@ -1041,6 +1058,15 @@ mod tests {
         // Nothing is spelled like this, so capitals don't matter.
         assert_eq!(run(Test::Within, "SRC"), Ok(vec![0, 1, 3]));
         assert_eq!(run(Test::Is, "src/ui"), Ok(vec![1]));
+
+        // The box for folders does the same, and lets everything through without one.
+        network.columns[0].name = "folder".into();
+        let world = self::world(&network);
+        let run = |path: &str| self::run(&[Step::Folder(path.into())], &world);
+        assert_eq!(run("src"), Ok(vec![0, 1]));
+        assert_eq!(run(""), Ok(vec![0, 1, 2, 3, 4]));
+        assert!(Step::Folder(String::new()).is_passing());
+        assert!(!Step::Folder("src".into()).is_passing());
     }
 
     #[test]

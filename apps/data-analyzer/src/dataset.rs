@@ -66,6 +66,7 @@ fn boxes_with_axes() -> Vec<(&'static str, String)> {
         ("node graph on", yes()),
         ("node graph has settings", yes()),
         ("node graph has tools", yes()),
+        ("node graph by hand", "false".into()),
     ]
 }
 

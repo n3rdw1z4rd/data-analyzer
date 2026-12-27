@@ -26,11 +26,6 @@ impl Window {
 }
 
 impl App {
-    /// Whether the files and folders on the left are showing.
-    pub(super) fn shows_files(&self) -> bool {
-        self.show_files && self.dataset.as_ref().is_some_and(|d| d.files.is_some())
-    }
-
     /// The window that's open, if any.
     pub(super) fn open_window(&mut self, ctx: &egui::Context) {
         let Some(window) = self.window else { return };

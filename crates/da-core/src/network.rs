@@ -95,6 +95,16 @@ impl Values {
         }
     }
 
+    /// The first value that's known, as shown to people, to give an idea of the rest.
+    pub fn example(&self) -> Option<String> {
+        let known = match self {
+            Self::Number(v) => v.iter().position(Option::is_some),
+            Self::Time(v) => v.iter().position(Option::is_some),
+            Self::Text(v) => v.iter().position(|text| !text.is_empty()),
+        };
+        known.map(|node| self.show(node as u32))
+    }
+
     /// Whether a node has the same value in both.
     pub fn is_same(&self, other: &Self, node: u32) -> bool {
         let n = node as usize;
@@ -274,6 +284,17 @@ impl From<PlantedNetwork> for Network {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn examples_are_the_first_known_value() {
+        assert_eq!(
+            Values::Number(vec![None, Some(1.5)]).example(),
+            Some("1.5".into())
+        );
+        assert_eq!(Values::Time(vec![None]).example(), None);
+        let words = Values::Text(vec!["", "a", "b"].into());
+        assert_eq!(words.example(), Some("a".into()));
+    }
     use crate::generate::Planted;
 
     #[test]
