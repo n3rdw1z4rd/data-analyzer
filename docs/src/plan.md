@@ -287,8 +287,9 @@ Real data often has no links. Finding them comes before analysing them.
        side of the window.
      - **Done:** the Network tab is gone. What's open is in the **Start** box, which has a dot each for
        everything, the selection and the pins. A right-click puts a box into a wire or after another.
-     - Next: every link comes from a box, and a node's card says which box made each.
-     - That's the point for a first release, 0.1.0: the node graph then decides everything that's shown.
+     - **Done:** every link comes from a box, and a node's card says which box made each.
+     - That's the point for a first release, 0.1.0. The app gets another name with it: Steve, or else Mulapin. Neither has
+       been checked yet for whether others use it.
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
        filtered by.
      - **Done:** boxes for arranging, axes and time, and looks, instead of the bar and a menu. Their
@@ -318,16 +319,17 @@ was there already. Instead, nodes, links and details travel along the wires, and
 cards and the table show what reaches **Result**.
 
 1. **Done:** large tables, since those are what will travel. See below.
-2. A box for the data, which gives only its rows. Every link comes from a box, several of which can work
-   side by side, and a node's card says which box made a link.
+2. **Done:** the data gives only its rows. Every link comes from a box, several of which can work
+   side by side, and a node's card says which box made a link. Tools and filters still see all links, not only those made
+   before them in the graph.
 3. The table shows the name first, then the data's own columns, then what boxes worked out, marked with
-   the box. Rows have the colour that the graph gives their node.
+   the box. Counts of links are there already. Rows have the colour that the graph gives their node.
 4. **Folder**, **Git** or another history, and languages such as **Rust** and **TypeScript** as boxes of
    their own. A folder gives files, a history adds who changed what and when, and a language adds
    imports. They use the same interface that plugins will.
 5. **Done:** new sample data to open with instead of the random network: rows of numbers and text without
-   links, with 42 as the default seed. The solar system is under **File > Examples**. Its links come from
-   its `orbits` column when it opens. They move to a box with step 2.
+   links, with 42 as the default seed. The solar system is under **File > Examples**. A box makes its links
+   from the `orbits` column.
    - **Done:** boxes that read numbers and times out of text, like x and y from `Point(12.5, -3)`.
 6. A whole database, with a box for each table and links from its foreign keys. Then boxes that fetch
    from web APIs.

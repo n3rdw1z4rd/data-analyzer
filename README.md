@@ -5,6 +5,8 @@
 A desktop app for investigating large networks in 3D. Open a
 repository, a table from CSV, Excel or SQLite, or a network from another program, explore it, search it and save your work.
 
+![The solar system in 3D: the Sun, planets with their moons, and belts of asteroids in the colours of their groups, above the node graph that arranges and colours them](docs/src/images/solar-system.webp)
+
 ```bash
 cargo run --release -p data-analyzer -- Cargo.lock
 ```

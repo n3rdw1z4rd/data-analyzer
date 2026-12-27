@@ -16,7 +16,7 @@ use egui_snarl::NodeId;
 use super::App;
 use super::analyses::Listed;
 use super::looks::{Controls, Wish};
-use super::rule::{count_of, with_commas};
+use super::words::{count_of, with_commas};
 use crate::dataset::Dataset;
 use crate::jobs::{Job, on_spare_cores};
 use crate::sources;

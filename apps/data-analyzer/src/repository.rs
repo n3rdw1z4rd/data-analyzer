@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use da_analysis::folders::{self, Folder};
 use da_core::Repository;
-use da_core::repository::{Commit, Wires};
+use da_core::repository::Commit;
 
 /// Pairs that are listed, at most.
 const MAX_PAIRS: usize = 100;
@@ -29,8 +29,6 @@ pub struct FileInfo {
     pub source: Option<PathBuf>,
     /// Commits, and both kinds of links. Shared, to save it in the background.
     pub repository: Arc<Repository>,
-    /// Which links are shown now.
-    pub wires: Wires,
     /// Every folder there ever was, with its place. The first is the top.
     pub folders: Vec<Folder>,
     /// How many files each folder has now, with those in folders in it.
@@ -98,7 +96,6 @@ impl FileInfo {
         Self {
             source: None,
             repository: Arc::new(repository),
-            wires: Wires::Imports,
             folders,
             counts: Vec::new(),
             commits,

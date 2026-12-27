@@ -5,7 +5,7 @@ use da_core::time;
 use eframe::egui;
 
 use super::boxes::Pick;
-use super::rule::with_commas;
+use super::words::with_commas;
 use super::{App, panel};
 use crate::pins::Spot;
 use crate::repository::Other;
@@ -122,7 +122,7 @@ impl App {
             let path = files.folders[c.folder].path.clone();
             let hint = "Fades everything outside this folder";
             picks.push(("Only this", Pick::Folder(path), hint));
-            if d.has_direction() {
+            if d.directed_links() > 0 {
                 let hint = "Fades everything else. Stays on while you go from one to another.";
                 picks.push(("What it needs", Pick::Near(Toward::Needs), hint));
                 picks.push(("What needs it", Pick::Near(Toward::NeededBy), hint));

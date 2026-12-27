@@ -4,7 +4,7 @@ use eframe::egui;
 
 use super::App;
 use super::analyses::Listed;
-use super::rule::with_commas;
+use super::words::with_commas;
 use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::LayoutJob;
 

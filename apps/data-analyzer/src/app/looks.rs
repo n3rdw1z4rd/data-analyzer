@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use da_analysis::axes::Part;
 use da_analysis::filter::Analysis;
 use da_core::Values;
-use da_core::repository::Wires;
 use eframe::egui;
 
 use super::App;
@@ -16,8 +15,8 @@ use super::boxes::Pick;
 use super::details;
 use super::files::FolderBox;
 use super::legend::Entry;
-use super::rule::with_commas;
 use super::searching::Searching;
+use super::words::with_commas;
 use crate::dataset::{Along, Arrangement, Dataset, Source};
 use crate::timeline::Timeline;
 
@@ -44,7 +43,6 @@ pub(super) struct Looks {
     size: Option<String>,
     percent: f32,
     hide_unlinked: bool,
-    wires: Option<Wires>,
 }
 
 /// Something a box asked for that isn't a setting.
@@ -62,8 +60,6 @@ pub(super) enum Wish {
     LoadHistory,
     /// Open something, or read it another way.
     Load(Source),
-    /// Take out the links that a rule made.
-    RemoveRuleLinks,
     /// Play the versions, or pause.
     PlayVersions,
     /// How many seconds playing them takes.
@@ -83,6 +79,8 @@ pub(super) enum Wish {
 /// The boxes' controls, and what was changed with them.
 pub(super) struct Controls<'a> {
     pub dataset: &'a Dataset,
+    /// Links are being made.
+    pub linking: bool,
     pub looks: Looks,
     pub wish: Option<Wish>,
     /// The folders to choose from, if there are any.
@@ -148,7 +146,7 @@ impl Place {
     fn suits(self, d: &Dataset) -> Result<(), &'static str> {
         let (can, or) = match self {
             Self::Links => (!d.draw_links.is_empty(), "There are no links"),
-            Self::Layers => (d.file_links() > 0, "Needs links with a direction"),
+            Self::Layers => (d.directed_links() > 0, "Needs links with a direction"),
             Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
             Self::Globe | Self::Map => (d.coordinates.is_some(), "Needs latitude and longitude"),
             Self::Orbits => (d.has_orbits(), "Only for planets, moons and the like"),
@@ -268,11 +266,6 @@ impl Controls<'_> {
         ui.horizontal(|ui| colour_choice(ui, d, &mut self.looks.colour));
         self.legend(ui);
         ui.horizontal(|ui| size_choice(ui, d, &mut self.looks.size));
-        if let Some(wires) = &mut self.looks.wires {
-            ui.add_enabled_ui(!self.busy, |ui| {
-                ui.horizontal(|ui| wires_choice(ui, d, wires));
-            });
-        }
         if !d.draw_links.is_empty() {
             ui.horizontal(|ui| {
                 ui.label("% of links");
@@ -308,7 +301,6 @@ impl App {
             size: d.size_by.map(name),
             percent: self.links_percent,
             hide_unlinked: d.hides_unlinked(),
-            wires: d.files.as_ref().map(|f| f.wires),
         })
     }
 
@@ -317,9 +309,6 @@ impl App {
     pub(super) fn apply_looks(&mut self, ctx: &egui::Context, new: &Looks, undoing: bool) {
         let Some(now) = self.looks() else { return };
         self.links_percent = new.percent;
-        if let Some(wires) = new.wires.filter(|_| new.wires != now.wires) {
-            self.set_wires(wires);
-        }
         if new.hide_unlinked != now.hide_unlinked {
             self.hide_unlinked(ctx, new.hide_unlinked);
         }
@@ -406,11 +395,6 @@ impl App {
             }
             Wish::LoadHistory => self.load_history(ctx),
             Wish::Load(source) => self.load(ctx, source),
-            Wish::RemoveRuleLinks => {
-                if !self.rule.is_busy() {
-                    self.start_rule(ctx, true);
-                }
-            }
             Wish::PlayVersions => self.play_versions(),
             Wish::PlayVersionsIn(seconds) => {
                 if let Some(v) = self.dataset.as_mut().and_then(|d| d.versions.as_mut()) {
@@ -473,29 +457,6 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
 }
 
 /// What links between files stand for.
-fn wires_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Wires) {
-    let has_commits = (d.files.as_ref()).is_some_and(|f| !f.repository.commits.is_empty());
-    let word = |wires| match wires {
-        Wires::Imports => "imports",
-        Wires::Together => "changes together",
-    };
-    ui.label("Links are");
-    egui::ComboBox::from_id_salt("links are")
-        .selected_text(word(*chosen))
-        .width(150.0)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, Wires::Imports, word(Wires::Imports))
-                .on_hover_text("From each file to the files it imports, includes or uses");
-            ui.add_enabled_ui(has_commits, |ui| {
-                ui.selectable_value(chosen, Wires::Together, word(Wires::Together))
-                    .on_hover_text(
-                        "Between files that the same commits keep changing. That can be \
-                         chance: it doesn't show that one affects the other.",
-                    );
-            });
-        });
-}
-
 /// Choosing what decides x, y and z.
 fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
     for (i, name) in ["x", "y", "z"].iter().enumerate() {

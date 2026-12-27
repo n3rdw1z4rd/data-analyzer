@@ -7,7 +7,6 @@ use eframe::egui;
 use super::App;
 use super::looks::{Controls, Wish};
 use super::panel;
-use super::rule::count_of;
 use crate::dataset::{Arrangement, Source};
 use crate::pins::Spot;
 
@@ -36,15 +35,6 @@ impl Controls<'_> {
             let hint = "Reads every version of this file from its Git repository";
             if button.on_hover_text(hint).clicked() {
                 self.wish = Some(Wish::LoadHistory);
-            }
-        }
-        if let Some(rule) = &d.rule {
-            let made = count_of(d.draw_links.len() - rule.from, "link");
-            ui.add(egui::Label::new(format!("{made} from your rule")).truncate())
-                .on_hover_text(&rule.text);
-            let button = egui::Button::new("Remove these links");
-            if ui.add_enabled(!self.busy, button).clicked() {
-                self.wish = Some(Wish::RemoveRuleLinks);
             }
         }
         if d.arrangement == Arrangement::Scattered {

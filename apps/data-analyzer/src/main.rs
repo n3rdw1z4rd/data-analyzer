@@ -17,6 +17,7 @@ mod detail;
 mod groups;
 mod jobs;
 mod key_nodes;
+mod links;
 mod oddities;
 mod pins;
 mod recent;

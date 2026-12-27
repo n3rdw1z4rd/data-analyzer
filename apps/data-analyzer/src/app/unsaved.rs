@@ -202,12 +202,13 @@ impl App {
         let mut view = self.view_to_save();
         let files = d.files.as_ref().and_then(|f| f.source.as_deref());
         rescue::describe(&mut view, &d.title, d.saved_at.as_deref(), files);
-        let history = d.versions.as_ref().map(|v| &*v.history);
+        let (network, history) = d.as_saved()();
         let repository = d.files.as_ref().map(|f| &*f.repository);
         let folder = file.parent().map_or(Ok(()), std::fs::create_dir_all);
         let result = folder.map_err(|e| e.to_string()).and_then(|()| {
             let places = &d.places;
-            da_io::project::save(&file, &d.network, places, &view, history, repository)
+            let history = history.as_deref();
+            da_io::project::save(&file, &network, places, &view, history, repository)
         });
         if let Err(e) = result {
             eprintln!("can't keep unsaved changes in {}: {e}", file.display());

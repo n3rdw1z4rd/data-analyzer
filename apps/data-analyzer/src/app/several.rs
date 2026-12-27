@@ -7,7 +7,7 @@ use eframe::egui;
 use glam::{Vec2, Vec3};
 
 use super::boxes::Pick;
-use super::rule::with_commas;
+use super::words::with_commas;
 use super::{App, panel};
 use crate::dataset::Arrangement;
 use crate::pins::Spot;
@@ -304,7 +304,7 @@ impl App {
                 only = Some(Pick::Chosen(names.collect()));
             }
             let has_links = self.several.within + self.several.crossing > 0;
-            if !d.has_direction() || !has_links {
+            if d.directed_links() == 0 || !has_links {
                 return;
             }
             let hint = "Fades everything else. Stays on while you select others.";

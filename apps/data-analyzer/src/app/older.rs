@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use da_analysis::filter::{Filter, Start, StartColours, Step};
+use da_analysis::linking::{Linker, Same};
 
 /// The boxes and wires in a project's text. `None` if it makes no sense.
 pub fn read(text: &str) -> Option<Filter> {
@@ -11,6 +12,14 @@ pub fn read(text: &str) -> Option<Filter> {
     let mut kinds: HashMap<usize, Start> = HashMap::new();
     let boxes = all.get_mut("boxes").and_then(|b| b.as_array_mut());
     for (i, b) in boxes.into_iter().flatten().enumerate() {
+        // Links were made by a tool. What it went by is elsewhere in the project.
+        let connect = b.get_mut("step").filter(|step| {
+            let tool = step.get("Analyze").and_then(toml::Value::as_str);
+            tool == Some("Connect")
+        });
+        if let Some(step) = connect {
+            *step = toml::Value::try_from(Step::Link(Linker::Same(Same::default()))).ok()?;
+        }
         let start = b.get_mut("step").and_then(|step| step.get_mut("Start"));
         let Some(start) = start else { continue };
         let kind = match start.as_str() {

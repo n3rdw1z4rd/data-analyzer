@@ -8,6 +8,7 @@ use da_core::{Network, Values};
 use serde::{Deserialize, Serialize};
 
 use crate::layers::{Dependencies, Toward};
+use crate::linking::{Linker, Making};
 
 /// More boxes than this aren't read from a file.
 const MOST_BOXES: usize = 500;
@@ -15,6 +16,8 @@ const MOST_BOXES: usize = 500;
 const MOST_WIRES: usize = 5_000;
 /// How much room the usual boxes for settings take in a row.
 const SETTINGS_ROOM: f32 = 610.0;
+/// How much a box that makes links takes.
+const LINKER_ROOM: f32 = 385.0;
 
 /// Boxes and the wires between them. Where several wires lead into one input, it gets
 /// the nodes from any of them.
@@ -108,6 +111,8 @@ pub enum Step {
     Values(String),
     /// The same for dates and times.
     Times(String),
+    /// Make links between the nodes that come in, which all pass through.
+    Link(Linker),
     /// The end: do something with the nodes.
     Show(Show),
 }
@@ -123,18 +128,15 @@ pub enum Analysis {
     Odd,
     /// Layers and circles of what needs what.
     Dependencies,
-    /// Nodes with similar details, to link them.
-    Connect,
 }
 
 impl Analysis {
     /// All of them, in the order they're listed.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 4] = [
         Self::Communities,
         Self::KeyNodes,
         Self::Odd,
         Self::Dependencies,
-        Self::Connect,
     ];
 }
 
@@ -342,7 +344,7 @@ impl Step {
     /// Whether everything that comes in goes out again.
     pub fn is_passing(&self) -> bool {
         match self {
-            Self::Analyze(_) | Self::Values(_) | Self::Times(_) => true,
+            Self::Analyze(_) | Self::Values(_) | Self::Times(_) | Self::Link(_) => true,
             Self::Folder(path) => path.is_empty(),
             step => step.is_settings(),
         }
@@ -461,6 +463,144 @@ impl Filter {
                 input,
             });
         }
+    }
+
+    /// Put a box that makes links right after everything begins, before anything is left
+    /// out.
+    pub fn insert_linker(&mut self, linker: Linker) {
+        let is_start = |b: &Placed| matches!(b.step, Step::Start(_));
+        let Some(start) = self.boxes.iter().position(is_start) else {
+            return;
+        };
+        let [x, y] = self.boxes[start].at;
+        for b in self.boxes.iter_mut().filter(|b| b.at[0] > x) {
+            b.at[0] += LINKER_ROOM;
+        }
+        let new = self.boxes.len();
+        self.boxes
+            .push(Placed::new([x + 240.0, y], Step::Link(linker)));
+        // It takes over every wire that everything left by.
+        for wire in &mut self.wires {
+            if (wire.from, wire.output) == (start, 0) {
+                wire.from = new;
+            }
+        }
+        let (output, input) = (0, 0);
+        self.wires.push(Wire {
+            from: start,
+            output,
+            to: new,
+            input,
+        });
+    }
+
+    /// Which boxes make links, and between which nodes, or why one can't. Boxes are
+    /// numbered by their place in [`Filter::boxes`]. `is_found` tells columns that a tool
+    /// added.
+    pub fn makings(
+        &self,
+        world: &World,
+        is_found: impl Fn(&str) -> bool,
+    ) -> Vec<(usize, Result<Making, String>)> {
+        let boxes = self.boxes.iter().enumerate();
+        let linkers = boxes.filter_map(|(i, b)| match &b.step {
+            Step::Link(linker) => Some((i, linker)),
+            _ => None,
+        });
+        let depths = self.depths();
+        let mut linkers: Vec<(usize, &Linker)> = linkers.collect();
+        // Rust: this keeps the order of equals.
+        linkers.sort_by_key(|&(i, _)| depths[i]);
+        // Most of the time everything goes in, and there's nothing to work out.
+        let mut outcomes = None;
+        let one = |(i, linker): (usize, &Linker)| {
+            if !self.wires.iter().any(|w| w.to == i) {
+                return (i, Err("Lead a wire here".into()));
+            }
+            if let Err(why) = self.can_come_before_links(i, &is_found) {
+                return (i, Err(why.into()));
+            }
+            let within = if self.gets_everything(i) {
+                None
+            } else {
+                let outcomes = outcomes.get_or_insert_with(|| self.evaluate(world));
+                match &outcomes[i][0] {
+                    Err(why) => return (i, Err(why.clone())),
+                    Ok(nodes) => {
+                        let is_all = nodes.iter().zip(world.absent).all(|(n, a)| n != a);
+                        (!is_all).then(|| nodes.clone())
+                    }
+                }
+            };
+            let columns = &world.network.columns;
+            let is_there = |name: &str| columns.iter().any(|c| c.name == name);
+            let making = Making {
+                is_complete: linker.columns().all(is_there),
+                linker: linker.clone(),
+                within,
+            };
+            (i, Ok(making))
+        };
+        linkers.into_iter().map(one).collect()
+    }
+
+    /// Every box that leads to this one, directly or through others.
+    fn before(&self, at: usize) -> Vec<usize> {
+        let mut found = Vec::new();
+        let mut open = vec![at];
+        while let Some(at) = open.pop() {
+            for wire in self.wires.iter().filter(|w| w.to == at) {
+                if !found.contains(&wire.from) {
+                    found.push(wire.from);
+                    open.push(wire.from);
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether every node gets to a box, whatever the nodes are.
+    fn gets_everything(&self, at: usize) -> bool {
+        let wires: Vec<&Wire> = self.wires.iter().filter(|w| w.to == at).collect();
+        wires.is_empty()
+            || wires.iter().any(|w| match &self.boxes[w.from].step {
+                Step::Start(_) => w.output == Start::Everything.output(),
+                step => step.is_passing() && self.gets_everything(w.from),
+            })
+    }
+
+    /// Links can't decide which links there are: that could go round in circles forever.
+    fn can_come_before_links(
+        &self,
+        at: usize,
+        is_found: &impl Fn(&str) -> bool,
+    ) -> Result<(), &'static str> {
+        for i in self.before(at) {
+            match &self.boxes[i].step {
+                Step::Near(_) | Step::Grow(_) => {
+                    return Err("A box before it goes by links. Put this one first.");
+                }
+                Step::Where(all) => {
+                    for test in all.tests() {
+                        match &test.field {
+                            Field::Links => {
+                                return Err(
+                                    "A filter before it goes by links. Put this one first.",
+                                );
+                            }
+                            Field::Column(name) if is_found(name) => {
+                                return Err(
+                                    "A filter before it goes by what a tool found. Put this one first.",
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Whether another wire from one box to another would go round in a circle.
@@ -740,6 +880,7 @@ impl Step {
             | Self::FourthAxis
             | Self::Look
             | Self::Analyze(_)
+            | Self::Link(_)
             | Self::Values(_)
             | Self::Times(_) => Ok(first.unwrap_or_else(everything)),
             Self::Show(_) => first.ok_or_else(|| "Lead a wire here".into()),
@@ -1011,6 +1152,79 @@ mod tests {
             directed: 4,
             reversed: false,
         }
+    }
+
+    #[test]
+    fn links_come_from_what_is_wired_in() {
+        let place = |step| Placed::new([0.0; 2], step);
+        let wire = |from, to| Wire {
+            from,
+            output: 0,
+            to,
+            input: 0,
+        };
+        let kind = |name: &str| {
+            Step::Where(Where {
+                field: Field::Column(name.into()),
+                test: Test::Known,
+                ..Where::default()
+            })
+        };
+        let link = || Step::Link(Linker::File);
+        let network = Network {
+            graph: da_core::Graph::new(2, vec![]).unwrap(),
+            names: vec!["a".into(), "b".into()],
+            strength: vec![],
+            columns: vec![da_core::Column {
+                name: "kind".into(),
+                values: Values::Text(vec!["x", ""].into()),
+            }],
+        };
+        let world = World {
+            network: &network,
+            absent: &[false; 2],
+            selected: &[],
+            pinned: &[],
+            directed: 0,
+            reversed: false,
+            answers: &HashMap::new(),
+        };
+        // From the start, by some step, to a box that makes links.
+        let within = |step| {
+            let start = Step::Start(StartColours::default());
+            let filter = Filter {
+                boxes: vec![place(start), place(step), place(link())],
+                wires: vec![wire(0, 1), wire(1, 2)],
+            };
+            let makings = filter.makings(&world, |name| name == "found");
+            let (_, last) = makings.into_iter().find(|(i, _)| *i == 2).unwrap();
+            last.map(|m| m.within)
+        };
+        assert_eq!(within(Step::Look), Ok(None));
+        assert_eq!(within(link()), Ok(None));
+        assert_eq!(within(kind("kind")), Ok(Some(vec![true, false])));
+        // These would go round in circles.
+        assert!(within(kind("found")).is_err());
+        let grow = Grow {
+            along: Follow::Links,
+            steps: 1,
+            keep: true,
+        };
+        assert!(within(Step::Grow(grow)).is_err());
+
+        // Without a wire, it does nothing.
+        let mut filter = Filter::usual();
+        filter.boxes.push(place(link()));
+        assert!(filter.makings(&world, |_| false)[0].1.is_err());
+
+        // The one put in last comes first, and everything goes through both.
+        let mut filter = Filter::usual();
+        filter.insert_linker(Linker::Imports);
+        filter.insert_linker(Linker::File);
+        assert_eq!(filter.check(), Ok(()));
+        let made = filter.makings(&world, |_| false);
+        let made: Vec<Linker> = made.into_iter().map(|(_, m)| m.unwrap().linker).collect();
+        assert_eq!(made, [Linker::File, Linker::Imports]);
     }
 
     #[test]
