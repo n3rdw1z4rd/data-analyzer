@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 
 use da_core::history::{History, Recorder, Version};
 
-use crate::{Import, MAX_FILE, Problems, Rows, import, import_bytes};
+use crate::{Import, MAX_FILE, Problems, TableChoice, import, import_bytes};
 
 /// Most versions that are read. Of more, the latest count.
 const MAX_VERSIONS: usize = 5_000;
@@ -29,8 +29,8 @@ pub struct HistoryImport {
 struct Collector {
     recorder: Recorder,
     problems: Problems,
-    /// What a table's rows are. Whatever the first version says.
-    rows: Option<Rows>,
+    /// How to read a table: the way the first version was.
+    choice: TableChoice,
     is_directed: bool,
     count: usize,
 }
@@ -40,7 +40,10 @@ impl Collector {
         let name = version.name.clone();
         match import {
             Ok(import) => {
-                self.rows = self.rows.or(import.rows);
+                self.choice.rows = self.choice.rows.or(import.rows);
+                if let (None, Some(tables)) = (&self.choice.name, import.tables) {
+                    self.choice.name = tables.names.get(tables.chosen).cloned();
+                }
                 self.is_directed |= import.is_directed;
                 let shown = import.problems.messages.len();
                 for message in import.problems.messages {
@@ -81,7 +84,7 @@ pub fn from_files(paths: &[PathBuf]) -> Result<HistoryImport, String> {
             name: crate::title_of(path),
             time: None,
         };
-        let import = import(path, all.rows);
+        let import = import(path, &all.choice);
         all.add(version, import);
     }
     all.finish()
@@ -162,11 +165,11 @@ impl Drop for Reader {
 }
 
 /// Read a file as it was after each commit that changed it, and as it is now if
-/// that's different. `rows` is as for [`import`].
+/// that's different. `choice` is as for [`import`].
 ///
 /// Follows the branch that's checked out. What came in with a merge counts as one
 /// change, so versions follow each other the way the branch had them.
-pub fn from_git(path: &Path, rows: Option<Rows>) -> Result<HistoryImport, String> {
+pub fn from_git(path: &Path, choice: TableChoice) -> Result<HistoryImport, String> {
     let path = std::path::absolute(path).map_err(|e| e.to_string())?;
     let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
     else {
@@ -176,7 +179,7 @@ pub fn from_git(path: &Path, rows: Option<Rows>) -> Result<HistoryImport, String
         return Err("the file's name has a line break".into());
     }
     let mut all = Collector {
-        rows,
+        choice,
         ..Collector::default()
     };
     if ask(folder, &["rev-parse", "--is-shallow-repository"])?.trim() == "true" {
@@ -250,7 +253,7 @@ pub fn from_git(path: &Path, rows: Option<Rows>) -> Result<HistoryImport, String
         if kind != Some("blob") {
             continue;
         }
-        let import = import_bytes(&path, &bytes, all.rows);
+        let import = import_bytes(&path, &bytes, &all.choice);
         all.add(version, import);
         latest = bytes;
     }
@@ -274,7 +277,7 @@ pub fn from_git(path: &Path, rows: Option<Rows>) -> Result<HistoryImport, String
             name: "Not committed yet".into(),
             time: since.map(|s| s.as_secs() as i64),
         };
-        let import = import_bytes(&path, &now, all.rows);
+        let import = import_bytes(&path, &now, &all.choice);
         all.add(version, import);
     }
     all.finish()
@@ -359,7 +362,10 @@ mod tests {
         folder.git(&["init", "-q"]);
         let path = folder.write("it's links.csv", "source,target\na,b\n");
         assert!(is_in_git(&path));
-        assert!(from_git(&path, None).is_err(), "nothing committed");
+        assert!(
+            from_git(&path, TableChoice::default()).is_err(),
+            "nothing committed"
+        );
         folder.commit("First: ünïcode");
         folder.write("other", "not about the links");
         folder.commit("Other");
@@ -368,7 +374,7 @@ mod tests {
         folder.write("it's links.csv", "source,target\na,b\nb,c\n");
         folder.commit("Back");
 
-        let found = from_git(&path, None).unwrap();
+        let found = from_git(&path, TableChoice::default()).unwrap();
         assert_eq!(names(&found.history), ["First: ünïcode", "Back"]);
         assert_eq!(found.problems, Problems::default());
         assert!(found.history.versions.iter().all(|v| v.time.is_some()));
@@ -377,7 +383,7 @@ mod tests {
 
         // Changes that aren't committed count as well.
         folder.write("it's links.csv", "source,target\na,b\n");
-        let found = from_git(&path, None).unwrap();
+        let found = from_git(&path, TableChoice::default()).unwrap();
         assert_eq!(names(&found.history)[2], "Not committed yet");
         assert_eq!(found.history.at(2).graph.links().len(), 1);
     }
@@ -411,7 +417,7 @@ mod tests {
         }
         folder.git(&["config", "log.showSignature", "true"]);
         let _ = std::fs::remove_file(&trap);
-        from_git(&path, None).unwrap();
+        from_git(&path, TableChoice::default()).unwrap();
         assert!(!trap.exists());
     }
 }

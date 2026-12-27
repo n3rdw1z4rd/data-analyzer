@@ -15,7 +15,7 @@ use da_core::generate::Planted;
 use da_core::repository::{Repository, Wires};
 use da_core::{Network, Summary, Values};
 use da_io::versions::{HistoryImport, is_in_git};
-use da_io::{Problems, Project, Rows, title_of};
+use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
 
 use crate::colour::Colouring;
@@ -44,12 +44,12 @@ pub enum Source {
     Generate(Planted),
     /// Import a file, or open a project.
     File(PathBuf),
-    /// Import a table, saying what its rows are.
-    Table(PathBuf, Rows),
+    /// Import a table, saying how to read it.
+    Table(PathBuf, TableChoice),
     /// Import several files as versions of one network.
     Versions(Vec<PathBuf>),
     /// Import every version of a file that its Git repository has.
-    Git(PathBuf, Option<Rows>),
+    Git(PathBuf, TableChoice),
     /// Read a folder with everything in it: a repository, or just files.
     Repository(PathBuf),
     /// Open a project that was put aside when the app closed.
@@ -178,6 +178,8 @@ pub struct Dataset {
     pub view: BTreeMap<String, String>,
     /// The table it's from and how its rows were read, if it's from one.
     pub table: Option<(PathBuf, Rows)>,
+    /// The tables that its file has, if that can have several.
+    pub tables: Option<Tables>,
     /// The file it's from, if that's in a Git repository.
     pub in_git: Option<PathBuf>,
     /// Links are just between nodes, and don't go from one to the other.
@@ -332,8 +334,8 @@ impl Dataset {
             }
             Source::File(path) if path.is_dir() => Self::repository(path),
             Source::Repository(path) => Self::repository(path),
-            Source::File(path) => Self::import(path, None),
-            Source::Table(path, rows) => Self::import(path, Some(*rows)),
+            Source::File(path) => Self::import(path, &TableChoice::default()),
+            Source::Table(path, choice) => Self::import(path, choice),
             Source::Versions(paths) => {
                 let title = match paths.first() {
                     Some(path) => format!("{} and others", title_of(path)),
@@ -341,8 +343,9 @@ impl Dataset {
                 };
                 Self::with_history(title, da_io::versions::from_files(paths)?)
             }
-            Source::Git(path, rows) => {
-                Self::with_history(title_of(path), da_io::versions::from_git(path, *rows)?)
+            Source::Git(path, choice) => {
+                let import = da_io::versions::from_git(path, choice.clone())?;
+                Self::with_history(title_of(path), import)
             }
             Source::Rescued(path) => {
                 let mut dataset = Self::load(&Source::File(path.clone()))?;
@@ -361,8 +364,8 @@ impl Dataset {
     }
 
     /// Import a file and find places for its nodes.
-    fn import(path: &Path, rows: Option<Rows>) -> Result<Self, String> {
-        let import = da_io::import(path, rows)?;
+    fn import(path: &Path, choice: &TableChoice) -> Result<Self, String> {
+        let import = da_io::import(path, choice)?;
         let (count, links) = (
             import.network.names.len(),
             import.network.graph.links().len(),
@@ -373,6 +376,7 @@ impl Dataset {
             undirected: !import.is_directed,
             in_git: is_in_git(path).then(|| path.to_path_buf()),
             table: import.rows.map(|rows| (path.to_path_buf(), rows)),
+            tables: import.tables,
             ..Self::new(title_of(path), import.network, positions)
         };
         let is_placed = dataset.place_on_globe();
@@ -381,6 +385,15 @@ impl Dataset {
             dataset.scatter();
         }
         Ok(dataset)
+    }
+
+    /// How its table was read, so that the same can be done again.
+    pub fn table_choice(&self) -> TableChoice {
+        let name = |t: &Tables| t.names.get(t.chosen).cloned();
+        TableChoice {
+            rows: self.table.as_ref().map(|(_, rows)| *rows),
+            name: self.tables.as_ref().and_then(name),
+        }
     }
 
     /// Read a repository and place its files by their folders.
@@ -668,6 +681,7 @@ impl Dataset {
             problems: Problems::default(),
             view: BTreeMap::new(),
             table: None,
+            tables: None,
             in_git: None,
             undirected: false,
             versions: None,
@@ -1142,7 +1156,11 @@ mod tests {
         assert!(!d.needs_layout && d.table.is_some());
         // The hidden one doesn't pull the centre toward the middle of the globe.
         assert!(d.centre.length() > 29.0 && d.place(1).distance(d.centre) < 1e-3);
-        let d = Dataset::load(&Source::Table(path.clone(), Rows::Links)).unwrap();
+        let links = TableChoice {
+            rows: Some(Rows::Links),
+            ..d.table_choice()
+        };
+        let d = Dataset::load(&Source::Table(path.clone(), links)).unwrap();
         assert!(d.needs_layout && d.arrangement == Arrangement::Links);
         std::fs::remove_file(path).unwrap();
     }

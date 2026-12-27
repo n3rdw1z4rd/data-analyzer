@@ -204,6 +204,7 @@ impl Builder {
             network: Network::new(graph, names, strengths, columns)?,
             problems: self.problems,
             rows: None,
+            tables: None,
             is_directed,
         })
     }

@@ -64,6 +64,12 @@ pub(crate) fn is_links(headings: &csv::StringRecord) -> bool {
 
 /// Read rows separated by `separator`, a comma for CSV or a tab for TSV.
 pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
+    read_counting(bytes, separator, false)
+}
+
+/// Like [`read`]. Problems say which line they're on, or if `by_row`, which row below the
+/// headings: a sheet has no lines.
+pub(crate) fn read_counting(bytes: &[u8], separator: u8, by_row: bool) -> Result<Import, String> {
     let mut rows = crate::reader(bytes, separator);
     let headings = rows.headers().map_err(|e| e.to_string())?.clone();
     let (source, target) = match ends(&headings) {
@@ -78,7 +84,10 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
     let (mut links, mut strengths) = (Vec::new(), Vec::new());
     let mut row = csv::ByteRecord::new();
     loop {
-        let line = rows.position().line();
+        let place = match by_row {
+            true => format!("row {}", rows.position().record()),
+            false => format!("line {}", rows.position().line()),
+        };
         match rows.read_byte_record(&mut row) {
             Ok(true) => {}
             Ok(false) => break,
@@ -112,7 +121,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
                 links.push([nodes.id(a)?, nodes.id(b)?]);
                 strengths.push(strength);
             }
-            Err(why) => problems.add(|| format!("line {line}: {why}")),
+            Err(why) => problems.add(|| format!("{place}: {why}")),
         }
     }
     if links.is_empty() {
@@ -127,6 +136,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
         network,
         problems,
         rows: None,
+        tables: None,
         is_directed: true,
     })
 }

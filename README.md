@@ -3,13 +3,14 @@
 [![CI](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml)
 
 A desktop app for investigating large networks in 3D. Open a
-repository, a `Cargo.lock` or a table of links, explore it, search it and save your work.
+repository, a table from CSV, Excel or SQLite, or a network from another program, explore it, search it and save your work.
 
 ```bash
 cargo run --release -p data-analyzer -- Cargo.lock
 ```
 
 - [Getting started](docs/src/getting-started.md)
+- [Packages](docs/src/packages.md): build an app for your Mac, Windows or Linux
 - [Contributing](docs/src/contributing.md): style, tests, docs and CI
 - [Plan](docs/src/plan.md)
 

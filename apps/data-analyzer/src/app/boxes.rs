@@ -20,6 +20,7 @@ use super::analyses::{self, Listed, Nodes};
 use super::bottom::Tab;
 use super::looks::{Controls, Looks};
 use super::rule::with_commas;
+use crate::colour::COLOURS;
 use crate::pins::Spot;
 
 /// How far apart boxes in a row are put.
@@ -55,6 +56,8 @@ const MOST_VALUES: usize = 40;
 /// The boxes, and what came of them.
 pub(super) struct Boxes {
     snarl: Snarl<Step>,
+    /// The colours that boxes give to the nodes they pass on.
+    colours: HashMap<NodeId, [u8; 3]>,
     /// Whether they have any effect.
     pub on: bool,
     /// How many nodes come out of each box, or what's wrong with it.
@@ -171,8 +174,10 @@ impl Basis {
 
 /// Whether two filters do the same, wherever their boxes are.
 fn same_logic(a: &Filter, b: &Filter) -> bool {
-    let steps = |f: &Filter| f.boxes.iter().map(|b| b.step.clone()).collect::<Vec<_>>();
-    a.wires == b.wires && steps(a) == steps(b)
+    let is_same = |(a, b): (&Placed, &Placed)| (&a.step, a.colour) == (&b.step, b.colour);
+    a.wires == b.wires
+        && a.boxes.len() == b.boxes.len()
+        && a.boxes.iter().zip(&b.boxes).all(is_same)
 }
 
 impl Default for Boxes {
@@ -183,8 +188,10 @@ impl Default for Boxes {
 
 impl Boxes {
     fn new(filter: Filter, on: bool) -> Self {
+        let snarl = to_snarl(&filter);
         Self {
-            snarl: to_snarl(&filter),
+            colours: colours_in(&snarl, &filter),
+            snarl,
             on,
             outcomes: HashMap::new(),
             passed: HashMap::new(),
@@ -222,14 +229,39 @@ impl Boxes {
                 .rev()
                 .filter(|(key, _)| view.contains_key(*key));
             found.for_each(|(_, analysis)| boxes.add_first(Step::Analyze(*analysis)));
-            boxes.last = to_filter(&boxes.snarl).0;
+            boxes.last = boxes.filter().0;
         }
         boxes
     }
 
+    /// The boxes with their colours, and which is which.
+    fn filter(&self) -> (Filter, Vec<NodeId>) {
+        let (mut filter, ids) = to_filter(&self.snarl);
+        for (b, id) in filter.boxes.iter_mut().zip(&ids) {
+            b.colour = self.colours.get(id).copied();
+        }
+        (filter, ids)
+    }
+
+    /// What to call a colour in the legend: what the boxes that give it do.
+    pub fn colour_name(&self, colour: [u8; 3]) -> String {
+        let mut names: Vec<String> = Vec::new();
+        for (id, step) in self.snarl.node_ids() {
+            let gives = match step {
+                Step::Show(Show::Colour(given)) => *given == colour,
+                step => step.can_colour() && self.colours.get(&id) == Some(&colour),
+            };
+            let name = describe(step);
+            if gives && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names.join(", ")
+    }
+
     /// Write down the boxes, unless they're as they always start.
     pub fn save(&self, put: &mut impl FnMut(&str, String)) {
-        let (filter, _) = to_filter(&self.snarl);
+        let (filter, _) = self.filter();
         if filter == Filter::usual() {
             return;
         }
@@ -379,6 +411,7 @@ impl Boxes {
         let (filter, looks) = self.undo.pop()?;
         self.fit |= filter.boxes.len() != self.last.boxes.len();
         self.snarl = to_snarl(&filter);
+        self.colours = colours_in(&self.snarl, &filter);
         self.last = filter;
         // Going back is no change to undo.
         self.last_looks = None;
@@ -550,6 +583,8 @@ impl Boxes {
             }
         }
         self.snarl.remove_node(node);
+        // Its number may go to another box.
+        self.colours.remove(&node);
     }
 
     /// Add a box. One that passes nodes on goes right before the end, if it's clear
@@ -593,13 +628,17 @@ fn to_snarl(filter: &Filter) -> Snarl<Step> {
 }
 
 /// The boxes as the analysis knows them, and which each one is on screen.
+/// The colours that boxes have, once they're in `snarl`.
+fn colours_in(snarl: &Snarl<Step>, filter: &Filter) -> HashMap<NodeId, [u8; 3]> {
+    let ids = snarl.node_ids().map(|(id, _)| id);
+    let all = ids.zip(&filter.boxes);
+    all.filter_map(|(id, b)| Some((id, b.colour?))).collect()
+}
+
 fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
     let (mut boxes, mut ids) = (Vec::new(), Vec::new());
     for (id, node) in snarl.nodes_ids_data() {
-        boxes.push(Placed {
-            at: node.pos.into(),
-            step: node.value.clone(),
-        });
+        boxes.push(Placed::new(node.pos.into(), node.value.clone()));
         ids.push(id);
     }
     let number: HashMap<NodeId, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
@@ -623,7 +662,7 @@ impl App {
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
         };
-        let (filter, ids) = to_filter(&self.boxes.snarl);
+        let (filter, ids) = self.boxes.filter();
         self.boxes.remember(&filter, looks);
         let begins = |start| filter.boxes.iter().any(|b| b.step == Step::Start(start));
         let pins = d.pins.list().iter().filter(|_| begins(Start::Pins));
@@ -793,6 +832,7 @@ impl App {
             },
             outcomes: &boxes.outcomes,
             passed: &boxes.passed,
+            colours: &mut boxes.colours,
             to_screen: &mut boxes.to_screen,
             canvas: boxes.canvas,
             fit: std::mem::take(&mut boxes.fit),
@@ -979,6 +1019,29 @@ fn title(step: &Step) -> &'static str {
     }
 }
 
+/// A few words for a box, to tell it from others of its kind.
+fn describe(step: &Step) -> String {
+    match step {
+        Step::Where(test) => {
+            let field = match &test.field {
+                Field::Name => "name",
+                Field::Links => "links",
+                Field::Column(name) => name,
+            };
+            let not = if test.not { "not " } else { "" };
+            format!("{field}: {not}{}", test.value)
+        }
+        Step::Search(search) => {
+            let not = if search.not { "without " } else { "" };
+            format!("{not}\"{}\"", search.text)
+        }
+        Step::These(these) => these.what.clone(),
+        Step::Start(Start::Selection) => "the selection".into(),
+        Step::Start(Start::Pins) => "nodes with a pin".into(),
+        step => title(step).to_lowercase(),
+    }
+}
+
 /// Draws the boxes for egui-snarl.
 struct Viewer<'a> {
     network: &'a Network,
@@ -986,6 +1049,7 @@ struct Viewer<'a> {
     controls: Controls<'a>,
     outcomes: &'a HashMap<NodeId, Result<usize, String>>,
     passed: &'a HashMap<NodeId, Vec<bool>>,
+    colours: &'a mut HashMap<NodeId, [u8; 3]>,
     to_screen: &'a mut TSTransform,
     canvas: egui::Rect,
     fit: bool,
@@ -1015,6 +1079,15 @@ impl SnarlViewer<Step> for Viewer<'_> {
         snarl: &mut Snarl<Step>,
     ) {
         ui.strong(title(&snarl[node]));
+        if snarl[node].can_colour() {
+            let mut colour = self.colours.get(&node).copied();
+            if colour_button(ui, &mut colour) {
+                match colour {
+                    Some(colour) => self.colours.insert(node, colour),
+                    None => self.colours.remove(&node),
+                };
+            }
+        }
         if ui.small_button("×").on_hover_text("Take it out").clicked() {
             self.removed.push(node);
         }
@@ -1039,7 +1112,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
         &mut self,
         pin: &OutPin,
         ui: &mut egui::Ui,
-        _: &mut Snarl<Step>,
+        snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
         if let Some(Ok(count)) = self.outcomes.get(&pin.id.node) {
             // As wide as the highest count, so boxes keep their size as counts change.
@@ -1049,7 +1122,11 @@ impl SnarlViewer<Step> for Viewer<'_> {
             ui.label(count.replace(' ', "\u{a0}"))
                 .on_hover_text("How many nodes it passes on");
         }
-        dot()
+        let colour = self.colours.get(&pin.id.node);
+        match colour.filter(|_| snarl[pin.id.node].can_colour()) {
+            Some(&[r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
+            None => dot(),
+        }
     }
 
     fn has_body(&mut self, step: &Step) -> bool {
@@ -1177,7 +1254,10 @@ impl SnarlViewer<Step> for Viewer<'_> {
         if !snarl[node].is_passing() && ui.button("Duplicate").clicked() {
             if let Some(old) = snarl.get_node_info(node) {
                 let (at, step) = (old.pos + egui::vec2(30.0, 30.0), old.value.clone());
-                snarl.insert_node(at, step);
+                let copy = snarl.insert_node(at, step);
+                if let Some(&colour) = self.colours.get(&node) {
+                    self.colours.insert(copy, colour);
+                }
             }
             ui.close();
         }
@@ -1353,8 +1433,70 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, now: &mut T, all: &[
 
 /// What wires are attached to.
 fn dot() -> PinInfo {
-    let grey = egui::Color32::from_gray(170);
-    PinInfo::circle().with_fill(grey).with_wire_color(grey)
+    dot_in(egui::Color32::from_gray(170))
+}
+
+fn dot_in(colour: egui::Color32) -> PinInfo {
+    PinInfo::circle().with_fill(colour).with_wire_color(colour)
+}
+
+/// Shows the colour that a box gives, or an empty ring, and lets it be chosen. Returns
+/// whether it changed.
+fn colour_button(ui: &mut egui::Ui, colour: &mut Option<[u8; 3]>) -> bool {
+    let before = *colour;
+    let button = dot_button(ui, *colour).on_hover_text("Colour the nodes that it passes on");
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            for row in COLOURS.chunks(8) {
+                ui.horizontal(|ui| {
+                    for choice in row {
+                        if dot_button(ui, Some(*choice)).clicked() {
+                            *colour = Some(*choice);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            ui.menu_button("Other", |ui| {
+                let [r, g, b] = colour.unwrap_or(COLOURS[0]);
+                let mut other = egui::Color32::from_rgb(r, g, b);
+                let opaque = egui::color_picker::Alpha::Opaque;
+                if egui::color_picker::color_picker_color32(ui, &mut other, opaque) {
+                    *colour = Some([other.r(), other.g(), other.b()]);
+                }
+            });
+            if ui
+                .add_enabled(colour.is_some(), egui::Button::new("No Colour"))
+                .clicked()
+            {
+                *colour = None;
+                ui.close();
+            }
+        });
+    *colour != before
+}
+
+/// A round button in a colour, or a ring without one.
+fn dot_button(ui: &mut egui::Ui, colour: Option<[u8; 3]>) -> egui::Response {
+    let (rect, button) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    let line = ui.style().interact(&button).fg_stroke;
+    let radius = 6.0;
+    match colour {
+        Some([r, g, b]) => {
+            let fill = egui::Color32::from_rgb(r, g, b);
+            ui.painter().circle_filled(rect.center(), radius, fill);
+            if button.hovered() {
+                ui.painter()
+                    .circle_stroke(rect.center(), radius + 1.5, line);
+            }
+        }
+        None => {
+            ui.painter().circle_stroke(rect.center(), radius, line);
+        }
+    }
+    button
 }
 
 /// Whether a wire comes straight from a box that begins with everything, apart from
@@ -1613,6 +1755,36 @@ mod tests {
         let nonsense = [("node graph".to_string(), "boxes = 3".to_string())];
         let usual = Boxes::restore(&nonsense.into());
         assert_eq!(to_filter(&usual.snarl).0, Filter::usual());
+    }
+
+    #[test]
+    fn colours_stay_with_their_box() {
+        let mut boxes = plain();
+        boxes.add(Step::Search(Search {
+            text: "log(".into(),
+            ..Search::default()
+        }));
+        boxes.add(Step::Invert);
+        let ids = boxes.filter().1;
+        boxes.remember(&boxes.filter().0, None);
+        // Not right after adding it, since that would be one change.
+        boxes.changed -= Duration::from_secs(10);
+        boxes.colours.insert(ids[2], [1, 2, 3]);
+        boxes.remember(&boxes.filter().0, None);
+        assert_eq!(boxes.colour_name([1, 2, 3]), "\"log(\"");
+
+        let again = Boxes::restore(&view_of(&boxes));
+        assert_eq!(again.filter().0, boxes.filter().0);
+        assert_eq!(again.filter().0.boxes[2].colour, Some([1, 2, 3]));
+        // A box that takes its place doesn't take its colour.
+        let mut other = again;
+        other.take_out(other.filter().1[2]);
+        other.add(Step::Invert);
+        assert!(other.filter().0.boxes.iter().all(|b| b.colour.is_none()));
+        // Giving a colour can be undone by itself.
+        boxes.undo();
+        assert_eq!(boxes.filter().0.boxes.len(), 4);
+        assert!(boxes.colours.is_empty());
     }
 
     #[test]

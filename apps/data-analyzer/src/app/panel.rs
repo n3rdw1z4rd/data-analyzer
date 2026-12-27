@@ -1,7 +1,7 @@
 //! What the panels and the card about a node have in them.
 
 use da_core::Kind;
-use da_io::Rows;
+use da_io::{Rows, TableChoice};
 use eframe::egui;
 
 use super::App;
@@ -40,11 +40,28 @@ impl App {
         }
     }
 
-    /// For tables, what each row is. Changing it reads the file again.
+    /// For tables, which one it is and what each row is. Changing that reads the file again.
     fn table_choice(&mut self, ui: &mut egui::Ui) {
-        let Some((path, rows)) = self.dataset.as_ref().and_then(|d| d.table.clone()) else {
+        let Some(d) = &self.dataset else { return };
+        let Some((path, rows)) = d.table.clone() else {
             return;
         };
+        let mut other = None;
+        if let Some(tables) = d.tables.as_ref().filter(|t| t.names.len() > 1) {
+            let mut at = tables.chosen;
+            ui.add_enabled_ui(!self.busy(), |ui| {
+                ui.label(format!("This {}", tables.what));
+                egui::ComboBox::from_id_salt("which table")
+                    .selected_text(&tables.names[at])
+                    .show_ui(ui, |ui| {
+                        for (i, name) in tables.names.iter().enumerate() {
+                            ui.selectable_value(&mut at, i, name);
+                        }
+                    });
+            });
+            other = (at != tables.chosen).then(|| tables.names[at].clone());
+        }
+        let mut choice = d.table_choice();
         let word = |rows| match rows {
             Rows::Links => "a link",
             Rows::Nodes => "a node",
@@ -60,9 +77,18 @@ impl App {
                     }
                 });
         });
-        if chosen != rows {
-            self.load(&ui.ctx().clone(), Source::Table(path, chosen));
+        if other.is_some() {
+            // What its rows are is up to that table.
+            choice = TableChoice {
+                rows: None,
+                name: other,
+            };
+        } else if chosen != rows {
+            choice.rows = Some(chosen);
+        } else {
+            return;
         }
+        self.load(&ui.ctx().clone(), Source::Table(path, choice));
     }
 
     /// What was recognised in each column.
