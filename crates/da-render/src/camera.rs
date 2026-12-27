@@ -23,6 +23,9 @@ pub struct OrbitCamera {
     pub pitch: f32,
     /// How far the eye is from the focus.
     pub distance: f32,
+    /// Where the focus appears from side to side: 0 is the middle of the view, 1 its right
+    /// edge. The view still turns around the focus.
+    pub aside: f32,
 }
 
 impl Default for OrbitCamera {
@@ -32,6 +35,7 @@ impl Default for OrbitCamera {
             yaw: 0.6,
             pitch: -0.35,
             distance: 300.0,
+            aside: 0.0,
         }
     }
 }
@@ -126,6 +130,18 @@ impl OrbitCamera {
         close
     }
 
+    /// Let the focus slide sideways in the view, as smoothly as [`Self::approach`].
+    /// Returns whether it has arrived.
+    pub fn slide(&mut self, aside: f32, dt: f32) -> bool {
+        let part = 1.0 - (-GLIDE_SPEED * dt).exp();
+        self.aside += (aside - self.aside) * part;
+        let close = (self.aside - aside).abs() < 1e-3;
+        if close {
+            self.aside = aside;
+        }
+        close
+    }
+
     /// Nothing closer to the eye than this is drawn. It follows the zoom, so
     /// precision holds at any scale.
     pub fn near(&self) -> f32 {
@@ -156,7 +172,8 @@ impl OrbitCamera {
         let proj = Mat4::from_cols(
             Vec4::new(f / aspect, 0.0, 0.0, 0.0),
             Vec4::new(0.0, f, 0.0, 0.0),
-            Vec4::new(0.0, 0.0, 0.0, -1.0),
+            // Shifts everything by the same part of the view, however far away it is.
+            Vec4::new(-self.aside, 0.0, 0.0, -1.0),
             Vec4::new(0.0, 0.0, self.near(), 0.0),
         );
         proj * Mat4::from_rotation_translation(self.rotation(), self.eye()).inverse()
@@ -180,6 +197,18 @@ mod tests {
             ..Default::default()
         };
         assert!(project(&c, c.focus, 1.6).truncate().length() < 1e-4);
+    }
+
+    #[test]
+    fn the_focus_can_be_aside_without_distorting_anything() {
+        let middle = OrbitCamera::default();
+        let mut aside = middle;
+        while !aside.slide(-0.25, 0.016) {}
+        assert_eq!(aside.aside, -0.25);
+        for p in [Vec3::ZERO, Vec3::new(40.0, -20.0, 90.0)] {
+            let moved = project(&aside, p, 1.6) - project(&middle, p, 1.6);
+            assert!((moved - Vec3::NEG_X * 0.25).length() < 1e-5, "{moved}");
+        }
     }
 
     #[test]

@@ -140,6 +140,8 @@ pub struct App {
     following: bool,
     /// Bring a selected node's connections into view.
     auto_frame: bool,
+    /// The part of the 3D view that the card leaves free.
+    free: card::Free,
     /// Width over height of the 3D view.
     aspect: f32,
     settings: Settings,
@@ -269,6 +271,7 @@ impl App {
             glide: None,
             following: false,
             auto_frame: true,
+            free: card::Free::default(),
             aspect: 1.5,
             settings: Settings::default(),
             links_percent: 100.0,
@@ -735,6 +738,8 @@ impl App {
             self.fewer_when_moving = stage.automatic;
             self.turning = true;
             self.glide = None;
+            self.free = card::Free::default();
+            self.camera.aside = 0.0;
             self.camera
                 .frame(dataset.centre, dataset.radius, self.aspect);
             self.camera.distance *= stage.distance;
@@ -852,6 +857,7 @@ fn read_camera(text: &str) -> Option<OrbitCamera> {
         yaw,
         pitch,
         distance,
+        ..Default::default()
     })
 }
 
@@ -1013,6 +1019,7 @@ mod tests {
             yaw: 100.25,
             pitch: -1.54,
             distance: 0.3,
+            aside: 0.0,
         };
         let c = camera;
         let text = [c.focus.x, c.focus.y, c.focus.z, c.yaw, c.pitch, c.distance]

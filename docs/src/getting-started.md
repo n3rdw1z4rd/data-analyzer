@@ -533,6 +533,9 @@ The view turns and zooms around the selected node, or around the centre of the n
 when nothing is selected. Panning moves it aside until you press `F` or select something
 else.
 
+While the card is there, what's selected is in the middle of the room beside it, so the card doesn't cover it.
+Drag the card to the other side and the view follows.
+
 Selecting a node also moves in or out to show its direct connections. For a node with
 more than 20, that's the nearest nine in ten. Turn off **View > Frame the Selection** to keep
 the same distance instead.

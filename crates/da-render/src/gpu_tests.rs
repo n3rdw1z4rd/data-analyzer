@@ -65,6 +65,7 @@ fn input() -> FrameInput {
             yaw: 0.0,
             pitch: 0.0,
             distance: 100.0,
+            aside: 0.0,
         },
         size: SIZE,
         pixel_ratio: 1.0,

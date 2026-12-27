@@ -126,7 +126,11 @@ impl App {
                 self.point(&painter, &response, rect, input);
             }
             self.draw_box(&painter);
-            if let Some(card) = self.selection_card(ui, rect)
+            let card = self.selection_card(ui, rect);
+            if self.make_room(rect, card) {
+                ctx.request_repaint();
+            }
+            if let Some(card) = card
                 && let Some(shape) = self.card_line(rect, card)
             {
                 painter.set(line, shape);

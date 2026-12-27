@@ -20,6 +20,10 @@ const MAX_DETAIL: usize = 40;
 /// With more nodes than this, lines to all of them would only be in the way.
 const MAX_LINES: usize = 12;
 
+/// With less than this part of the view beside the card, everything stays in the middle
+/// of the whole view.
+const LEAST_FREE: f32 = 0.4;
+
 /// How the card is shown.
 pub(super) struct Card {
     pub shown: bool,
@@ -36,6 +40,43 @@ impl Default for Card {
             open: false,
             at: egui::vec2(-12.0, 12.0),
         }
+    }
+}
+
+/// The part of the 3D view beside the card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Free {
+    /// Its middle, where −1 is the left edge of the view and 1 the right.
+    pub aside: f32,
+    /// How much of the view's width it has.
+    pub share: f32,
+}
+
+impl Default for Free {
+    fn default() -> Self {
+        Self {
+            aside: 0.0,
+            share: 1.0,
+        }
+    }
+}
+
+impl Free {
+    /// The larger side beside the card, or the whole view if neither has much room.
+    pub fn beside(card: egui::Rect, view: egui::Rect) -> Self {
+        let width = view.width().max(1.0);
+        let left = (card.left() - view.left()) / width;
+        let right = (view.right() - card.right()) / width;
+        let share = left.max(right);
+        if share < LEAST_FREE {
+            return Self::default();
+        }
+        let aside = if left >= right {
+            share - 1.0
+        } else {
+            1.0 - share
+        };
+        Self { aside, share }
     }
 }
 
@@ -210,6 +251,19 @@ fn line_ends(at: egui::Pos2, radius: f32, card: egui::Rect) -> Option<[egui::Pos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_larger_side_of_the_card_is_free() {
+        let view = egui::Rect::from_min_size(egui::pos2(100.0, 0.0), egui::vec2(1000.0, 500.0));
+        let card = |from: f32, to: f32| {
+            let card = egui::Rect::from_x_y_ranges(from..=to, 10.0..=90.0);
+            let free = Free::beside(card, view);
+            (free.aside, free.share)
+        };
+        assert_eq!(card(850.0, 1100.0), (-0.25, 0.75));
+        assert_eq!(card(100.0, 350.0), (0.25, 0.75));
+        assert_eq!(card(400.0, 800.0), (0.0, 1.0), "in the middle");
+    }
 
     #[test]
     fn lines_go_from_the_nodes_edge_to_the_nearest_side() {
