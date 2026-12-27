@@ -12,16 +12,20 @@ use da_analysis::filter::{
 use da_analysis::layers::Toward;
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui::{self, emath::TSTransform};
-use egui_snarl::ui::{AnyPins, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
+use egui_snarl::ui::{
+    AnyPins, BackgroundPattern, PinInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget,
+};
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::analyses::{self, Listed, Nodes};
-use super::bottom::Tab;
+use super::details;
 use super::fourth::window;
 use super::looks::{Controls, Looks};
 use super::panel::closing_title;
 use super::rule::with_commas;
+use super::tidy::{snap, tidy};
 use super::values::Reading;
+use super::work::Tab;
 use super::{App, scroll_both_ways};
 use crate::colour::COLOURS;
 use crate::pins::Spot;
@@ -32,6 +36,8 @@ const APART: f32 = 290.0;
 const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
 /// Those with many settings take more.
 const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
+/// The one with a list of folders.
+const FOLDER_BOX: egui::Vec2 = egui::vec2(380.0, 290.0);
 /// Tools list a few results.
 const TOOL_BOX: egui::Vec2 = egui::vec2(345.0, 200.0);
 /// Those with a timeline.
@@ -40,6 +46,12 @@ const WIDE_BOX: egui::Vec2 = egui::vec2(545.0, 230.0);
 const HAS_SETTINGS: &str = "node graph has settings";
 /// The same for tools.
 const HAS_TOOLS: &str = "node graph has tools";
+/// The same for the folders of a repository.
+const HAS_FOLDERS: &str = "node graph has folders";
+/// What a project says if boxes are where someone put them.
+const BY_HAND: &str = "node graph by hand";
+/// Boxes can grow by this much before they have to make room for each other.
+const SLACK: f32 = 30.0;
 /// What a project says if a tool found something.
 const FOUND: [(&str, Analysis); 4] = [
     ("communities", Analysis::Communities),
@@ -49,10 +61,15 @@ const FOUND: [(&str, Analysis); 4] = [
 ];
 /// How much taller each further test makes a filter.
 const MORE_ROOM: f32 = 100.0;
+/// How far apart the faint lines behind the boxes are. A multiple of the grid that boxes
+/// snap to.
+const GRID_LINES: f32 = 100.0;
 /// How small the boxes can get. Too small to read, but then dozens of them still fit.
 const SMALLEST: f32 = 0.1;
 /// Fit the boxes again when their panel grows or shrinks by this much at once.
 const MUCH_LARGER: f32 = 150.0;
+/// The same for boxes that keep themselves in order, since they were last put there.
+const RESIZED: f32 = 40.0;
 /// Changes within this time of each other are undone together.
 const TOGETHER: Duration = Duration::from_millis(1_000);
 /// Most changes that can be undone.
@@ -75,8 +92,8 @@ pub(super) struct Boxes {
     focus_search: bool,
     /// What the outcomes were worked out from.
     from: Option<Basis>,
-    /// How the boxes were before each change, and the settings in them.
-    undo: Vec<(Filter, Option<Looks>)>,
+    /// How everything was before each change.
+    undo: Vec<Before>,
     last: Filter,
     /// Unknown until everything has settled, after opening something or undoing.
     last_looks: Option<Looks>,
@@ -86,6 +103,25 @@ pub(super) struct Boxes {
     canvas: egui::Rect,
     /// Bring all boxes into view when they're drawn next.
     fit: bool,
+    /// Boxes are where someone put them, so they're not to be tidied.
+    by_hand: bool,
+    /// How large each box is, once it was drawn.
+    sizes: HashMap<NodeId, egui::Vec2>,
+    /// How large they were when they were last brought into view.
+    fitted: HashMap<NodeId, egui::Vec2>,
+    /// How much room there was then.
+    fitted_to: egui::Vec2,
+    /// Where boxes that are being dragged would be without the grid.
+    loose: HashMap<NodeId, egui::Pos2>,
+    /// Where the list of folders is on screen, which scrolls by itself.
+    folder_list: Option<egui::Rect>,
+}
+
+/// How the boxes were before a change.
+struct Before {
+    filter: Filter,
+    looks: Option<Looks>,
+    by_hand: bool,
 }
 
 /// Something picked from a list elsewhere in the window, to see only that.
@@ -120,7 +156,7 @@ impl Pick {
             })
         };
         match self {
-            Self::Folder(path) => column("folder", Test::Within, path),
+            Self::Folder(path) => Step::Folder(path.clone()),
             Self::Community(name, community) => column(name, Test::Is, community),
             Self::Chosen(names) => Step::These(These {
                 what: CHOSEN.into(),
@@ -149,7 +185,7 @@ impl Pick {
                 (&a.field, a.test, a.not, &a.more) == (&b.field, b.test, b.not, &b.more)
             }
             (Step::These(a), Step::These(b)) => a.what == b.what,
-            (Step::Near(_), Step::Near(_)) => true,
+            (Step::Near(_), Step::Near(_)) | (Step::Folder(_), Step::Folder(_)) => true,
             _ => false,
         }
     }
@@ -212,6 +248,12 @@ impl Boxes {
             to_screen: TSTransform::IDENTITY,
             canvas: egui::Rect::ZERO,
             fit: true,
+            by_hand: false,
+            sizes: HashMap::new(),
+            fitted: HashMap::new(),
+            fitted_to: egui::Vec2::ZERO,
+            loose: HashMap::new(),
+            folder_list: None,
         }
     }
 
@@ -227,7 +269,10 @@ impl Boxes {
                 if !view.contains_key(HAS_SETTINGS) {
                     filter.add_settings();
                 }
-                Self::new(filter, on)
+                let mut boxes = Self::new(filter, on);
+                // Older projects don't say, so leave their boxes alone.
+                boxes.by_hand = view.get(BY_HAND).is_none_or(|v| v != "false");
+                boxes
             }
         };
         if !view.contains_key(HAS_TOOLS) {
@@ -245,6 +290,15 @@ impl Boxes {
             boxes.last = boxes.filter().0;
         }
         boxes
+    }
+
+    /// Have a box to choose a folder in, unless a project was saved without.
+    pub fn have_folders(&mut self, view: &std::collections::BTreeMap<String, String>) {
+        let is_there = self.snarl.nodes().any(|s| matches!(s, Step::Folder(_)));
+        if !is_there && !view.contains_key(HAS_FOLDERS) {
+            self.add_first(Step::Folder(String::new()));
+            self.settle();
+        }
     }
 
     /// The boxes with their colours, and which is which.
@@ -274,15 +328,21 @@ impl Boxes {
 
     /// Write down the boxes, unless they're as they always start.
     pub fn save(&self, put: &mut impl FnMut(&str, String)) {
-        let (filter, _) = self.filter();
-        if filter == Filter::usual() {
-            return;
+        let (mut filter, _) = self.filter();
+        if !self.by_hand {
+            // Where they are then depends on the window, which is no change to save.
+            filter.boxes.iter_mut().for_each(|b| b.at = [0.0; 2]);
+            if same_logic(&filter, &Filter::usual()) {
+                return;
+            }
         }
         if let Ok(text) = toml::to_string(&filter) {
             put("node graph", text);
             put("node graph on", self.on.to_string());
             put(HAS_SETTINGS, "true".into());
             put(HAS_TOOLS, "true".into());
+            put(HAS_FOLDERS, "true".into());
+            put(BY_HAND, self.by_hand.to_string());
         }
     }
 
@@ -301,13 +361,15 @@ impl Boxes {
                     return None;
                 };
                 node = from;
-                if !self.snarl[node].is_passing() {
+                let step = &self.snarl[node];
+                // Without a folder, one can still be chosen there.
+                if !step.is_passing() || matches!(step, Step::Folder(_)) {
                     break;
                 }
             }
             let is_filter = matches!(
                 self.snarl[node],
-                Step::Where(_) | Step::Search(_) | Step::These(_) | Step::Near(_)
+                Step::Where(_) | Step::Search(_) | Step::These(_) | Step::Near(_) | Step::Folder(_)
             );
             is_filter.then_some(node)
         };
@@ -332,9 +394,10 @@ impl Boxes {
     }
 
     /// The folder that was picked.
+    #[cfg(test)]
     pub fn picked_folder(&self) -> Option<&str> {
         match self.box_for(&Pick::Folder(String::new()))? {
-            Step::Where(test) => Some(&test.value),
+            Step::Folder(path) => Some(path).filter(|p| !p.is_empty()).map(String::as_str),
             _ => None,
         }
     }
@@ -370,12 +433,14 @@ impl Boxes {
         self.insert_before(end, step);
     }
 
-    /// Take out the box for this kind of thing.
+    /// Take out the box for this kind of thing. The one for folders stays, for the next.
     pub fn unpick(&mut self, pick: &Pick) {
         let (filters, _) = self.last_filters();
         let found = filters.into_iter().find(|&b| pick.is_kind(&self.snarl[b]));
-        if let Some(node) = found {
-            self.take_out(node);
+        let Some(node) = found else { return };
+        match &mut self.snarl[node] {
+            Step::Folder(path) => path.clear(),
+            _ => self.take_out(node),
         }
     }
 
@@ -408,10 +473,7 @@ impl Boxes {
                 || filter.wires != self.last.wires
                 || self.changed.elapsed() > TOGETHER;
             if is_new {
-                self.undo.push((self.last.clone(), self.last_looks.clone()));
-                if self.undo.len() > MOST_UNDO {
-                    self.undo.remove(0);
-                }
+                self.keep_for_undo();
             }
             self.changed = Instant::now();
         }
@@ -419,12 +481,82 @@ impl Boxes {
         self.last_looks = looks;
     }
 
+    /// Remember how things were at the last look, to go back to.
+    fn keep_for_undo(&mut self) {
+        self.undo.push(Before {
+            filter: self.last.clone(),
+            looks: self.last_looks.clone(),
+            by_hand: self.by_hand,
+        });
+        if self.undo.len() > MOST_UNDO {
+            self.undo.remove(0);
+        }
+    }
+
+    /// Put the boxes in order, and keep them like that until one is moved.
+    fn tidy_up(&mut self) {
+        // Moves aren't noticed by themselves.
+        self.last = self.filter().0;
+        self.keep_for_undo();
+        self.by_hand = false;
+        self.fit = true;
+    }
+
+    /// About how large a box is.
+    fn size_of(&self, id: NodeId) -> egui::Vec2 {
+        let known = self.sizes.get(&id).copied();
+        known.unwrap_or_else(|| room_for(&self.snarl[id]))
+    }
+
+    /// Get ready to bring all boxes into view: put them in order first, unless someone
+    /// did that by hand.
+    fn prepare_fit(&mut self) {
+        let (filter, ids) = self.filter();
+        let sizes: Vec<egui::Vec2> = ids.iter().map(|id| self.size_of(*id)).collect();
+        if !self.by_hand {
+            let places = tidy(&sizes, &filter.depths(), self.canvas.size());
+            for (id, at) in ids.iter().zip(places) {
+                if let Some(b) = self.snarl.get_node_info_mut(*id) {
+                    b.pos = at;
+                }
+            }
+        }
+        self.fitted = ids.into_iter().zip(sizes).collect();
+        self.fitted_to = self.canvas.size();
+    }
+
+    /// Keep boxes on the grid while they're dragged. `before` is where they were drawn.
+    fn keep_on_grid(&mut self, before: &HashMap<NodeId, egui::Pos2>, is_held: bool) {
+        for (id, old) in before {
+            let Some(b) = self.snarl.get_node_info_mut(*id) else {
+                continue;
+            };
+            if b.pos != *old {
+                // Small steps add up here, or none would ever reach the next line.
+                let loose = self.loose.entry(*id).or_insert(*old);
+                *loose += b.pos - *old;
+                b.pos = snap(*loose);
+                self.by_hand = true;
+            }
+        }
+        if !is_held {
+            self.loose.clear();
+        }
+    }
+
     /// Take back the last change. Returns the settings to go back to.
     fn undo(&mut self) -> Option<Looks> {
-        let (filter, looks) = self.undo.pop()?;
+        let Before {
+            filter,
+            looks,
+            by_hand,
+        } = self.undo.pop()?;
+        self.by_hand = by_hand;
         self.fit |= filter.boxes.len() != self.last.boxes.len();
         self.snarl = to_snarl(&filter);
         self.colours = colours_in(&self.snarl, &filter);
+        // Numbers of boxes may stand for others now.
+        self.sizes.clear();
         self.last = filter;
         // Going back is no change to undo.
         self.last_looks = None;
@@ -637,6 +769,7 @@ impl Boxes {
         self.snarl.remove_node(node);
         // Its number may go to another box.
         self.colours.remove(&node);
+        self.sizes.remove(&node);
     }
 
     /// Add a box. One that passes nodes on goes right before the end, if it's clear
@@ -813,13 +946,14 @@ impl App {
         let can_run = self.can_find();
         let mut go_back = None;
         let boxes = &mut self.boxes;
-        ui.horizontal(|ui| {
-            self.bottom.tabs(ui);
+        self.work.bar(ui, |ui| {
             ui.menu_button("Add", |ui| {
                 if let Some(step) = choose_step(ui, |s| can_add(&boxes.snarl, s)) {
                     match step {
                         // Boxes that come after it can use what it reads.
-                        Step::Values(_) | Step::Times(_) => boxes.add_first(step),
+                        Step::Values(_) | Step::Times(_) | Step::Folder(_) => {
+                            boxes.add_first(step);
+                        }
                         step => boxes.add(step),
                     }
                 }
@@ -838,9 +972,18 @@ impl App {
             if fit.on_hover_text(hint).clicked() {
                 boxes.fit = true;
             }
+            let hint = "Puts the boxes in order, to suit the room there is. They stay that way \
+                        until you move one.";
+            if ui.button("Tidy Up").on_hover_text(hint).clicked() {
+                boxes.tidy_up();
+            }
             ui.checkbox(&mut boxes.on, "Use it")
                 .on_hover_text("Untick to see every node again, and keep the boxes");
-            ui.weak("Drag from dot to dot to connect. Right-click to add.");
+            // Not worth a line of its own, where lines wrap.
+            if !ui.layout().main_wrap() {
+                let hint = "Drag from dot to dot to connect. Right-click to add.";
+                ui.add(egui::Label::new(egui::RichText::new(hint).weak()).truncate());
+            }
         });
 
         // Everything that a tool found, next to the boxes.
@@ -848,21 +991,35 @@ impl App {
         let is_there = |listed: &Listed| match *listed {
             Listed::Tool(analysis) => self.boxes.has_tool(analysis),
             Listed::Search(node) => self.boxes.search_in(node).is_some(),
+            Listed::HiddenPairs => self.dataset.as_ref().is_some_and(|d| d.files.is_some()),
             Listed::Differences => self
                 .dataset
                 .as_ref()
                 .is_some_and(|d| d.compared().is_some()),
         };
         if let Some(listed) = listed.filter(is_there) {
-            let panel = match listed {
-                Listed::Differences => egui::Panel::right("differences").default_size(420.0),
-                Listed::Tool(_) => egui::Panel::right("found").default_size(330.0),
+            let (name, width) = match listed {
+                Listed::Differences => ("differences", 420.0),
+                Listed::HiddenPairs => ("hidden pairs", 420.0),
+                Listed::Tool(_) => ("found", 330.0),
                 // Lines of code are long.
-                Listed::Search(_) => egui::Panel::right("lines").default_size(560.0),
+                Listed::Search(_) => ("lines", 560.0),
+            };
+            let room = ui.available_size();
+            // Below the boxes if there's more room there.
+            let panel = match room.x < room.y * 1.2 {
+                true => egui::Panel::bottom((name, "below")).default_size(room.y * 0.4),
+                false => egui::Panel::right(name).default_size(width),
             };
             panel.resizable(true).show(ui, |ui| match listed {
                 Listed::Tool(analysis) => self.found_list(ui, analysis),
                 Listed::Search(node) => self.lines_found(ui, node),
+                Listed::HiddenPairs => {
+                    if closing_title(ui, "Hidden pairs", "Close this list") {
+                        self.analyses.listed = None;
+                    }
+                    self.pairs_list(ui);
+                }
                 Listed::Differences => {
                     if closing_title(ui, "What's different", "Close this list") {
                         self.analyses.listed = None;
@@ -873,6 +1030,7 @@ impl App {
         }
 
         let legend = self.legend_entries();
+        let folders = self.folder_box();
         // What was clicked in there may have changed the boxes.
         let (Some(d), boxes) = (&self.dataset, &mut self.boxes) else {
             return;
@@ -884,14 +1042,38 @@ impl App {
         // in smaller steps.
         let change = canvas.size() - boxes.canvas.size();
         let is_resized = change.abs().max_elem() > MUCH_LARGER;
-        boxes.fit |= is_resized;
+        // Boxes go along with the panel, or they'd stay behind when it moves.
+        let shift = canvas.min - boxes.canvas.min;
+        boxes.fit |= is_resized || shift.abs().max_elem() > MUCH_LARGER;
+        // In order, they also follow an edge that's dragged slowly.
+        let change = canvas.size() - boxes.fitted_to;
+        boxes.fit |= !boxes.by_hand && change.abs().max_elem() > RESIZED;
         boxes.canvas = canvas;
+        let fits = std::mem::take(&mut boxes.fit);
+        if fits {
+            boxes.prepare_fit();
+        }
+        // Scrolling over the list of folders moves that, not all of the boxes.
+        let is_over_list = |list: &egui::Rect| ui.rect_contains_pointer(*list);
+        let mut scrolled = egui::Vec2::ZERO;
+        if boxes
+            .folder_list
+            .take()
+            .is_some_and(|list| is_over_list(&list))
+        {
+            ui.input_mut(|i| scrolled = std::mem::take(&mut i.smooth_scroll_delta));
+        }
+        let places = boxes.snarl.nodes_ids_data();
+        let places: HashMap<NodeId, egui::Pos2> = places.map(|(id, b)| (id, b.pos)).collect();
         let mut viewer = Viewer {
             network: &d.network,
             summaries: &d.summaries,
             controls: Controls {
                 dataset: d,
                 looks: looks.clone(),
+                folders,
+                scrolled,
+                folder_list: None,
                 wish: None,
                 legend,
                 legend_open: self.legend_open,
@@ -907,9 +1089,11 @@ impl App {
             passed: &boxes.passed,
             colours: &mut boxes.colours,
             to_screen: &mut boxes.to_screen,
-            canvas: boxes.canvas,
-            fit: std::mem::take(&mut boxes.fit),
+            shift,
+            fit: fits.then(|| fitting(boxes.canvas, &boxes.snarl, &boxes.fitted)),
+            sizes: &mut boxes.sizes,
             has_grown: false,
+            was_placed: false,
             removed: Vec::new(),
         };
         let style = SnarlStyle {
@@ -917,19 +1101,36 @@ impl App {
             max_scale: Some(1.0),
             min_scale: Some(SMALLEST),
             pin_size: Some(15.0),
+            bg_pattern: Some(BackgroundPattern::grid(egui::Vec2::splat(GRID_LINES), 0.0)),
+            bg_pattern_stroke: Some(egui::Stroke::new(1.0, egui::Color32::from_gray(20))),
             ..SnarlStyle::new()
         };
         let id = egui::Id::unique("node graph");
         let canvas = SnarlWidget::new().id(id).style(style);
         canvas.show(&mut boxes.snarl, &mut viewer, ui);
         let has_grown = viewer.has_grown;
+        let was_placed = viewer.was_placed;
         let mut removed = viewer.removed;
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
         self.timeline = viewer.controls.timeline;
         self.legend_open = viewer.controls.legend_open;
+        let list = viewer.controls.folder_list;
+        boxes.folder_list = list.map(|list| boxes.to_screen * list);
 
+        boxes.keep_on_grid(&places, ui.input(|i| i.pointer.any_down()));
+        // Someone chose where it goes.
+        boxes.by_hand |= was_placed;
+        // Until boxes were drawn once, how large they are is a guess.
+        let outgrown = boxes.sizes.iter().any(|(id, size)| {
+            let room = boxes.fitted.get(id);
+            room.is_none_or(|room| (*size - *room).max_elem() > SLACK)
+        });
+        boxes.fit |= outgrown && (fits || !boxes.by_hand);
         boxes.fit |= has_grown || self.legend_open != was_open;
+        if boxes.fit {
+            ui.ctx().request_repaint();
+        }
 
         let is_over = ui.rect_contains_pointer(boxes.canvas);
         if is_over && !ui.ctx().egui_wants_keyboard_input() {
@@ -966,7 +1167,7 @@ impl App {
         let Some(d) = &self.dataset else { return };
         // A box that can't work would otherwise go unnoticed while the table shows.
         let has_problem = self.boxes.on && self.boxes.outcomes.values().any(Result::is_err);
-        if has_problem && self.bottom.tab != Tab::Graph {
+        if has_problem && self.work.tab != Tab::Graph {
             ui.weak("·");
             let warning = egui::RichText::new("A box can't work").color(ui.visuals().warn_fg_color);
             if ui
@@ -1006,6 +1207,7 @@ fn room_for(step: &Step) -> egui::Vec2 {
     match step {
         Step::Layout | Step::Look | Step::Search(_) | Step::Values(_) | Step::Times(_) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
+        Step::Folder(_) => FOLDER_BOX,
         Step::FourthAxis => WIDE_BOX,
         Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
@@ -1029,10 +1231,15 @@ fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
 }
 
 /// Puts all boxes in the middle of the canvas, smaller if they need it.
-fn fitting(canvas: egui::Rect, snarl: &Snarl<Step>) -> TSTransform {
-    let boxes = snarl
-        .nodes_pos()
-        .map(|(at, step)| egui::Rect::from_min_size(at, room_for(step)));
+fn fitting(
+    canvas: egui::Rect,
+    snarl: &Snarl<Step>,
+    sizes: &HashMap<NodeId, egui::Vec2>,
+) -> TSTransform {
+    let boxes = snarl.nodes_ids_data().map(|(id, b)| {
+        let size = sizes.get(&id).copied();
+        egui::Rect::from_min_size(b.pos, size.unwrap_or_else(|| room_for(&b.value)))
+    });
     let Some(all) = boxes.reduce(|a, b| a.union(b)) else {
         return TSTransform::from_translation(canvas.center().to_vec2());
     };
@@ -1053,6 +1260,10 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         (
             Step::Where(Where::default()),
             "Keep only nodes with a certain detail",
+        ),
+        (
+            Step::Folder(String::new()),
+            "Choose a folder, to keep only the files in it",
         ),
         (
             Step::Search(Search::default()),
@@ -1105,6 +1316,7 @@ fn title(step: &Step) -> &'static str {
     match step {
         Step::Start(_) => "Start",
         Step::Where(_) => "Filter",
+        Step::Folder(_) => "Folder",
         Step::Search(_) => "Search",
         Step::These(_) => "Only These",
         Step::Near(_) => "Near Selection",
@@ -1142,6 +1354,7 @@ fn describe(step: &Step) -> String {
             format!("{not}\"{}\"", search.text)
         }
         Step::These(these) => these.what.clone(),
+        Step::Folder(path) if !path.is_empty() => format!("{path}/"),
         Step::Start(Start::Selection) => "the selection".into(),
         Step::Start(Start::Pins) => "nodes with a pin".into(),
         step => title(step).to_lowercase(),
@@ -1157,8 +1370,14 @@ struct Viewer<'a> {
     passed: &'a HashMap<NodeId, Vec<bool>>,
     colours: &'a mut HashMap<NodeId, [u8; 3]>,
     to_screen: &'a mut TSTransform,
-    canvas: egui::Rect,
-    fit: bool,
+    /// How far the panel moved.
+    shift: egui::Vec2,
+    /// Where boxes go on screen, to bring them all into view.
+    fit: Option<TSTransform>,
+    /// How large each box turns out.
+    sizes: &'a mut HashMap<NodeId, egui::Vec2>,
+    /// A box was added at a place of someone's choice.
+    was_placed: bool,
     /// A box got taller, so they may not fit any more.
     has_grown: bool,
     /// Boxes to take out afterwards.
@@ -1274,6 +1493,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "start", start, &choices);
                 }
                 Step::Where(test) => self.show_tests(ui, test),
+                Step::Folder(path) => self.controls.folders(ui, path),
                 Step::Search(search) => {
                     let passed = self.passed.get(&node);
                     self.controls.search(ui, node, search, passed);
@@ -1327,7 +1547,8 @@ impl SnarlViewer<Step> for Viewer<'_> {
 
     fn show_graph_menu(&mut self, at: egui::Pos2, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
         if let Some(step) = choose_step(ui, |s| can_add(snarl, s)) {
-            snarl.insert_node(at, step);
+            snarl.insert_node(snap(at), step);
+            self.was_placed = true;
         }
     }
 
@@ -1346,19 +1567,31 @@ impl SnarlViewer<Step> for Viewer<'_> {
         match from {
             AnyPins::Out(pins) => {
                 if let Some(step) = choose_step(ui, |s| s.inputs() > 0 && can_add(snarl, s)) {
-                    let node = snarl.insert_node(at, step);
+                    let node = snarl.insert_node(snap(at), step);
+                    self.was_placed = true;
                     let to = InPinId { node, input: 0 };
                     pins.iter().for_each(|&from| join(snarl, from, to));
                 }
             }
             AnyPins::In(pins) => {
                 if let Some(step) = choose_step(ui, |s| s.outputs() > 0 && can_add(snarl, s)) {
-                    let node = snarl.insert_node(at, step);
+                    let node = snarl.insert_node(snap(at), step);
+                    self.was_placed = true;
                     let from = OutPinId { node, output: 0 };
                     pins.iter().for_each(|&to| join(snarl, from, to));
                 }
             }
         }
+    }
+
+    fn final_node_rect(
+        &mut self,
+        node: NodeId,
+        rect: egui::Rect,
+        _: &mut egui::Ui,
+        _: &mut Snarl<Step>,
+    ) {
+        self.sizes.insert(node, rect.size());
     }
 
     fn has_node_menu(&mut self, _: &Step) -> bool {
@@ -1375,7 +1608,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
     ) {
         if !snarl[node].is_passing() && ui.button("Duplicate").clicked() {
             if let Some(old) = snarl.get_node_info(node) {
-                let (at, step) = (old.pos + egui::vec2(30.0, 30.0), old.value.clone());
+                let (at, step) = (old.pos + egui::vec2(40.0, 40.0), old.value.clone());
                 let copy = snarl.insert_node(at, step);
                 if let Some(&colour) = self.colours.get(&node) {
                     self.colours.insert(copy, colour);
@@ -1389,9 +1622,10 @@ impl SnarlViewer<Step> for Viewer<'_> {
         }
     }
 
-    fn current_transform(&mut self, to_screen: &mut TSTransform, snarl: &mut Snarl<Step>) {
-        if self.fit {
-            *to_screen = fitting(self.canvas, snarl);
+    fn current_transform(&mut self, to_screen: &mut TSTransform, _: &mut Snarl<Step>) {
+        match self.fit {
+            Some(fit) => *to_screen = fit,
+            None => to_screen.translation += self.shift,
         }
         *self.to_screen = *to_screen;
     }
@@ -1440,9 +1674,13 @@ impl Viewer<'_> {
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut test.field, Field::Name, "name");
                 ui.selectable_value(&mut test.field, Field::Links, "links");
-                for column in &self.network.columns {
-                    let field = Field::Column(column.name.clone());
-                    ui.selectable_value(&mut test.field, field, &column.name);
+                let columns = &self.network.columns;
+                let widest = details::widest(columns);
+                for column in columns {
+                    let is_it = matches!(&test.field, Field::Column(c) if *c == column.name);
+                    if details::line(ui, is_it, &column.name, column.values.example(), widest) {
+                        test.field = Field::Column(column.name.clone());
+                    }
                 }
             });
         let place = match &test.field {
@@ -1837,7 +2075,12 @@ mod tests {
         boxes.pick(&folder);
         assert_eq!(wires(&boxes), [(4, 1, 0), (2, 4, 0), (3, 4, 0)]);
         assert!(boxes.is_picked(&folder));
+        // Without a folder it stays, and lets everything through.
         boxes.pick(&folder);
+        assert_eq!(boxes.picked_folder(), None);
+        let node = boxes.last_filters().0[0];
+        assert!(boxes.snarl[node].is_passing());
+        boxes.take_out(node);
         assert_eq!(wires(&boxes), [(2, 1, 0), (3, 1, 0)]);
     }
 
@@ -1858,6 +2101,75 @@ mod tests {
         // The last one leaves the usual wire.
         boxes.take_out(to_filter(&boxes.snarl).1[2]);
         assert_eq!(wires(&boxes), [(0, 1, 0)]);
+    }
+
+    #[test]
+    fn repositories_get_a_box_for_folders_once() {
+        let mut boxes = Boxes::default();
+        boxes.have_folders(&view_of(&boxes));
+        boxes.have_folders(&view_of(&boxes));
+        let folders = |boxes: &Boxes| {
+            let steps = boxes.snarl.nodes();
+            steps.filter(|s| matches!(s, Step::Folder(_))).count()
+        };
+        assert_eq!((folders(&boxes), boxes.undo.len()), (1, 0));
+        // It comes first, and picking a folder elsewhere uses it.
+        boxes.pick(&Pick::Folder("src".into()));
+        assert_eq!((folders(&boxes), boxes.picked_folder()), (1, Some("src")));
+        // Taken out on purpose, it stays out.
+        let node = boxes.last_filters().0[0];
+        boxes.take_out(node);
+        boxes.add(Step::Invert);
+        let view = view_of(&boxes);
+        let mut again = Boxes::restore(&view);
+        again.have_folders(&view);
+        assert_eq!(folders(&again), 0);
+    }
+
+    #[test]
+    fn dragged_boxes_go_from_line_to_line() {
+        let mut boxes = Boxes::default();
+        let id = boxes.filter().1[0];
+        let place = |boxes: &Boxes| boxes.snarl.get_node_info(id).unwrap().pos;
+        let mut drag = |x: f32, is_held| {
+            let before = HashMap::from([(id, place(&boxes))]);
+            boxes.snarl.get_node_info_mut(id).unwrap().pos.x += x;
+            boxes.keep_on_grid(&before, is_held);
+            (place(&boxes).x, boxes.by_hand)
+        };
+        // Small steps add up.
+        assert_eq!(drag(6.0, true), (0.0, true));
+        assert_eq!(drag(6.0, true), (20.0, true));
+        assert_eq!(drag(6.0, false), (20.0, true));
+        // After letting go, it begins again from there.
+        assert_eq!(drag(9.0, true), (20.0, true));
+    }
+
+    #[test]
+    fn tidying_is_no_change_to_save_and_can_be_undone() {
+        let mut boxes = Boxes {
+            canvas: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 900.0)),
+            ..Boxes::default()
+        };
+        let moved = boxes.filter().1[0];
+        boxes.prepare_fit();
+        assert!(view_of(&boxes).is_empty());
+        let far = egui::pos2(500.0, 700.0);
+        boxes.snarl.get_node_info_mut(moved).unwrap().pos = far;
+        boxes.by_hand = true;
+        assert!(!view_of(&boxes).is_empty());
+        // Bringing them into view leaves them there, but tidying doesn't.
+        boxes.prepare_fit();
+        assert_eq!(boxes.snarl.get_node_info(moved).unwrap().pos, far);
+        boxes.tidy_up();
+        boxes.prepare_fit();
+        assert_eq!(
+            boxes.snarl.get_node_info(moved).unwrap().pos,
+            egui::Pos2::ZERO
+        );
+        boxes.undo();
+        assert_eq!(boxes.snarl.get_node_info(moved).unwrap().pos, far);
+        assert!(boxes.by_hand);
     }
 
     /// What's saved of the boxes.
@@ -1888,6 +2200,7 @@ mod tests {
         }));
         boxes.add(Step::Show(Show::Colour([1, 2, 3])));
         boxes.on = false;
+        boxes.by_hand = true;
         let again = Boxes::restore(&view_of(&boxes));
         assert_eq!(to_filter(&again.snarl).0, to_filter(&boxes.snarl).0);
         assert!(!again.on);
@@ -1912,6 +2225,7 @@ mod tests {
         boxes.colours.insert(ids[2], [1, 2, 3]);
         boxes.remember(&boxes.filter().0, None);
         assert_eq!(boxes.colour_name([1, 2, 3]), "\"log(\"");
+        boxes.by_hand = true;
 
         let again = Boxes::restore(&view_of(&boxes));
         assert_eq!(again.filter().0, boxes.filter().0);
@@ -2054,6 +2368,9 @@ mod tests {
         boxes.pick(&chosen);
         assert!(!boxes.is_picked(&chosen), "again takes it out");
         boxes.unpick(&Pick::Circle(Vec::new()));
+        // Only the box for folders is still there, ready for another.
+        assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
+        boxes.take_out(boxes.filter().1[2]);
         assert_eq!(to_filter(&boxes.snarl).0.boxes.len(), 2);
         assert_eq!(wires(&boxes), [(0, 1, 0)]);
         // And leaves no trace: the end is back where it was.
@@ -2095,7 +2412,7 @@ mod tests {
             let at = egui::pos2(APART * (i % 10) as f32, 150.0 * (i / 10) as f32);
             snarl.insert_node(at, Step::Invert);
         }
-        let to_screen = fitting(canvas, &snarl);
+        let to_screen = fitting(canvas, &snarl, &HashMap::new());
         for (at, _) in snarl.nodes_pos() {
             let on_screen = to_screen * egui::Rect::from_min_size(at, BOX);
             assert!(canvas.contains_rect(on_screen), "{on_screen}");
@@ -2103,6 +2420,6 @@ mod tests {
         // Few of them aren't blown up.
         let mut one = Snarl::new();
         one.insert_node(egui::Pos2::ZERO, Step::Invert);
-        assert_eq!(fitting(canvas, &one).scaling, 1.0);
+        assert_eq!(fitting(canvas, &one, &HashMap::new()).scaling, 1.0);
     }
 }

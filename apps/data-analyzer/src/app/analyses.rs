@@ -11,6 +11,7 @@ use egui_snarl::NodeId;
 
 use super::App;
 use super::boxes::Pick;
+use super::details;
 use super::looks::{Controls, Wish};
 use super::rule::with_commas;
 use crate::dataset::Dataset;
@@ -64,6 +65,8 @@ impl Analyses {
 pub(super) enum Listed {
     /// What's different between two versions.
     Differences,
+    /// Files that change together, though neither imports the other.
+    HiddenPairs,
     Tool(Analysis),
     /// The lines that a box found in files.
     Search(NodeId),
@@ -551,11 +554,16 @@ fn groups_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<usize>) {
         egui::ComboBox::from_id_salt("groups")
             .selected_text(chosen.map_or("", |c| &columns[c].name))
             .show_ui(ui, |ui| {
+                let widest = details::widest(columns);
                 for (i, column) in columns.iter().enumerate() {
                     let is_groups = d.summaries[i].kind == Holds::Category;
                     let is_text = matches!(column.values, Values::Text(_));
-                    if is_text && (is_groups || communities == Some(i)) {
-                        ui.selectable_value(chosen, Some(i), &column.name);
+                    let is_it = *chosen == Some(i);
+                    if is_text
+                        && (is_groups || communities == Some(i))
+                        && details::line(ui, is_it, &column.name, column.values.example(), widest)
+                    {
+                        *chosen = Some(i);
                     }
                 }
             });

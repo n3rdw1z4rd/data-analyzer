@@ -183,11 +183,11 @@ impl Table {
         ui: &mut egui::Ui,
         network: &Network,
         selected: &[u32],
-        lead: impl FnOnce(&mut egui::Ui),
+        // Puts what's at the top of the table there, after the tabs.
+        bar: impl FnOnce(&mut egui::Ui, &mut dyn FnMut(&mut egui::Ui)),
     ) -> Events {
         let mut events = Events::default();
-        ui.horizontal(|ui| {
-            lead(ui);
+        bar(ui, &mut |ui| {
             ui.label("Search");
             let input = egui::TextEdit::singleline(&mut self.search)
                 .hint_text("names and details")

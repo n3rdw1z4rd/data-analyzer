@@ -4,9 +4,9 @@
 use eframe::egui::{self, AtomExt, Key, KeyboardShortcut, Modifiers};
 
 use super::App;
-use super::bottom::Tab;
 use super::several::MAX_PINS;
 use super::windows::Window;
+use super::work::Tab;
 use crate::dataset::{EXAMPLES, Source};
 
 /// Where the guide is.
@@ -30,7 +30,7 @@ pub(super) enum Command {
     RemoveRuleLinks,
     Fit,
     Toggle(Switch),
-    /// Show one of the tabs at the bottom.
+    /// Show one of the tabs of the Work Panel.
     Tab(Tab),
     /// Open one of the small windows.
     Show(Window),
@@ -40,9 +40,8 @@ pub(super) enum Command {
 /// Something that's on or off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Switch {
-    Files,
     Selection,
-    Bottom,
+    Work,
     Fill,
     Names,
     FrameSelection,
@@ -104,9 +103,8 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Toggle(Switch::Orbit)),
             Do(C::Toggle(Switch::FrameSelection)),
             Line,
-            Do(C::Toggle(Switch::Files)),
             Do(C::Toggle(Switch::Selection)),
-            Do(C::Toggle(Switch::Bottom)),
+            Do(C::Toggle(Switch::Work)),
             Do(C::Toggle(Switch::Fill)),
             Do(C::Toggle(Switch::Names)),
             Line,
@@ -136,9 +134,8 @@ impl Command {
             C::RemoveRuleLinks => "Remove Links From Your Rule",
             C::Fit => "Fit",
             C::Toggle(switch) => match switch {
-                Switch::Files => "Files and Folders",
                 Switch::Selection => "Selection Card",
-                Switch::Bottom => "Bottom Panel",
+                Switch::Work => "Work Panel",
                 Switch::Fill => "Fill the Window With It",
                 Switch::Names => "Names",
                 Switch::FrameSelection => "Frame the Selection",
@@ -169,7 +166,7 @@ impl Command {
             C::Find => command(Key::F),
             C::SearchFiles => shift(Key::F),
             C::Tab(Tab::Graph) => command(Key::G),
-            C::Toggle(Switch::Files) => command(Key::B),
+            C::Toggle(Switch::Work) => command(Key::B),
             _ => None,
         }
     }
@@ -278,10 +275,9 @@ impl App {
 
     fn is_on(&self, switch: Switch) -> bool {
         match switch {
-            Switch::Files => self.shows_files(),
             Switch::Selection => self.card.shown,
-            Switch::Bottom => self.bottom.shown,
-            Switch::Fill => self.bottom.fills,
+            Switch::Work => self.work.shown,
+            Switch::Fill => self.work.fills,
             Switch::Names => self.show_names,
             Switch::FrameSelection => self.auto_frame,
             Switch::Orbit => self.turning,
@@ -294,10 +290,13 @@ impl App {
         // can then return early from.
         let need = |yes: bool, or: &'static str| yes.then_some(()).ok_or(or);
         match command {
-            C::Quit | C::Guide | C::Tab(_) | C::Show(Window::Controls | Window::Settings) => {
+            C::Quit
+            | C::Guide
+            | C::Tab(_)
+            | C::Toggle(_)
+            | C::Show(Window::Controls | Window::Settings) => {
                 return Ok(());
             }
-            C::Toggle(switch) if switch != Switch::Files => return Ok(()),
             C::Open | C::OpenFolder | C::Show(Window::Sample) => {
                 return need(!self.busy(), "Wait until the file is open or saved");
             }
@@ -375,17 +374,16 @@ impl App {
             C::Fit => self.fit(),
             C::Toggle(switch) => {
                 let on = match switch {
-                    Switch::Files => &mut self.show_files,
                     Switch::Selection => &mut self.card.shown,
-                    Switch::Bottom => &mut self.bottom.shown,
-                    Switch::Fill => &mut self.bottom.fills,
+                    Switch::Work => &mut self.work.shown,
+                    Switch::Fill => &mut self.work.fills,
                     Switch::Names => &mut self.show_names,
                     Switch::FrameSelection => &mut self.auto_frame,
                     Switch::Orbit => &mut self.turning,
                 };
                 *on = !*on;
-                if switch == Switch::Fill && self.bottom.fills {
-                    self.bottom.shown = true;
+                if switch == Switch::Fill && self.work.fills {
+                    self.work.shown = true;
                 }
             }
             C::Show(window) => self.window = Some(window),

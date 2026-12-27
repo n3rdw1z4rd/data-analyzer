@@ -13,6 +13,8 @@ use eframe::egui;
 use super::App;
 use super::analyses::{Choices, Listed, Summary};
 use super::boxes::Pick;
+use super::details;
+use super::files::FolderBox;
 use super::legend::Entry;
 use super::rule::with_commas;
 use super::searching::Searching;
@@ -79,6 +81,12 @@ pub(super) struct Controls<'a> {
     pub dataset: &'a Dataset,
     pub looks: Looks,
     pub wish: Option<Wish>,
+    /// The folders to choose from, if there are any.
+    pub folders: Option<FolderBox>,
+    /// How far to scroll them.
+    pub scrolled: egui::Vec2,
+    /// Where they were drawn, among the boxes.
+    pub folder_list: Option<egui::Rect>,
     /// What the colours mean, and whether to show all of them.
     pub legend: Vec<Entry>,
     pub legend_open: bool,
@@ -423,10 +431,13 @@ fn colour_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut ColourBy) {
                 ui.selectable_value(chosen, ColourBy::Change, "what's different");
             }
             ui.selectable_value(chosen, ColourBy::Nothing, "nothing");
+            let widest = details::widest(&d.network.columns);
             for column in &d.network.columns {
-                if matches!(column.values, Values::Text(_)) {
-                    let by = ColourBy::Column(column.name.clone());
-                    ui.selectable_value(chosen, by, &column.name);
+                let is_it = matches!(chosen, ColourBy::Column(c) if *c == column.name);
+                if matches!(column.values, Values::Text(_))
+                    && details::line(ui, is_it, &column.name, column.values.example(), widest)
+                {
+                    *chosen = ColourBy::Column(column.name.clone());
                 }
             }
         });
@@ -439,9 +450,13 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
         .selected_text(chosen.clone().unwrap_or("links".into()))
         .show_ui(ui, |ui| {
             ui.selectable_value(chosen, None, "links");
+            let widest = details::widest(&d.network.columns);
             for column in &d.network.columns {
-                if matches!(column.values, Values::Number(_)) {
-                    ui.selectable_value(chosen, Some(column.name.clone()), &column.name);
+                let is_it = chosen.as_ref() == Some(&column.name);
+                if matches!(column.values, Values::Number(_))
+                    && details::line(ui, is_it, &column.name, column.values.example(), widest)
+                {
+                    *chosen = Some(column.name.clone());
                 }
             }
         });
@@ -517,6 +532,7 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
             {
                 picked = Some(Along::Links);
             }
+            let widest = details::widest(&d.network.columns);
             for (column, c) in d.network.columns.iter().enumerate() {
                 let parts = match c.values {
                     Values::Time(_) => &Part::ALL[..],
@@ -524,7 +540,14 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
                 };
                 for &part in parts {
                     let chosen = is_chosen(column, part);
-                    if ui.selectable_label(chosen, title(column, part)).clicked() && !chosen {
+                    let example = match &c.values {
+                        Values::Time(times) => {
+                            let first = times.iter().flatten().next();
+                            first.map(|&time| part.show(time))
+                        }
+                        values => values.example(),
+                    };
+                    if details::line(ui, chosen, &title(column, part), example, widest) {
                         let log = d.suits_log(column);
                         picked = Some(Along::Column { column, part, log });
                     }

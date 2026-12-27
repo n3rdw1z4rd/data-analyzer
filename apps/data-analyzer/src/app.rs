@@ -9,18 +9,19 @@
 //! - `navigate`: where the camera looks.
 //! - `panel`: what's in some of the tools, and the selected node.
 //! - `rule`: turning what's ticked into links between all nodes.
-//! - `tools`: the panel on the left, with one tool at a time.
 //! - `view`: the 3D view.
+//! - `work`: the Work Panel, with the node graph and the table.
 
 mod analyses;
 mod arrange;
 mod bars;
-mod bottom;
+
 mod boxes;
 mod card;
 mod communities;
 mod compare;
 mod container;
+mod details;
 mod files;
 mod finding;
 mod fourth;
@@ -37,11 +38,13 @@ mod pins;
 mod rule;
 mod searching;
 mod several;
+mod tidy;
 mod unsaved;
 pub mod values;
 mod versions;
 mod view;
 mod windows;
+mod work;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -153,13 +156,11 @@ pub struct App {
     show_names: bool,
     /// Which nodes nothing covers, and where their names are.
     sight: view::Sight,
-    bottom: bottom::Bottom,
+    work: work::Work,
     boxes: boxes::Boxes,
     /// The legend shows every colour, not only the main ones.
     legend_open: bool,
     card: card::Card,
-    /// Show files and folders on the left, if there are any.
-    show_files: bool,
     /// The small window that's open.
     window: Option<windows::Window>,
     /// A menu or list was open when this frame began, so Esc is meant for that.
@@ -284,15 +285,10 @@ impl App {
             links_percent: 100.0,
             show_names: true,
             sight: view::Sight::default(),
-            bottom: bottom::Bottom {
-                shown: !bench,
-                tab: bottom::Tab::default(),
-                fills: false,
-            },
+            work: work::Work::load(!bench),
             boxes: boxes::Boxes::default(),
             legend_open: false,
             card: card::Card::default(),
-            show_files: true,
             window: None,
             menu_open: false,
             fewer_when_moving: true,
@@ -685,6 +681,9 @@ impl App {
         let view = dataset.view.clone();
         self.matching = matching::Matching::new(&dataset);
         self.boxes = boxes::Boxes::restore(&view);
+        if dataset.files.is_some() {
+            self.boxes.have_folders(&view);
+        }
         self.forget_rule();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
@@ -806,12 +805,12 @@ impl App {
         let (Some(table), Some(d)) = (&mut self.table, &self.dataset) else {
             return;
         };
-        let tabs = |ui: &mut egui::Ui| self.bottom.tabs(ui);
+        let work = &mut self.work;
         let selected = match self.selected.as_slice() {
             [] => &self.several.nodes[..],
             one => one,
         };
-        let events = table.show(ui, &d.network, selected, tabs);
+        let events = table.show(ui, &d.network, selected, |ui, more| work.bar(ui, more));
         if events.search_changed {
             self.recolour();
         }
@@ -949,43 +948,17 @@ impl eframe::App for App {
             egui::Panel::top("menus").show(ui, |ui| self.menu_bar(ui));
             egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         }
-        // Panels take their room in this order: those at the bottom go first, to be as
-        // wide as the window, and the ones at the sides end where they begin.
-        let fills = self.bottom.shown && self.bottom.fills && !measuring;
-        if self.bottom.shown && !fills && !measuring {
-            let id = ui.scope_id().with_salt(egui::IdSalt::new("table"));
-            egui::Panel::bottom("table")
-                .resizable(true)
-                // Room for the search, the headings and a row or two.
-                .min_size(100.0)
-                .default_size(230.0)
-                .show(ui, |ui| {
-                    // Panels shrink to what's in them, and there's nothing in this one
-                    // while a file opens. Keep the size it was given.
-                    ui.set_min_height(ui.available_height());
-                    self.bottom_contents(ui);
-                });
-            split_in_half(&ctx, id);
+        let fills = self.work.shown && self.work.fills && !measuring;
+        if self.work.shown && !fills && !measuring {
+            self.work_panel(ui);
         }
         if measuring {
             egui::Panel::left("speed")
                 .default_size(300.0)
                 .show(ui, |ui| self.speed_section(ui));
-        } else if self.shows_files() && !fills {
-            egui::Panel::left("files")
-                .default_size(300.0)
-                .show(ui, |ui| {
-                    ui.add_space(6.0);
-                    let hint = "Close it. View > Files and Folders brings it back.";
-                    if panel::closing_title(ui, "Files and Folders", hint) {
-                        self.show_files = false;
-                    }
-                    ui.separator();
-                    scroll_both_ways(ui, |ui| self.files_section(ui));
-                });
         }
         if fills {
-            egui::CentralPanel::default().show(ui, |ui| self.bottom_contents(ui));
+            egui::CentralPanel::default().show(ui, |ui| self.work_contents(ui));
         } else {
             egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
         }
@@ -1017,19 +990,6 @@ impl eframe::App for App {
     /// On a Mac, Command+Q gets here without the window being asked to close.
     fn on_exit(&mut self) {
         self.rescue_changes();
-    }
-}
-
-/// Double-clicking the line above the bottom panel puts it halfway up the window.
-fn split_in_half(ctx: &egui::Context, panel: egui::Id) {
-    // As egui names a panel's edge.
-    let line = ctx.read_response(panel.with("__resize"));
-    if line.is_some_and(|line| line.double_clicked())
-        && let Some(mut state) = egui::PanelState::load(ctx, panel)
-    {
-        state.outer_rect.min.y = ctx.content_rect().center().y;
-        ctx.data_mut(|data| data.insert_persisted(panel, state));
-        ctx.request_repaint();
     }
 }
 

@@ -4,6 +4,7 @@ use da_core::Values;
 use eframe::egui;
 
 use super::analyses::Listed;
+use super::details;
 use super::looks::{Controls, Wish};
 use crate::dataset::Dataset;
 use crate::timeline::Timeline;
@@ -162,9 +163,13 @@ fn time_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
         .selected_text(chosen.clone().unwrap_or("not used".into()))
         .show_ui(ui, |ui| {
             ui.selectable_value(chosen, None, "not used");
+            let widest = details::widest(&d.network.columns);
             for column in &d.network.columns {
-                if !matches!(column.values, Values::Text(_)) {
-                    ui.selectable_value(chosen, Some(column.name.clone()), &column.name);
+                let is_it = chosen.as_ref() == Some(&column.name);
+                if !matches!(column.values, Values::Text(_))
+                    && details::line(ui, is_it, &column.name, column.values.example(), widest)
+                {
+                    *chosen = Some(column.name.clone());
                 }
             }
         });

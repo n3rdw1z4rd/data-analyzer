@@ -283,7 +283,10 @@ Real data often has no links. Finding them comes before analysing them.
      - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
        legend that chooses the colours, and names only for nodes that can be seen.
      - **Done:** the legend and the timeline are in the **Look** and **4th Axis** boxes.
-     - Next: files and folders in a box too, and the node graph beside the 3D view instead of below it.
+     - **Done:** files and folders are in the **Folder** box, and the Work Panel with the node graph goes at any
+       side of the window.
+     - Next: every link comes from a box, and a node's card says which box made each.
+     - That's the point for a first release, 0.1.0: the node graph then decides everything that's shown.
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
        filtered by.
      - **Done:** boxes for arranging, axes and time, and looks, instead of the bar and a menu. Their

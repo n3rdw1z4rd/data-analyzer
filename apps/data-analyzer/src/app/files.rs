@@ -6,89 +6,134 @@ use eframe::egui;
 use glam::Vec2;
 
 use super::App;
-use super::boxes::Pick;
+use super::analyses::Listed;
+use super::looks::{Controls, Wish};
 use super::panel;
 use super::rule::with_commas;
 use crate::repository::FileInfo;
 
+/// How large the list of folders is in its box.
+const LIST: egui::Vec2 = egui::vec2(330.0, 190.0);
 /// Commits listed for a file.
 const MAX_COMMITS: usize = 200;
 /// Folders that get their name in the 3D view.
 const MAX_FOLDERS: usize = 30;
 
+/// What the box with folders shows.
+pub(super) struct FolderBox {
+    /// Where it's all from.
+    about: String,
+    /// How many files of each folder aren't filtered out.
+    passing: Vec<u32>,
+    /// How many pairs of files change together without an import. `None` without commits.
+    pairs: Option<usize>,
+}
+
+impl Controls<'_> {
+    /// Choosing a folder to see only that. `chosen` is its path, or empty for everything.
+    pub fn folders(&mut self, ui: &mut egui::Ui, chosen: &mut String) {
+        let (Some(files), Some(about)) = (&self.dataset.files, &self.folders) else {
+            ui.weak("Only for a repository or folder");
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.weak(&about.about);
+            let hint =
+                "Files that commits keep changing together, though neither imports the other";
+            if let Some(count) = about.pairs
+                && ui
+                    .small_button(format!("Hidden pairs ({count})"))
+                    .on_hover_text(hint)
+                    .clicked()
+            {
+                self.wish = Some(Wish::List(Listed::HiddenPairs));
+            }
+        });
+        let mut clicked = None;
+        let shown = Some(chosen.as_str()).filter(|path| !path.is_empty());
+        let list = egui::ScrollArea::both()
+            .id_salt("folders")
+            .max_height(LIST.y)
+            // Or it would shrink, as boxes have no height to begin with.
+            .min_scrolled_height(LIST.y)
+            .max_width(LIST.x)
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.scroll_with_delta(self.scrolled);
+                folder_tree(ui, files, 0, &about.passing, shown, &mut clicked);
+            });
+        self.folder_list = Some(list.inner_rect);
+        if let Some(folder) = clicked {
+            let path = &files.folders[folder].path;
+            // The first is everything, and so is the same one again.
+            if folder == 0 || chosen == path {
+                chosen.clear();
+            } else {
+                chosen.clone_from(path);
+            }
+        }
+    }
+}
+
 impl App {
-    /// What links the files, and the folders they're in.
-    pub(super) fn files_section(&mut self, ui: &mut egui::Ui) {
+    /// What the box with folders shows, if there are any.
+    pub(super) fn folder_box(&mut self) -> Option<FolderBox> {
+        self.find_hidden_pairs();
+        let d = self.dataset.as_ref()?;
+        let files = d.files.as_ref()?;
+        let commits = files.repository.commits.len();
+        let about = match files.repository.system.as_str() {
+            "" => "No version control".into(),
+            system => format!("{system}, {} commits", with_commas(commits as u64)),
+        };
+        let pairs = self.hidden_pairs.as_ref().map(|h| h.1.len());
+        Some(FolderBox {
+            about,
+            passing: files.count_in_folders(|n| !d.absent[n as usize] && self.stands_out(n)),
+            pairs: pairs.filter(|_| commits > 0),
+        })
+    }
+
+    /// Look for files that change together without an import, once for each version.
+    fn find_hidden_pairs(&mut self) {
         let Some(d) = &self.dataset else { return };
         let (Some(files), Some(versions)) = (&d.files, &d.versions) else {
             return;
         };
-        let system = match files.repository.system.as_str() {
-            "" => "No version control",
-            system => system,
-        };
-        let commits = files.repository.commits.len();
-        ui.weak(format!("{system}, {} commits", with_commas(commits as u64)));
-        let has_commits = commits > 0;
-
-        // Worked out once for each version.
-        if self
-            .hidden_pairs
-            .as_ref()
-            .is_none_or(|h| h.0 != versions.now)
-        {
-            let pairs = files.hidden(versions.now, &d.network.names);
-            self.hidden_pairs = Some((versions.now, pairs));
+        let now = versions.now;
+        if self.hidden_pairs.as_ref().is_none_or(|h| h.0 != now) {
+            let pairs = files.hidden(now, &d.network.names);
+            self.hidden_pairs = Some((now, pairs));
         }
+    }
+
+    /// Those files, to click on.
+    pub(super) fn pairs_list(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = &self.dataset else { return };
         let mut pair = None;
         let pairs = self.hidden_pairs.as_ref().map_or(&[][..], |h| &h.1);
-        if has_commits {
-            let title = format!("Hidden pairs ({})", pairs.len());
-            egui::CollapsingHeader::new(title)
-                .id_salt("hidden pairs")
-                .show(ui, |ui| {
-                    ui.weak("Neither imports the other, yet commits keep changing both. Click to see them.");
-                    panel::list(ui, "hidden pairs", 180.0, |ui| {
-                        for hidden in pairs {
-                            let [a, b] = hidden.ends.map(|n| &d.network.names[n as usize]);
-                            ui.horizontal(|ui| {
-                                ui.weak(format!("{:>3}", hidden.times));
-                                let [x, y] = hidden.ends;
-                                let is_shown = [(x, y), (y, x)].iter().any(|p| {
-                                    (self.selected, self.commits_with) == (Some(p.0), Some(p.1))
-                                });
-                                let is_left = hidden.ends.iter().all(|&n| self.stands_out(n));
-                                let title = panel::line(format!("{a} - {b}"), is_left);
-                                if ui
-                                    .selectable_label(is_shown, title)
-                                    .clicked()
-                                {
-                                    pair = Some(hidden.ends);
-                                }
-                            });
-                        }
-                    });
+        ui.weak("Neither imports the other, yet commits keep changing both. Click to see them.");
+        panel::list(ui, "hidden pairs", ui.available_height(), |ui| {
+            for hidden in pairs {
+                let [a, b] = hidden.ends.map(|n| &d.network.names[n as usize]);
+                ui.horizontal(|ui| {
+                    ui.weak(format!("{:>3}", hidden.times));
+                    let [x, y] = hidden.ends;
+                    let shown = (self.selected, self.commits_with);
+                    let is_shown = [(x, y), (y, x)]
+                        .iter()
+                        .any(|p| shown == (Some(p.0), Some(p.1)));
+                    let is_left = hidden.ends.iter().all(|&n| self.stands_out(n));
+                    let title = panel::line(format!("{a} - {b}"), is_left);
+                    if ui.selectable_label(is_shown, title).clicked() {
+                        pair = Some(hidden.ends);
+                    }
                 });
-        }
-
-        let shown = self.boxes.picked_folder().map(String::from);
-        let passing = files.count_in_folders(|n| !d.absent[n as usize] && self.stands_out(n));
-        let mut clicked = None;
-        ui.label("Folders");
-        panel::tall_list(ui, "folders", |ui| {
-            folder_tree(ui, files, 0, &passing, shown.as_deref(), &mut clicked);
+            }
         });
-
-        let path = clicked.map(|folder| files.folders[folder].path.clone());
         if let Some([a, b]) = pair {
             self.go_to(a);
             self.commits_with = Some(b);
-        }
-        match path {
-            // The first folder is everything.
-            Some(_) if clicked == Some(0) => self.boxes.unpick(&Pick::Folder(String::new())),
-            Some(path) => self.boxes.pick(&Pick::Folder(path)),
-            None => {}
         }
     }
 
