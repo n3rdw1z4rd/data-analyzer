@@ -23,10 +23,9 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 - **The legend** in the corner tells what the colours mean. Choose what decides them there too.
   It shows the main colours until you open it. While you filter, those with nothing left are
   faded and come last.
-- **The panel on the left** has a repository's folders, drawing options, samples and help. Choose
-  one from the menus, or from the name at the top of the panel. `Cmd+B` (Mac) or `Ctrl+B` closes the panel and
-  brings it back.
-- **The card** is about the selected node or folder, with a line to it. Drag it wherever it's out of the way.
+- **The panel on the left** has the files and folders of a repository. `Cmd+B` (Mac) or `Ctrl+B` closes it
+  and brings it back.
+- **The card** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
 - **The panel at the bottom** has four tabs. **Network** has what's open, its details and your
   pins. **Table** lists the nodes. **Node Graph** decides how
@@ -43,7 +42,10 @@ Names appear on nodes that nothing covers, as far as there's room. Zoom in to se
 when the view stops moving. Click a name to select its node, or a folder's name to select the
 folder.
 
-The **View** menu shows or hides the panels, the card, the names and the legend.
+The small **×** in the corner of a panel, the card or the legend closes it. The **View** menu brings it
+back, and hides names too.
+
+**File > Settings…**, or `Cmd+,` (Mac) and `Ctrl+,`, has how things are drawn, and measures how fast.
 
 ## Open your own data
 
@@ -513,8 +515,11 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Scroll or pinch | Zoom |
 | Click a node, its name, or a row in the table | Select it and highlight its links |
 | Click a folder's name | Select the folder and highlight the links that lead out of it |
+| `Cmd`-click (Mac) or `Ctrl`-click any of those | Add it to the selection, or take it out |
+| `Cmd`-drag or `Ctrl`-drag in the 3D view | Add all nodes in a box |
+| Shift-click a row in the table | Select every row from the last one clicked |
 | Click a column's name | Sort by it; again to reverse |
-| `F` | Fit the selected node and its connections, the selected folder, or the whole network in view |
+| `F` | Fit the selected node and its connections, several nodes, the selected folder, or the whole network in view |
 | `Esc` | Clear the selection |
 | Left and right arrow | Go to the version before or after |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
@@ -522,6 +527,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd+S` or `Ctrl+S` | Save. With Shift, save as another file. |
 | `Cmd+Shift+F` or `Ctrl+Shift+F` | Search inside files |
 | `Cmd+B` or `Ctrl+B` | Close or open the panel on the left |
+| `Cmd+,` or `Ctrl+,` | Settings |
 
 The view turns and zooms around the selected node, or around the centre of the network
 when nothing is selected. Panning moves it aside until you press `F` or select something
@@ -535,7 +541,22 @@ A search looks in names and details, and fades everything it doesn't find.
 Links fade towards those nodes, and so do folders, colours in the legend and lines in the lists that
 have nothing left. The node graph does the same.
 
-A selected node and its links show through whatever is in front of them.
+Selected nodes and their links show through whatever is in front of them.
+
+### Select several nodes
+
+Hold `Cmd` (Mac) or `Ctrl` and click nodes, or drag a box around them. A box takes those behind others too, but
+none that are hidden or faded. In the table, Shift-click takes every row in between, so you can search,
+click the first row and Shift-click the last. A folder adds all its files.
+
+The view waits until you let go of the key, then moves to show them all, and turns around their middle.
+The card says how many links they have, between them and to others, and what they all have in common.
+
+- **More** lists them. Click one to select only that, or its **×** to leave it out.
+- **Only these** adds a box to the node graph that fades the rest.
+- **What they need** and **What needs them** follow links from all of them.
+- **Pin all** pins each of them, up to 50.
+- In the node graph, **Start** can begin with the selection, so a tool or filter works on just those.
 
 ## Read the picture
 

@@ -1,5 +1,5 @@
 //! Where the camera looks. It always orbits and zooms around something: the
-//! selected node or folder, or the centre of the network when nothing is selected.
+//! selected nodes or folder, or the centre of the network when nothing is selected.
 
 use da_analysis::alike::Alike;
 use glam::Vec3;
@@ -16,6 +16,8 @@ const ALONE: f32 = 40.0;
 const ROOM: f32 = 10.0;
 /// Room around a folder, to see some of what it's linked to.
 const FOLDER_ROOM: f32 = 1.35;
+/// The same around several nodes.
+const SEVERAL_ROOM: f32 = 1.15;
 /// Room left around the whole network.
 const MARGIN: f32 = 1.12;
 /// The eye is at least this far from a whole network, even a single node.
@@ -29,6 +31,7 @@ impl App {
         let d = self.dataset.as_ref()?;
         let folder = self.container.as_ref().and_then(|c| d.ball(c.folder));
         let around = folder.map_or(d.centre, |(centre, _)| centre);
+        let around = self.middle().map_or(around, |(centre, _)| centre);
         Some(self.selected.map_or(around, |node| d.place(node)))
     }
 
@@ -45,6 +48,11 @@ impl App {
             self.container.as_ref().and_then(|c| d.ball(c.folder))
         {
             camera.frame(centre, radius * FOLDER_ROOM, self.aspect);
+        } else if let Some((centre, radius)) = self.middle() {
+            let sizes = self.several.nodes.iter().map(|&n| d.radii[n as usize]);
+            let size = sizes.fold(0.0, f32::max) * self.settings.node_scale;
+            let radius = (radius * SEVERAL_ROOM + size).max(size * ROOM);
+            camera.frame(centre, radius, self.aspect);
         } else {
             camera.focus = d.centre;
             let nodes = d.shown_places();
@@ -88,7 +96,7 @@ impl App {
 
     /// Select nothing and look at the whole network's centre.
     pub(super) fn clear_selection(&mut self) {
-        if self.chosen().is_some() {
+        if self.has_selection() {
             self.select(None);
             self.look_at_selection();
         }

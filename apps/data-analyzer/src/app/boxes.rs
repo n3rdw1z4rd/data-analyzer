@@ -87,12 +87,16 @@ pub(super) enum Pick {
     Community(String, String),
     /// The names of nodes that all need each other.
     Circle(Vec<String>),
+    /// The names of nodes that were selected together.
+    Chosen(Vec<String>),
     /// What the selected node needs, or what needs it.
     Near(Toward),
 }
 
 /// What a list of nodes from a circle is called.
 const CIRCLE: &str = "a circle";
+/// The same for one that was selected.
+const CHOSEN: &str = "a selection";
 
 impl Pick {
     /// The box that does the same.
@@ -108,6 +112,10 @@ impl Pick {
         match self {
             Self::Folder(path) => column("folder", Test::Within, path),
             Self::Community(name, community) => column(name, Test::Is, community),
+            Self::Chosen(names) => Step::These(These {
+                what: CHOSEN.into(),
+                names: names.clone(),
+            }),
             Self::Circle(names) => Step::These(These {
                 what: CIRCLE.into(),
                 names: names.clone(),
@@ -634,7 +642,8 @@ impl App {
             selected: match &self.container {
                 _ if !uses_selection => Vec::new(),
                 Some(c) => c.files.clone(),
-                None => self.selected.into_iter().collect(),
+                None if self.several.nodes.is_empty() => self.selected.into_iter().collect(),
+                None => self.several.nodes.clone(),
             },
             network: d.network.clone(),
             absent: d.not_drawn(),
@@ -925,7 +934,7 @@ fn choose_step(ui: &mut egui::Ui, fits: impl Fn(&Step) -> bool) -> Option<Step> 
         ),
         (
             Step::Near(grow),
-            "Keep only what's linked to the selected node or folder",
+            "Keep only what's linked to the selected nodes or folder",
         ),
         (Step::Grow(grow), "Add nodes that are linked"),
         (Step::Combine(Combine::Both), "Make one set of two"),
@@ -1702,6 +1711,12 @@ mod tests {
         boxes.pick(&folder("test"));
         boxes.unpick(&community(""));
         boxes.pick(&Pick::Near(Toward::NeededBy));
+        // Nodes that were selected are another kind of thing, so both can be there.
+        let chosen = Pick::Chosen(vec!["c".into()]);
+        boxes.pick(&chosen);
+        assert!(boxes.is_picked(&chosen) && boxes.picked_circle().is_some());
+        boxes.pick(&chosen);
+        assert!(!boxes.is_picked(&chosen), "again takes it out");
         boxes.unpick(&Pick::Circle(Vec::new()));
         assert_eq!(to_filter(&boxes.snarl).0.boxes.len(), 2);
         assert_eq!(wires(&boxes), [(0, 1, 0)]);

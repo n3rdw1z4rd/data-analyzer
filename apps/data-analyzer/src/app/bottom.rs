@@ -2,6 +2,7 @@
 
 use eframe::egui;
 
+use super::panel::{CORNER, corner_button};
 use super::{App, scroll_both_ways};
 
 /// What the panel at the bottom shows.
@@ -38,8 +39,16 @@ pub(super) struct Bottom {
 }
 
 impl Bottom {
-    /// The tabs, to put in front of whatever else a tab has at its top.
+    /// The tabs, to put in front of whatever else a tab has at its top, and a × at the
+    /// end of the line.
     pub fn tabs(&mut self, ui: &mut egui::Ui) {
+        // First, so that the rest of the line leaves room for it.
+        let area = ui.max_rect();
+        let hint = "Close it. View > Bottom Panel brings it back.";
+        if corner_button(ui, area, hint) {
+            self.shown = false;
+        }
+        ui.set_max_width(area.width() - CORNER);
         for tab in Tab::ALL {
             ui.selectable_value(&mut self.tab, tab, tab.title());
         }

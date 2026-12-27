@@ -1,12 +1,13 @@
-//! The card about the selected node or folder, which floats over the 3D view with a line
-//! to it.
+//! The card about the selected nodes or folder, which floats over the 3D view with a line
+//! to each.
 
 use eframe::egui;
 use glam::Vec2;
 
-use super::App;
 use super::pins::GOLD;
 use super::rule::with_commas;
+use super::several::MAX_PINS;
+use super::{App, panel};
 use crate::colour::swatch;
 use crate::pins::Spot;
 
@@ -16,6 +17,8 @@ const LARGE: f32 = 320.0;
 /// Details on the small card, and their longest length.
 const MAX_DETAILS: usize = 4;
 const MAX_DETAIL: usize = 40;
+/// With more nodes than this, lines to all of them would only be in the way.
+const MAX_LINES: usize = 12;
 
 /// How the card is shown.
 pub(super) struct Card {
@@ -39,9 +42,16 @@ impl Default for Card {
 impl App {
     /// The card, if something is selected. Returns where it is.
     pub(super) fn selection_card(&mut self, ui: &egui::Ui, rect: egui::Rect) -> Option<egui::Rect> {
-        let what = self.chosen().filter(|_| self.card.shown)?;
+        if !self.card.shown || !self.has_selection() {
+            return None;
+        }
+        // None stands for several nodes.
+        let what = self.chosen();
         let d = self.dataset.as_ref()?;
-        let name = what.title(&d.network, d.folders());
+        let name = match what {
+            Some(what) => what.title(&d.network, d.folders()),
+            None => format!("{} nodes", with_commas(self.several.nodes.len() as u64)),
+        };
         let area = egui::Area::new(egui::Id::unique("selection"))
             .pivot(egui::Align2::RIGHT_TOP)
             .current_pos(rect.right_top() + self.card.at)
@@ -52,35 +62,45 @@ impl App {
                 // Dragging moves the card rather than selecting its text.
                 ui.style_mut().interaction.selectable_labels = false;
                 ui.set_width(if self.card.open { LARGE } else { SMALL });
+                let area = ui.available_rect_before_wrap();
                 ui.horizontal(|ui| {
-                    if let Spot::Node(node) = what {
+                    ui.set_max_width(area.width() - panel::CORNER);
+                    if let Some(Spot::Node(node)) = what {
                         swatch(ui, self.colour_of(node));
                     }
                     let name = egui::RichText::new(name).strong();
                     ui.add(egui::Label::new(name).wrap());
                 });
+                let hint = "Close it. View > Selection Card brings it back.";
+                if panel::corner_button(ui, area, hint) {
+                    self.card.shown = false;
+                }
                 if self.card.open {
                     let room = (rect.height() - 110.0).max(60.0);
                     egui::ScrollArea::vertical()
                         .max_height(room)
                         .auto_shrink([false, true])
                         .show(ui, |ui| match what {
-                            Spot::Node(node) => self.selection_section(ui, node),
-                            _ => self.folder_section(ui),
+                            Some(Spot::Node(node)) => self.selection_section(ui, node),
+                            Some(_) => self.folder_section(ui),
+                            None => self.several_section(ui),
                         });
                 } else {
                     match what {
-                        Spot::Node(node) => self.brief(ui, node),
-                        _ => self.folder_brief(ui),
+                        Some(Spot::Node(node)) => self.brief(ui, node),
+                        Some(_) => self.folder_brief(ui),
+                        None => self.several_brief(ui),
                     }
                     let pins = self.dataset.as_ref().map(|d| &d.pins);
-                    if pins.is_some_and(|p| p.on(what).is_some()) {
+                    if pins.is_some_and(|p| what.is_some_and(|w| p.on(w).is_some())) {
                         ui.colored_label(GOLD, "Pinned");
                     }
                 }
                 ui.add_space(2.0);
-                if matches!(what, Spot::Folder(_)) {
-                    self.folder_filters(ui);
+                match what {
+                    Some(Spot::Folder(_)) => self.folder_filters(ui),
+                    None => self.several_filters(ui),
+                    _ => {}
                 }
                 self.card_buttons(ui, what);
             });
@@ -114,8 +134,8 @@ impl App {
         });
     }
 
-    fn card_buttons(&mut self, ui: &mut egui::Ui, what: Spot) {
-        let mut close = false;
+    fn card_buttons(&mut self, ui: &mut egui::Ui, what: Option<Spot>) {
+        let mut clear = false;
         ui.horizontal(|ui| {
             let word = if self.card.open { "Less" } else { "More" };
             let hint = "Everything there is to know, and all links";
@@ -123,23 +143,27 @@ impl App {
                 self.card.open = !self.card.open;
             }
             let pins = self.dataset.as_ref().map(|d| &d.pins);
-            let is_pinned = pins.is_some_and(|p| p.on(what).is_some());
-            if !is_pinned && ui.button("Pin").clicked() {
-                self.pin(what);
-                // That's where its note is.
-                self.card.open = true;
+            let is_pinned = |spot| pins.is_some_and(|p| p.on(spot).is_some());
+            let nodes = &self.several.nodes;
+            let (all_pinned, word) = match what {
+                Some(what) => (is_pinned(what), "Pin"),
+                None => (nodes.iter().all(|&n| is_pinned(Spot::Node(n))), "Pin all"),
+            };
+            let can_pin = nodes.len() <= MAX_PINS;
+            if !all_pinned && can_pin && ui.button(word).clicked() {
+                self.pin_selection();
+                // That's where the note of a single one is.
+                self.card.open |= what.is_some();
             }
-            close = ui
-                .button("×")
-                .on_hover_text("Clear the selection (Esc)")
-                .clicked();
+            let hint = "Select nothing (Esc)";
+            clear = ui.button("Clear").on_hover_text(hint).clicked();
         });
-        if close {
+        if clear {
             self.clear_selection();
         }
     }
 
-    /// The line from the card to its node or folder, unless that can't be seen or is
+    /// Lines from the card to its nodes or folder, except to what can't be seen or is
     /// under the card.
     pub(super) fn card_line(&self, rect: egui::Rect, card: egui::Rect) -> Option<egui::Shape> {
         let stroke = egui::Stroke::new(1.5, egui::Color32::from_white_alpha(150));
@@ -148,7 +172,17 @@ impl App {
             let line = line_ends(at, radius + 1.0, card)?;
             return Some(egui::Shape::line_segment(line, stroke));
         }
-        let node = self.selected.filter(|_| self.moving.is_none())?;
+        if self.moving.is_some() || self.several.nodes.len() > MAX_LINES {
+            return None;
+        }
+        let lines = self.chosen_nodes().iter();
+        let lines = lines.filter_map(|&n| self.line_to(n, rect, card));
+        let lines = lines.map(|ends| egui::Shape::line_segment(ends, stroke));
+        Some(egui::Shape::Vec(lines.collect()))
+    }
+
+    /// The ends of the line from the card to one node.
+    fn line_to(&self, node: u32, rect: egui::Rect, card: egui::Rect) -> Option<[egui::Pos2; 2]> {
         let d = self.dataset.as_ref()?;
         let is_now = self.timeline.as_ref().is_none_or(|t| t.shows(node));
         if !d.is_shown(node) || !is_now {
@@ -157,10 +191,10 @@ impl App {
         let size = Vec2::new(rect.width(), rect.height());
         let (at, scale) = self.camera.to_screen(d.place(node), size)?;
         let at = rect.min + egui::vec2(at.x, at.y);
-        // The selected node is drawn larger, and never tiny.
-        let radius = (d.radii[node as usize] * self.settings.node_scale * scale * 1.25).max(7.0);
-        let [from, to] = line_ends(at, radius + 2.0, card)?;
-        Some(egui::Shape::line_segment([from, to], stroke))
+        // Selected nodes are drawn larger, and never tiny.
+        let least = if self.selected.is_some() { 7.0 } else { 4.5 };
+        let radius = d.radii[node as usize] * self.settings.node_scale * scale * 1.25;
+        line_ends(at, radius.max(least) + 2.0, card)
     }
 }
 

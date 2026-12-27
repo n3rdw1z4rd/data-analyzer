@@ -116,7 +116,7 @@ impl App {
         type Line = (String, String, Click, bool);
         let of_column = |nodes: &[u32], column: usize| -> Vec<Line> {
             let values = &network.columns[column].values;
-            let is_chosen = |n| self.selected == Some(n);
+            let is_chosen = |n| self.is_chosen(n);
             let line = |&n: &u32| (name(n).into(), values.show(n), Click::GoTo(n), is_chosen(n));
             nodes.iter().map(line).collect()
         };

@@ -230,7 +230,8 @@ impl App {
         let hid_some = d.hides_unlinked();
         d.relink(proposal.linked.network, proposal.looks, proposal.rule);
         table.links_changed(&d.network, d.rule.is_some() || !d.has_direction());
-        let styles = styles(d, &self.colouring, table, self.timeline.as_ref());
+        let time = self.timeline.as_ref();
+        let styles = styles(d, &self.colouring, table, time, &self.several.nodes);
         let shown =
             self.renderer
                 .set_network(&self.gpu.device, &d.positions, &styles, &d.draw_links);
@@ -266,6 +267,7 @@ impl App {
             }
             _ => {}
         }
+        self.gather_again();
         self.connect();
     }
 }

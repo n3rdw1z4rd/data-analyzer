@@ -276,12 +276,10 @@ impl App {
     /// Every line that a box found, in the files that it passes on.
     pub(super) fn lines_found(&mut self, ui: &mut egui::Ui, node: NodeId) {
         let search = self.boxes.search_in(node).cloned();
-        ui.horizontal(|ui| {
-            ui.strong(search.as_ref().map_or("Search", |s| s.text.as_str()));
-            if ui.button("×").on_hover_text("Close this list").clicked() {
-                self.analyses.listed = None;
-            }
-        });
+        let title = search.as_ref().map_or("Search", |s| s.text.as_str());
+        if super::panel::closing_title(ui, title, "Close this list") {
+            self.analyses.listed = None;
+        }
         let question = search.filter(|s| !s.not).and_then(|s| s.question());
         let (Some(question), Some(d), Some(passed)) =
             (question, &self.dataset, self.boxes.passed(node))

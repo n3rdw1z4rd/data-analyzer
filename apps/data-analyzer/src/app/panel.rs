@@ -9,6 +9,8 @@ use crate::bench::Bench;
 use crate::dataset::{Arrangement, Source};
 use crate::pins::Spot;
 
+/// Room for the × in a corner.
+pub(super) const CORNER: f32 = 22.0;
 /// Linked nodes listed for a selection; the rest are counted.
 const MAX_LISTED: usize = 200;
 
@@ -259,6 +261,33 @@ impl App {
             }
         });
     }
+}
+
+/// The small × that closes or takes out something. The same everywhere. Returns whether
+/// it was clicked.
+pub(super) fn close_button(ui: &mut egui::Ui, hint: &str) -> bool {
+    ui.small_button("×").on_hover_text(hint).clicked()
+}
+
+/// A [`close_button`] in the top right corner of what's in `area`. It takes no room
+/// itself, so leave [`CORNER`] free there.
+pub(super) fn corner_button(ui: &mut egui::Ui, area: egui::Rect, hint: &str) -> bool {
+    let size = egui::vec2(CORNER, ui.spacing().interact_size.y);
+    let corner = egui::Rect::from_min_size(area.right_top() - egui::vec2(size.x, 0.0), size);
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(corner).layout(layout));
+    close_button(&mut ui, hint)
+}
+
+/// A title with a [`close_button`] at the right end of its line.
+pub(super) fn closing_title(ui: &mut egui::Ui, title: &str, hint: &str) -> bool {
+    let area = ui.available_rect_before_wrap();
+    ui.horizontal(|ui| {
+        ui.set_max_width(area.width() - CORNER);
+        ui.set_min_height(ui.spacing().interact_size.y);
+        ui.add(egui::Label::new(egui::RichText::new(title).strong()).truncate());
+    });
+    corner_button(ui, area, hint)
 }
 
 /// The main list of a tool, as tall as there's room for.

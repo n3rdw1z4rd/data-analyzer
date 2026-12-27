@@ -233,6 +233,28 @@ impl App {
                 faded: [false; 2],
             }));
         }
+        // Of several nodes, those between them first, in case there are too many.
+        if let Some(d) = self
+            .dataset
+            .as_ref()
+            .filter(|_| !self.several.nodes.is_empty())
+        {
+            let mut inside = vec![false; d.network.names.len()];
+            for &n in &self.several.nodes {
+                inside[n as usize] = true;
+            }
+            for wanted in [2, 1] {
+                let count = |ends: &[u32; 2]| ends.iter().filter(|&&n| inside[n as usize]).count();
+                let links = d.network.graph.links().iter().copied();
+                let links = links.filter(|ends| count(ends) == wanted);
+                let room = MAX_CHANGED - chosen.len();
+                chosen.extend(links.take(room).map(|ends| ChosenLink {
+                    ends,
+                    color: [0; 4],
+                    faded: [false; 2],
+                }));
+            }
+        }
         // Of a folder, those that lead out of it.
         if let Some(c) = &self.container {
             let links = c.crossing.iter().take(MAX_CHANGED);
@@ -242,9 +264,9 @@ impl App {
                 faded: [false; 2],
             }));
         }
-        // What a search or the node graph leaves out. Not the selected node: its own
+        // What a search or the node graph leaves out. Not the selected nodes: their own
         // links should still be seen to begin there.
-        let is_faded = |n: u32| self.selected != Some(n) && !self.stands_out(n);
+        let is_faded = |n: u32| !self.is_chosen(n) && !self.stands_out(n);
         // When comparing, links that came or went stand out: all of them, or those
         // of what's selected.
         let compared = self.dataset.as_ref().and_then(|d| d.compared());
@@ -252,7 +274,8 @@ impl App {
             let is_it = |ends: &[u32; 2]| match (self.selected, &self.container) {
                 (Some(node), _) => ends.contains(&node),
                 (_, Some(c)) => ends.iter().any(|&n| c.inside[n as usize]),
-                _ => true,
+                _ if self.several.nodes.is_empty() => true,
+                _ => ends.iter().any(|&n| self.several.has(n)),
             };
             let changed = c.changed_links().filter(|(ends, _)| is_it(ends));
             let mut changed: Vec<_> = changed.collect();

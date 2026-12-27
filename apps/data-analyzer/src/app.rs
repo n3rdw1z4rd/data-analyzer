@@ -34,10 +34,11 @@ mod panel;
 mod pins;
 mod rule;
 mod searching;
-mod tools;
+mod several;
 mod unsaved;
 mod versions;
 mod view;
+mod windows;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -45,7 +46,7 @@ use std::time::Instant;
 
 use da_core::generate::Planted;
 use da_core::repository::Wires;
-use da_render::{FrameInput, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
+use da_render::{FrameInput, MARKED, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
 use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
 
@@ -152,9 +153,10 @@ pub struct App {
     /// The legend shows every colour, not only the main ones.
     legend_open: bool,
     card: card::Card,
-    /// Show a tool on the left.
-    show_tools: bool,
-    tool: tools::Tool,
+    /// Show files and folders on the left, if there are any.
+    show_files: bool,
+    /// The small window that's open.
+    window: Option<windows::Window>,
     /// A menu or list was open when this frame began, so Esc is meant for that.
     menu_open: bool,
     /// Draw fewer links while the view moves, to keep it smooth.
@@ -171,6 +173,12 @@ pub struct App {
     turning: bool,
     vsync: bool,
     selected: Option<u32>,
+    /// Nodes selected together, instead of a single one.
+    several: several::Several,
+    /// Look at the selection once no more is being added to it.
+    look_later: bool,
+    /// Where dragging a box around nodes began, while that's going on.
+    boxing: Option<egui::Pos2>,
     /// The selected folder, if one is selected instead of a node.
     container: Option<Container>,
     hovered: Option<u32>,
@@ -275,9 +283,8 @@ impl App {
             show_legend: true,
             legend_open: false,
             card: card::Card::default(),
-            // Most of what there is to see first is at the bottom.
-            show_tools: false,
-            tool: tools::Tool::Drawing,
+            show_files: true,
+            window: None,
             menu_open: false,
             fewer_when_moving: true,
             detail: Detail::new(),
@@ -288,6 +295,9 @@ impl App {
             turning: false,
             vsync: true,
             selected: None,
+            several: several::Several::default(),
+            look_later: false,
+            boxing: None,
             container: None,
             hovered_folder: None,
             hovered: None,
@@ -422,6 +432,11 @@ impl App {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
             }
+            if !self.several.nodes.is_empty() {
+                // Names could have anything in them, so by their places in the file.
+                let places = self.several.nodes.iter().map(u32::to_string);
+                put("selected nodes", places.collect::<Vec<_>>().join(" "));
+            }
             if let Some(c) = &self.container {
                 put("selected folder", d.folders()[c.folder].path.clone());
             }
@@ -534,7 +549,12 @@ impl App {
         });
         let selected = selected.map(Spot::Node).or(folder.map(Spot::Folder));
         self.choose(selected);
-        if selected.is_some() && !view.contains_key("camera") {
+        if let Some(text) = view.get("selected nodes") {
+            let count = self.dataset.as_ref().map_or(0, |d| d.network.names.len());
+            let nodes = text.split(' ').filter_map(|n| n.parse().ok());
+            self.choose_nodes(nodes.filter(|&n: &u32| (n as usize) < count).collect());
+        }
+        if self.has_selection() && !view.contains_key("camera") {
             self.look_at_selection();
         }
     }
@@ -613,7 +633,7 @@ impl App {
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
-            &styles(&dataset, &colouring, &table, None),
+            &styles(&dataset, &colouring, &table, None, &[]),
             &dataset.links_to_draw(),
         )?;
         // Replacing a running layout also stops it.
@@ -635,6 +655,9 @@ impl App {
         self.link_places = None;
         self.settings.link_opacity = dataset.link_opacity();
         self.selected = None;
+        self.several = several::Several::default();
+        self.look_later = false;
+        self.boxing = None;
         self.container = None;
         self.hovered = None;
         self.hovered_folder = None;
@@ -654,7 +677,6 @@ impl App {
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         self.dataset = Some(dataset);
-        self.settle_tool();
         self.jump_to_fit();
         self.restore_view(&view);
         self.start_noticing();
@@ -665,7 +687,8 @@ impl App {
     /// column.
     fn recolour(&mut self) {
         if let (Some(d), Some(table)) = (&self.dataset, &self.table) {
-            let styles = styles(d, &self.colouring, table, self.timeline.as_ref());
+            let time = self.timeline.as_ref();
+            let styles = styles(d, &self.colouring, table, time, &self.several.nodes);
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
@@ -758,12 +781,23 @@ impl App {
             return;
         };
         let tabs = |ui: &mut egui::Ui| self.bottom.tabs(ui);
-        let events = table.show(ui, &d.network, self.selected, tabs);
+        let selected = match self.selected.as_slice() {
+            [] => &self.several.nodes[..],
+            one => one,
+        };
+        let events = table.show(ui, &d.network, selected, tabs);
         if events.search_changed {
             self.recolour();
         }
         if let Some(node) = events.go_to {
             self.go_to(node);
+        }
+        if let Some(node) = events.toggle {
+            self.choose_more(&[node]);
+        }
+        if let Some(nodes) = events.select {
+            self.choose_nodes(nodes);
+            self.look_later = true;
         }
     }
 }
@@ -777,19 +811,26 @@ fn colour_of(dataset: &Dataset, colouring: &Colouring, table: &Table, node: u32)
     }
 }
 
-/// How each node looks: its size, and its colour unless a search fades it.
+/// How each node looks: its size, its colour unless a search fades it, and a mark if
+/// it's one of `several` that are selected, which are in order.
 fn styles(
     dataset: &Dataset,
     colouring: &Colouring,
     table: &Table,
     timeline: Option<&Timeline>,
+    several: &[u32],
 ) -> Vec<NodeStyle> {
     let is_shown = |node: u32| dataset.is_shown(node) && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
         let [r, g, b] = colour_of(dataset, colouring, table, node);
-        NodeStyle {
+        let alpha = match is_shown(node) {
             // No opacity hides it, and its links with it.
-            color: [r, g, b, if is_shown(node) { 255 } else { 0 }],
+            false => 0,
+            true if several.binary_search(&node).is_ok() => MARKED,
+            true => 255,
+        };
+        NodeStyle {
+            color: [r, g, b, alpha],
             radius,
         }
     };
@@ -838,6 +879,7 @@ impl eframe::App for App {
         self.receive_rule(&ctx);
         self.receive_finding(&ctx);
         self.shortcuts(&ctx);
+        self.look_when_ready(&ctx);
         self.menu_open = egui::Popup::is_any_open(&ctx);
         self.renderer.update(&self.gpu.device);
         let gpu_ms = self.renderer.take_gpu_ms();
@@ -875,9 +917,7 @@ impl eframe::App for App {
 
         // A measurement shows only itself, so that nothing else takes time.
         let measuring = self.bench.is_some();
-        if measuring {
-            self.tool = tools::Tool::Speed;
-        } else {
+        if !measuring {
             egui::Panel::top("menus").show(ui, |ui| self.menu_bar(ui));
             egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         }
@@ -897,17 +937,21 @@ impl eframe::App for App {
                     self.bottom_contents(ui);
                 });
         }
-        if (self.show_tools && !fills) || measuring {
-            egui::Panel::left("tools")
+        if measuring {
+            egui::Panel::left("speed")
+                .default_size(300.0)
+                .show(ui, |ui| self.speed_section(ui));
+        } else if self.shows_files() && !fills {
+            egui::Panel::left("files")
                 .default_size(300.0)
                 .show(ui, |ui| {
-                    if !measuring {
-                        self.tool_header(ui);
+                    ui.add_space(6.0);
+                    let hint = "Close it. View > Files and Folders brings it back.";
+                    if panel::closing_title(ui, "Files and Folders", hint) {
+                        self.show_files = false;
                     }
-                    // Each tool stays scrolled to where it was.
-                    ui.push_id(self.tool.title(), |ui| {
-                        scroll_both_ways(ui, |ui| self.tool_contents(ui));
-                    });
+                    ui.separator();
+                    scroll_both_ways(ui, |ui| self.files_section(ui));
                 });
         }
         if fills {
@@ -916,6 +960,9 @@ impl eframe::App for App {
             egui::CentralPanel::no_frame().show(ui, |ui| self.view(ui));
         }
 
+        if !measuring {
+            self.open_window(&ctx);
+        }
         let mut open = true;
         if let Some(report) = &self.report {
             egui::Window::new("Drawing speed")

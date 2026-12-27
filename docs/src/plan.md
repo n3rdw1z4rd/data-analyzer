@@ -286,8 +286,10 @@ Real data often has no links. Finding them comes before analysing them.
        filtered by.
      - **Done:** boxes for arranging, axes and time, and looks, instead of the bar and a menu. Their
        settings are for the whole network, not only for what's wired into them.
-     - **Done:** boxes for the tools, which work on what's wired into them. Files and folders, drawing
-       options and samples are still in the panel on the left.
+     - **Done:** boxes for the tools, which work on what's wired into them.
+     - **Done:** the panel on the left has only files and folders. Settings, samples and help are small
+       windows, and everything that can be hidden has the same × in its corner.
+     - **Done:** several nodes can be selected together, in the 3D view and the table.
    - Plugins: boxes that people write themselves, after the built-in ones, so that both use the
      same interface. A plugin takes in nodes and passes on nodes, or new details for them. Lua
      first: it's small, comes with the app, and can be kept from files and the network, which

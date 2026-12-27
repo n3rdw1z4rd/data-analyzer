@@ -23,13 +23,18 @@ const PICK_ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 const LOOK_SIZE: u32 = 1024;
 const NONE: u32 = u32::MAX;
 
+/// The alpha of a node that's selected together with others: it gets a ring and is drawn
+/// in front. For a single one there's [`FrameInput::selected`].
+pub const MARKED: u8 = 254;
+
 /// How one node looks. The shader reads this layout directly.
 // Rust: `repr(C)` fixes the field order in memory, and `Pod` ("plain old data")
 // lets bytemuck view a slice of these as bytes without copying.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct NodeStyle {
-    /// Red, green, blue and alpha. Alpha is ignored: nodes are solid.
+    /// Red, green, blue and alpha. Nodes are solid, so alpha says something else: 0 hides
+    /// the node and its links, and [`MARKED`] draws it as selected.
     pub color: [u8; 4],
     /// World units.
     pub radius: f32,
@@ -131,8 +136,8 @@ struct ViewUniform {
     selected: u32,
     pixel_ratio: f32,
     link_step: f32,
-    /// Uniform buffers come in multiples of 16 bytes.
-    pad: u32,
+    /// 1 to draw marked nodes as such.
+    marks: u32,
 }
 
 impl ViewUniform {
@@ -152,7 +157,7 @@ impl ViewUniform {
             selected: input.selected.unwrap_or(NONE),
             pixel_ratio: input.pixel_ratio,
             link_step: 1.0,
-            pad: 0,
+            marks: 1,
         }
     }
 
@@ -785,7 +790,8 @@ impl NetworkRenderer {
             size: input.size.map(|v| v.max(1)),
             ..*input
         };
-        let view = ViewUniform::new(&input).around(at.into());
+        let mut view = ViewUniform::new(&input).around(at.into());
+        view.marks = 0;
         queue.write_buffer(&self.pick_view, 0, bytemuck::bytes_of(&view));
         let buffer = &self.pick_readback.buffer;
         self.draw_ids(device, queue, &self.pick_ids, &self.pick_depth, buffer);
@@ -875,7 +881,8 @@ impl NetworkRenderer {
             Some(look) if look.size == input.size => look,
             _ => Look::new(device, input.size),
         };
-        let view = ViewUniform::new(&input);
+        let mut view = ViewUniform::new(&input);
+        view.marks = 0;
         queue.write_buffer(&self.pick_view, 0, bytemuck::bytes_of(&view));
         self.draw_ids(device, queue, &look.ids, &look.depth, &look.readback.buffer);
         // Rust: `insert` puts it back and lends it out again.
