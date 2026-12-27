@@ -62,7 +62,9 @@ impl Default for Sample {
 impl Sample {
     /// Make up the rows. Their names are numbers from 1. Then come:
     ///
-    /// - `int1` to `int3`: whole numbers from -1000 to 1000.
+    /// - `int1`: a whole number from 0 to 1000.
+    /// - `int2`: one from -1000 to 1000.
+    /// - `int3`: any that fits in 32 bits, so up to about 2.1 billion either way.
     /// - `float1` to `float3`: -1 to 1, with four decimals.
     /// - `string1`: a colour, as six hexadecimal digits.
     /// - `string2`: eight letters.
@@ -76,9 +78,12 @@ impl Sample {
             return Err(format!("there can be 1 to {MOST_ROWS} rows"));
         }
         let mut columns = Vec::new();
-        for i in 1..=3 {
-            let whole = self.numbers(i, |rng| within(rng, 1_000) as f64);
-            columns.push(column(format!("int{i}"), whole));
+        let int1 = self.numbers(1, |rng| f64::from(rng.below(1_001)));
+        let int2 = self.numbers(2, |rng| within(rng, 1_000) as f64);
+        // Rust: `as i32` keeps the bits, so the upper half of `u32` becomes negative.
+        let int3 = self.numbers(3, |rng| f64::from(rng.next_u32() as i32));
+        for (name, whole) in [("int1", int1), ("int2", int2), ("int3", int3)] {
+            columns.push(column(name.into(), whole));
         }
         for i in 1..=3 {
             let part = self.numbers(3 + i, |rng| within(rng, 10_000) as f64 / 10_000.0);
@@ -178,11 +183,19 @@ mod tests {
         for (i, c) in made.columns.iter().enumerate() {
             match &c.values {
                 Values::Number(numbers) => {
-                    let most = if i < 3 { 1_000.0 } else { 1.0 };
+                    let (least, most) = match i {
+                        0 => (0.0, 1_000.0),
+                        1 => (-1_000.0, 1_000.0),
+                        2 => (f64::from(i32::MIN), f64::from(i32::MAX)),
+                        _ => (-1.0, 1.0),
+                    };
                     let known = || numbers.iter().flatten();
-                    assert!(known().all(|n| n.abs() <= most), "{}", c.name);
+                    assert!(known().all(|n| (least..=most).contains(n)), "{}", c.name);
                     // Both ends are in reach.
-                    assert!(known().any(|n| *n > most * 0.9) && known().any(|n| *n < -most * 0.9));
+                    assert!(
+                        known().any(|n| *n > most - (most - least) * 0.1)
+                            && known().any(|n| *n < least + (most - least) * 0.1)
+                    );
                 }
                 Values::Text(texts) => {
                     let first = &texts[0];

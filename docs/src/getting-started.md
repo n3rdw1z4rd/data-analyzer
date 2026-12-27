@@ -633,7 +633,9 @@ seed always gives the same rows; it starts at 42.
 | Column | What's in it |
 |---|---|
 | **id** | 1, 2, 3 and so on |
-| **int1** to **int3** | Whole numbers from -1000 to 1000 |
+| **int1** | Whole numbers from 0 to 1000 |
+| **int2** | Whole numbers from -1000 to 1000 |
+| **int3** | Any whole number that fits in 32 bits: about -2.1 to 2.1 billion |
 | **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** box. |
 | **string1** | Six hexadecimal digits, which are a colour |
 | **string2** | Eight letters |
