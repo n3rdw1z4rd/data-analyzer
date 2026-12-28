@@ -345,8 +345,17 @@ cards and the table show what reaches **Result**.
    links, with 42 as the default seed. The solar system is under **File > Examples**. A tool makes its links
    from the `orbits` column.
    - **Done:** tools that read numbers and times out of text, like x and y from `Point(12.5, -3)`.
-6. A whole database, with a tool for each table and links from its foreign keys. Then tools that fetch
-   from web APIs.
+6. **Several sources in one graph**, after 0.1.0. **Data** becomes **Data Source**, and there can be any
+   number of them.
+   - Each says what type it is: file, folder, API, stream or network.
+   - Files and folders come first, since the app can read those already. Then a whole database, with a source for each
+     table and links from its foreign keys, and then web APIs. Streams come with
+     [milestone 7](#milestone-7-live-data).
+   - Each source has its own columns, and every node says which source it's from, to filter and color by.
+   - The tools that make links can go from one source to another, such as from orders in a file to customers in
+     a database.
+   - Two sources of the same kind can be compared, as two versions can now.
+   - A project keeps all of them, and a node graph saved by itself says which sources it needs.
 
 ### Large tables
 
