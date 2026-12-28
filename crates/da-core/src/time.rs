@@ -44,6 +44,11 @@ fn date_of(number: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// The year, month (1 to 12) and day of a time.
+pub fn date(seconds: i64) -> (i64, i64, i64) {
+    date_of(seconds.div_euclid(DAY))
+}
+
 /// The year and month (1 to 12) of a time.
 pub fn year_and_month(seconds: i64) -> (i64, i64) {
     let (year, month, _) = date_of(seconds.div_euclid(DAY));

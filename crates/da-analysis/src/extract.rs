@@ -130,6 +130,8 @@ pub enum Convert {
     Rgba,
     /// A date, with or without a time.
     Time,
+    /// The year, month, day and so on of a date, each by itself.
+    TimeParts,
     /// Text, so that nodes can be colored by it.
     Text,
     /// Every number there is.
@@ -138,7 +140,7 @@ pub enum Convert {
 
 impl Convert {
     /// All of them.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Int,
         Self::Float,
         Self::Xy,
@@ -146,6 +148,7 @@ impl Convert {
         Self::Rgb,
         Self::Rgba,
         Self::Time,
+        Self::TimeParts,
         Self::Text,
         Self::Numbers,
     ];
@@ -154,9 +157,9 @@ impl Convert {
     pub fn choices(values: &Values) -> &'static [Self] {
         use Convert::*;
         match values {
-            Values::Text(_) => &[Int, Float, Xy, Xyz, Rgb, Rgba, Time, Numbers],
-            Values::Number(_) => &[Int, Text, Time],
-            Values::Time(_) => &[Text],
+            Values::Text(_) => &[Int, Float, Xy, Xyz, Rgb, Rgba, Time, TimeParts, Numbers],
+            Values::Number(_) => &[Int, Text, Time, TimeParts],
+            Values::Time(_) => &[TimeParts, Text],
         }
     }
 
@@ -170,6 +173,7 @@ impl Convert {
             Self::Rgb => "RGB",
             Self::Rgba => "RGBA",
             Self::Time => "TIME",
+            Self::TimeParts => "TIME PARTS",
             Self::Text => "TEXT",
             Self::Numbers => "all numbers",
         }
@@ -221,6 +225,16 @@ impl Convert {
                 };
                 titled("time", Values::Time(numbers.iter().map(read).collect()))
             }
+            (Self::TimeParts, Values::Time(times)) => time_parts(name, times),
+            (Self::TimeParts, _) => {
+                // The whole time as well, or it'd take another tool to have both.
+                let mut found = Self::Time.read(name, values);
+                if let Some((_, Values::Time(times))) = found.first() {
+                    let parts = time_parts(name, times);
+                    found.extend(parts);
+                }
+                found
+            }
             (Self::Text, Values::Number(all)) => titled("text", as_text(values, all.len())),
             (Self::Text, Values::Time(all)) => titled("text", as_text(values, all.len())),
             (Self::Numbers, Values::Text(texts)) => {
@@ -243,6 +257,42 @@ impl Convert {
 
 /// Numbers further from 1970 than this aren't taken for a time: it's the year 5138.
 const MOST_SECONDS: f64 = 1e11;
+
+/// The days of the week, from the one that 1970 began with.
+const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+
+/// What a part of a time is called, and how to get it.
+type Part = (&'static str, fn(i64) -> i64);
+
+/// The parts of every time as columns of their own. Without hours, minutes and seconds if
+/// there are only dates.
+fn time_parts(name: &str, times: &[Option<i64>]) -> Vec<(String, Values)> {
+    const PARTS: [Part; 6] = [
+        ("year", |t| time::date(t).0),
+        ("month", |t| time::date(t).1),
+        ("day", |t| time::date(t).2),
+        ("hour", |t| t.rem_euclid(86_400) / 3_600),
+        ("minute", |t| t.rem_euclid(3_600) / 60),
+        ("second", |t| t.rem_euclid(60)),
+    ];
+    let has_hours = times.iter().flatten().any(|t| t.rem_euclid(86_400) != 0);
+    let part = |&(title, of): &Part| {
+        let numbers = times.iter().map(|t| t.map(|t| of(t) as f64));
+        (format!("{name} {title}"), Values::Number(numbers.collect()))
+    };
+    let count = if has_hours { PARTS.len() } else { 3 };
+    let mut found: Vec<(String, Values)> = PARTS[..count].iter().map(part).collect();
+    let weekday = |t: &Option<i64>| {
+        t.map_or("", |t| DAYS[t.div_euclid(86_400).rem_euclid(7) as usize])
+            .to_string()
+    };
+    let weekdays: Vec<String> = times.iter().map(weekday).collect();
+    found.insert(
+        3,
+        (format!("{name} weekday"), Values::Text(weekdays.into())),
+    );
+    found
+}
 
 /// Values as they're shown.
 fn as_text(values: &Values, count: usize) -> Values {
@@ -421,6 +471,26 @@ mod tests {
             read(Time, &numbers),
             ["a time: 1970-01-01, 2023-11-14 22:13:20"]
         );
+        let whole = "a time: 2020-03-04 17:30:09, ";
+        let date = [
+            "a year: 2020, ",
+            "a month: 3, ",
+            "a day: 4, ",
+            "a weekday: Wed, ",
+        ];
+        let rest = ["a hour: 17, ", "a minute: 30, ", "a second: 9, "];
+        let parts = read(TimeParts, &text(&["2020-03-04T17:30:09Z", "soon"]));
+        assert_eq!(parts, [&[whole][..], &date, &rest].concat());
+        // Dates alone have no hours, and those before 1970 count too.
+        let days = Values::Time(vec![Some(-86_400), None]);
+        let expected = [
+            "a year: 1969, ",
+            "a month: 12, ",
+            "a day: 31, ",
+            "a weekday: Wed, ",
+        ];
+        assert_eq!(read(TimeParts, &days), expected);
+        assert!(read(TimeParts, &text(&["soon", ""])).is_empty());
         let halves = Values::Number(vec![Some(1.5), None]);
         assert_eq!(read(Int, &halves), ["a int: 2, "]);
         assert_eq!(read(Text, &halves), ["a text: 1.5, "]);

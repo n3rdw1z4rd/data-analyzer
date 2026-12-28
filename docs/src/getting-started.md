@@ -783,6 +783,7 @@ of it is added as new details. The column itself stays as it is.
 | **XY**, **XYZ** | The first two or three numbers, as x, y and z |
 | **RGB**, **RGBA** | Red, green, blue and how opaque it is, and a **color** to choose under **Color by**. Reads `ff8000`, `#ff8000`, `rgb(255, 128, 0)` and `255, 128, 0`. |
 | **TIME** | A date, with or without a time. Also from numbers that count the seconds or milliseconds since 1970. |
+| **TIME PARTS** | The same date, and its **year**, **month**, **day**, **weekday**, **hour**, **minute** and **second**, each as a detail of its own. Hours and what follows are left out if there are only dates. |
 | **TEXT** | Text, so that nodes can be colored by it |
 | **all numbers** | Every number in a text, up to 8 |
 
@@ -799,7 +800,7 @@ detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TI
 - Dates can look like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits. Times with a time zone
   are turned into UTC. For `3/4/2020`, the month comes first, unless other dates in the column only make sense the other
   way around.
-- When you open a CSV file, columns with only dates are read as dates already.
+- When you open a CSV file, columns with only dates are read as dates already. Choose **TIME PARTS** to split those up too.
 - It doesn't work in a network with versions, where each version's file decides which columns there are.
 
 ## The solar system
