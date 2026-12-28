@@ -196,9 +196,7 @@ pub struct App {
     /// Look at the selection once no more is being added to it.
     look_later: bool,
     /// Where dragging a rectangle around nodes began, while that's going on.
-    area: Option<several::Area>,
-    /// Whether dragging in the 3D view selects nodes instead of turning it.
-    selecting: bool,
+    area: Option<egui::Pos2>,
     /// The selected folder, if one is selected instead of a node.
     container: Option<Container>,
     hovered: Option<u32>,
@@ -318,7 +316,6 @@ impl App {
             several: several::Several::default(),
             look_later: false,
             area: None,
-            selecting: false,
             container: None,
             hovered_folder: None,
             hovered: None,

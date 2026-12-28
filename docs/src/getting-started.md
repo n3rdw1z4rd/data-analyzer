@@ -647,7 +647,6 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Click a node, its name, or a row in the table | Select it and highlight its links |
 | Click a folder's name | Select the folder and highlight the links that lead out of it |
 | `Cmd`-click (Mac) or `Ctrl`-click any of those | Add it to the selection, or take it out |
-| `S`, or **Select** beside the cube | Switch dragging from turning the view to selecting |
 | `Cmd`-drag (Mac) or `Ctrl`-drag in the 3D view | Select more nodes by dragging around them |
 | Shift-click a row in the table | Select every row from the last one clicked |
 | Click a column's name | Sort by it; again to reverse |
@@ -680,10 +679,8 @@ Selected nodes and their links show through whatever is in front of them.
 
 ### Select several nodes
 
-Click **Select** beside the cube, or press `S`, and drag around nodes. Hold Shift to add more. Click it again, or
-press `Esc`, to go back to turning the view. This takes nodes behind others too, but none that are hidden or faded.
-
-Without the button, hold `Cmd` (Mac) or `Ctrl` and drag around nodes or click them, to add them. In the table, Shift-click takes every row in between, so you can search,
+Hold `Cmd` (Mac) or `Ctrl` and click nodes, or drag around them. Dragging takes those behind others too, but
+none that are hidden or faded. In the table, Shift-click takes every row in between, so you can search,
 click the first row and Shift-click the last. A folder adds all its files.
 
 The view waits until you let go of the key, then moves to show them all, and turns around their middle.

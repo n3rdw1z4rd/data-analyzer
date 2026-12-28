@@ -71,10 +71,6 @@ fn controls(ui: &mut egui::Ui) {
             "add to the selection, or take out",
         ),
         (
-            "S, or Select beside the cube".into(),
-            "drag around nodes to select them",
-        ),
-        (
             format!("{command}-drag"),
             "add nodes by dragging around them",
         ),

@@ -20,18 +20,6 @@ const MAX_LISTED: usize = 300;
 /// Pinning more than this at once is probably a mistake.
 pub(super) const MAX_PINS: usize = 50;
 
-/// Where the button for selecting is, from the left edge, and its size.
-const BESIDE_CUBE: f32 = 118.0;
-const SELECT: egui::Vec2 = egui::vec2(76.0, 22.0);
-
-/// A rectangle being dragged around nodes.
-#[derive(Clone, Copy)]
-pub(super) struct Area {
-    from: egui::Pos2,
-    /// Whether nodes that were selected before stay so.
-    is_adding: bool,
-}
-
 /// Two or more nodes that are selected together, or none.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Several {
@@ -164,9 +152,8 @@ impl App {
         }
     }
 
-    /// Drag a rectangle around nodes to select them: always while **Select** is on, or
-    /// with Command or Control held to add them. Returns whether that's going on, and
-    /// the view should keep still.
+    /// Drag a rectangle around nodes with Command or Control held to add them. Returns
+    /// whether that's going on, and the view should keep still.
     pub(super) fn drag_area(&mut self, r: &egui::Response, rect: egui::Rect) -> bool {
         let (keys, pressed, now) = r.ctx.input(|i| {
             let p = &i.pointer;
@@ -177,20 +164,16 @@ impl App {
         let is_adding = keys.command || keys.ctrl;
         let is_started = r.drag_started_by(egui::PointerButton::Primary)
             || (keys.ctrl && r.drag_started_by(egui::PointerButton::Secondary));
-        if is_started && (is_adding || self.selecting) {
-            let is_adding = is_adding || keys.shift;
-            self.area = pressed.map(|from| Area { from, is_adding });
+        if is_started && is_adding {
+            self.area = pressed;
         }
-        let (Some(area), Some(to)) = (self.area, now) else {
+        let (Some(from), Some(to)) = (self.area, now) else {
             return self.area.is_some();
         };
         if !r.dragged() {
             self.area = None;
-            let found = self.nodes_in(egui::Rect::from_two_pos(area.from, to), rect);
-            if !area.is_adding {
-                self.choose_nodes(found);
-                self.look_later = true;
-            } else if found.iter().any(|&n| !self.is_chosen(n)) {
+            let found = self.nodes_in(egui::Rect::from_two_pos(from, to), rect);
+            if found.iter().any(|&n| !self.is_chosen(n)) {
                 // Unlike with a click, those that are in already stay.
                 self.choose_more(&found);
             }
@@ -198,26 +181,11 @@ impl App {
         true
     }
 
-    /// The button beside the cube that makes dragging select nodes.
-    pub(super) fn select_button(&mut self, ui: &mut egui::Ui, view: egui::Rect) {
-        let corner = view.left_bottom() + egui::vec2(BESIDE_CUBE, -SELECT.y - 10.0);
-        if !view.contains_rect(egui::Rect::from_min_size(corner, SELECT)) {
-            return;
-        }
-        let button = egui::Button::selectable(self.selecting, "Select").frame_when_inactive(true);
-        let button = ui.place(egui::Rect::from_min_size(corner, SELECT), button);
-        let hint = "Drag around nodes to select them, with Shift to add more (S). \
-                    Click again to go back to turning the view.";
-        if button.on_hover_text(hint).clicked() {
-            self.selecting = !self.selecting;
-        }
-    }
-
     /// The rectangle being dragged.
     pub(super) fn draw_area(&self, painter: &egui::Painter) {
         let pointer = painter.ctx().input(|i| i.pointer.latest_pos());
-        if let (Some(area), Some(to)) = (self.area, pointer) {
-            let area = egui::Rect::from_two_pos(area.from, to);
+        if let (Some(from), Some(to)) = (self.area, pointer) {
+            let area = egui::Rect::from_two_pos(from, to);
             let line = egui::Stroke::new(1.0, egui::Color32::WHITE);
             painter.rect(
                 area,

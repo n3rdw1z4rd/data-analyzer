@@ -120,7 +120,6 @@ impl App {
                 self.point(&painter, &response, rect, input);
             }
             self.view_cube(ui, rect);
-            self.select_button(ui, rect);
             self.draw_area(&painter);
             let card = self.selection_card(ui, rect);
             if self.make_room(rect, card) {
@@ -233,13 +232,8 @@ impl App {
                 // One thing at a time.
                 match self.window.take() {
                     Some(_) => {}
-                    None if self.selecting => self.selecting = false,
                     None => self.clear_selection(),
                 }
-            }
-            // Not with Command held, which saves.
-            if ctx.input(|i| i.key_pressed(egui::Key::S) && i.modifiers.is_none()) {
-                self.selecting = !self.selecting;
             }
         }
     }
