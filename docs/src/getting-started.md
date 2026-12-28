@@ -92,7 +92,7 @@ bo,cy,1.5
 
 Rows that make no sense are left out. Click **to check** in the line at the bottom to see which.
 
-The box **Links in the File** in the [node graph](#filter-with-the-node-graph) shows them. Take it out,
+The box **Links from File** in the [node graph](#filter-with-the-node-graph) shows them. Take it out,
 and only the nodes are left.
 
 The nodes are then laid out: linked nodes pull together, the rest push apart. You can
@@ -148,9 +148,20 @@ SQLite database, so other tools can read it too.
 
 **Unsaved changes** at the bottom, and a dot in the window's title, remind you when there's
 something to save: colors, arrangement, filters, analyses, links you made, pins and so on.
-Looking around, selecting, searching and playing don't count. The app also asks before it closes or
-opens something else. If it has to close without asking, as with `Cmd+Q` on a Mac, it puts your changes
-aside and offers them back at the next start. A crash or a power cut can still lose them.
+Looking around, selecting, searching and playing don't count.
+
+### The last session
+
+The app opens the way you closed it, whether you saved or not. So closing never asks anything.
+
+- **Opening something else** in the app replaces the session. If it isn't saved, the app asks first.
+- **Starting the app with a file**, from the command line, sets an unsaved session aside. Get it back
+  from **File > Unsaved Sessions**. It stays there until you save it, or open it and then choose
+  **Don't save**.
+- **If a project file is newer** than the session, and you had nothing unsaved, the app opens the file.
+- **A crash or a power cut** can still lose changes since the last start: the session is written when the app closes.
+
+For the sample data instead of the last session, start with `--rows 2000`.
 
 ## Look into a codebase
 
@@ -253,7 +264,7 @@ to see how it differs. **More** on a node's card tells in which versions a node 
 
 - From Git it follows the branch you're on. What came in with a merge is one version.
 - A file that was renamed has its history only since then.
-- **Same Detail**, **Points to Another Row** and **time** don't work in a network with versions yet.
+- **Link by Similarity**, **Link by ID or Name** and **time** don't work in a network with versions yet.
 
 **Save** keeps all versions in the `.network` file.
 
@@ -298,7 +309,7 @@ match thousands.
 
 These lines belong to the selected node, and aren't links: they don't affect the layout.
 
-Press **Link every node like this** to do the same for everyone. That puts a **Same Detail** box with your
+Press **Link every node like this** to do the same for everyone. That puts a **Link by Similarity** box with your
 checks in the node graph.
 
 ## Make links
@@ -308,9 +319,9 @@ links go. Choose one under **Add**:
 
 | Box | What it links |
 |---|---|
-| **Links in the File** | What the file links. It's there from the start if the file has any. |
-| **Points to Another Row** | A row to the one it names, like an employee whose `manager` is another row's name, or whose `manager_id` is another row's `id` |
-| **Same Detail** | Nodes with something in common, or nearly: the same city, or dates within a day |
+| **Links from File** | What the file links. It's there from the start if the file has any. |
+| **Link by ID or Name** | A row to the one it names, like an employee whose `manager` is another row's name, or whose `manager_id` is another row's `id` |
+| **Link by Similarity** | Nodes with something in common, or nearly: the same city, or dates within a day |
 | **Rust**, **TypeScript** and other languages | Files in that language to those they import |
 | **Imports** | The same for every language at once |
 | **Changed Together** | Files that the same commits keep changing |
@@ -325,13 +336,13 @@ links go. Choose one under **Add**:
   last, in a weaker color, because they aren't in your data. So do details that a box worked out, with its name
   next to them. The dot in front of each name has the color of its node.
 
-About **Same Detail**:
+About **Link by Similarity**:
 
 - Choose whether nodes have to match on **any** of the details or **all** of them.
 - A million links is the most. For more, choose something rarer, set a smaller distance, or match on **all**.
 - Rare matches make stronger links, so **% of links** in the **Result** box keeps those longest.
 - These links have no direction, so **Dependencies** leaves them out. For something that depends on something else, use
-  **Points to Another Row**.
+  **Link by ID or Name**.
 - **by links** in the **Layout** box then groups nodes by what they share. Usually many nodes have no
   links at all; check **hide … without links** in the **Result** box to leave them out.
 
@@ -340,7 +351,7 @@ they have.
 
 ## Tools are boxes
 
-**Communities**, **Key Nodes**, **Odd Ones Out** and **Dependencies** are boxes in the
+**Communities**, **Key Nodes**, **Anomalies** and **Dependencies** are boxes in the
 [node graph](#filter-with-the-node-graph). Choose one under **Add**, and press **Run**.
 
 - **A tool works on what's wired into it.** Put a filter before it, and only those nodes and the
@@ -398,7 +409,7 @@ from a random sample of nodes, and the list says so.
 
 ## Find the odd ones out
 
-The **Odd Ones Out** box looks for what doesn't fit, and says why.
+The **Anomalies** box looks for what doesn't fit, and says why.
 
 - **Links** between groups that otherwise hardly touch, such as the only link between two
   busy teams.
@@ -445,7 +456,7 @@ or **What it needs** for the reverse. The choice stays on while you go from node
 Click it again to show everything.
 
 This assumes that everything needed is really needed: the app can't tell an optional
-dependency from a vital one. Links from **Same Detail** have no direction, so they're left out.
+dependency from a vital one. Links from **Link by Similarity** have no direction, so they're left out.
 
 ## Filter with the node graph
 
@@ -459,19 +470,19 @@ and passes on others, and shows how many. The network changes as you build.
 | **Filter** | Keeps nodes by name, number of links, any detail, or whether they're selected or pinned. Also gives them a [color and size](#color-and-size). Dates can be a year, a month or a day. |
 | **Folder** | Keeps the files in one folder, and lists all folders to choose from |
 | **Git**, **Mercurial**, **Subversion**, **CVS** | Brings in the [history of the open folder](#look-into-a-codebase) |
-| **Search** | Keeps files with some [text in them](#search-inside-files) |
+| **Search in Files** | Keeps files with some [text in them](#search-inside-files) |
 | **Near Selection** | Keeps the selected node and what's linked to it, and follows as you select others |
-| **Follow Links** | Adds what's linked: anything, what's needed, or what needs it |
+| **Add Linked Nodes** | Adds what's linked: anything, what's needed, or what needs it |
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
-| **Everything Else** | Passes on what didn't come in |
-| **Links in the File**, **Points to Another Row**, **Same Detail**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
+| **Invert** | Passes on what didn't come in |
+| **Links from File**, **Link by ID or Name**, **Link by Similarity**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
 | **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
 | **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
-| **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
+| **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
 
 **Layout**, **4th Axis** and **Result** take any number of wires, and get the nodes of all of them. In other
-boxes a new wire replaces the old one. So does one that brings something where everything came in already. While you drag a wire, it's in front of the
+boxes a new wire replaces the old one. While you drag a wire, it's in front of the
 boxes, and afterward behind them.
 
 **Fit All** brings every box back into view, and so does a double-click on the background.
@@ -530,12 +541,12 @@ settings for the whole network:
 For example, to see what a change to one folder of a repository could reach, apart from tests:
 
 1. **Add > Filter**: `folder`, `is in folder`, `src/engine`.
-2. **Add > Follow Links**: `to what needs it`. Drag the number down to `all the way`.
+2. **Add > Add Linked Nodes**: `to what needs it`. Drag the number down to `all the way`.
 3. **Add > Filter**: check `not`, then `name`, `contains`, `test`.
 
 ### Search inside files
 
-In a repository or folder, press `Cmd+Shift+F` (Mac) or `Ctrl+Shift+F`, or choose **Add > Search**, and type.
+In a repository or folder, press `Cmd+Shift+F` (Mac) or `Ctrl+Shift+F`, or choose **Add > Search in Files**, and type.
 Files with that text pass on, and the others fade.
 
 - **case** makes capitals matter, **word** finds only whole words, and **pattern** takes a
@@ -543,7 +554,7 @@ Files with that text pass on, and the others fade.
 - **not** keeps the files without it. Those that can't be searched are among them.
 - **Show All** lists the lines beside the graph, for files that got through the box. Click one to go to
   its file.
-- It's a box like any other: put a filter before it to search one folder, or **Follow Links** after it
+- It's a box like any other: put a filter before it to search one folder, or **Add Linked Nodes** after it
   to see what uses the files it found. For files with two texts, put two in a row.
 
 Each line is searched by itself, so nothing is found that goes on on the next one. Files that aren't
@@ -569,8 +580,9 @@ a folder's card, chooses that folder in the **Folder** box.
   or drag a wire from a dot and let go over empty space. It goes where you clicked or let go.
 - Right-click a wire and choose **Inject** to put a box into it. On a box, **Inject** puts another right
   after it. What comes after moves along if there isn't room.
-- Lead as many wires into **Result** as you like. It takes the nodes from any of them. A wire
-  straight from everything gives way, since nothing would be left out otherwise.
+- Lead as many wires into **Result** as you like. It takes the nodes from any of them, and
+  no wire replaces another. It says how many there are, since one can run behind other boxes. If one of them brings everything, nothing is left out: take that wire out to
+  see only what the others bring.
 - Other inputs take one wire, so a new one replaces it. For nodes that are in both of two sets, or
   only in one, use **Combine**.
 - A box added or clicked in before a **Result** with several wires takes over all of them.
@@ -693,14 +705,14 @@ The card says how many links they have, between them and to others, and what the
 
 ## Sample data
 
-This is what the app opens with: 2,000 made-up rows, all at random and without links. Links only come
-from boxes, such as [**Same Detail**](#make-links). **File > Generate Sample Data** makes more of them, up to a million. The same
+This is what the app opens with the first time: 2,000 made-up rows, all at random and without links. Links only come
+from boxes, such as [**Link by Similarity**](#make-links). **File > Generate Sample Data** makes more of them, up to a million. The same
 seed always gives the same rows; it starts at 42.
 
 | Column | What's in it |
 |---|---|
 | **id** | 1, 2, 3 and so on |
-| **int1** | Whole numbers from 0 to 1000 |
+| **int1** | Whole numbers from 0 to the number of rows, so each is the **id** of some row, apart from 0. [**Link by ID or Name**](#make-links) can link by it. |
 | **int2** | Whole numbers from -1000 to 1000 |
 | **int3** | Any whole number that fits in 32 bits: about -2.1 to 2.1 billion |
 | **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** box. |
@@ -762,7 +774,7 @@ detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TI
 
 **File > Examples > Solar System** opens it: the Sun, its
 planets and dwarf planets, their moons, and about 3,400 asteroids and other small bodies. Each
-is linked to what it orbits, by a **Points to Another Row** box that reads the column **orbits**. The numbers are from NASA/JPL, by way of
+is linked to what it orbits, by a **Link by ID or Name** box that reads the column **orbits**. The numbers are from NASA/JPL, by way of
 [Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/examples/solar-system/README.md).
 
 Bodies are in the directions where they were on 9 June 2026. **Distances aren't to scale**, or the planets

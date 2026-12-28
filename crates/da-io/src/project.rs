@@ -304,11 +304,23 @@ fn link_span(row: &rusqlite::Row) -> rusqlite::Result<LinkSpan> {
     })
 }
 
-/// Open a saved project.
-pub fn open(path: &Path) -> Result<Project, String> {
+/// Read only the settings of a project, which is fast for one of any size.
+///
+/// # Errors
+/// If it can't be read, or isn't a project.
+pub fn settings(path: &Path) -> Result<BTreeMap<String, String>, String> {
+    let (db, _) = connect(path)?;
+    read_view(&db).map_err(unreadable)
+}
+
+fn unreadable(e: rusqlite::Error) -> String {
+    format!("this isn't a readable project: {e}")
+}
+
+/// Open the database of a project, and see which format it has.
+fn connect(path: &Path) -> Result<(Connection, i32), String> {
     // Without this, SQLite would say only that it can't open the file.
     std::fs::metadata(path).map_err(|e| e.to_string())?;
-    let unreadable = |e: rusqlite::Error| format!("this isn't a readable project: {e}");
     let db =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(unreadable)?;
     let number = |name| db.pragma_query_value(None, name, |row| row.get::<_, i32>(0));
@@ -322,6 +334,18 @@ pub fn open(path: &Path) -> Result<Project, String> {
              {FORMAT_WITH_REPOSITORY}"
         ));
     }
+    Ok((db, format))
+}
+
+fn read_view(db: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
+    let mut query = db.prepare("SELECT name, value FROM view")?;
+    let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    rows.collect()
+}
+
+/// Open a saved project.
+pub fn open(path: &Path) -> Result<Project, String> {
+    let (db, format) = connect(path)?;
     let mut project = read(&db).map_err(unreadable)??;
     if format >= FORMAT_WITH_VERSIONS {
         let names = project.network.names.clone();
@@ -463,12 +487,7 @@ fn read(db: &Connection) -> rusqlite::Result<Result<Project, String>> {
         columns.push(Column { name, values });
     }
 
-    let mut view = BTreeMap::new();
-    let mut query = db.prepare("SELECT name, value FROM view")?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
-        view.insert(row.get(0)?, row.get(1)?);
-    }
+    let view = read_view(db)?;
 
     let network = Graph::new(node_count, links)
         .map_err(|e| e.to_string())

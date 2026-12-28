@@ -52,7 +52,8 @@ Usage: data-analyzer [options] [files]
 A file is a saved .network, a table (.csv, .tsv), a workbook (.xlsx, .xls, .ods), an SQLite
 database (.db, .sqlite), a network from another program (.graphml, .gexf, .json) or a
 Cargo.lock. Several are opened as versions of one network. A folder is opened with
-its files as nodes. Without any, it makes up rows of sample data:
+its files as nodes. Without any, it goes on with the last session. With one of these, it
+makes up rows of sample data:
 
   --rows N          rows to make up (default 2000)
   --seed N          random seed (default 42)
@@ -68,8 +69,8 @@ With one of these, it makes up a network with links instead, to measure speed:
 /// What the command line asked for.
 struct Args {
     files: Vec<PathBuf>,
-    /// The rows to make up without files.
-    sample: Sample,
+    /// The rows to make up instead of files, if that's what was asked for.
+    sample: Option<Sample>,
     /// The network to make up instead, if that's what was asked for.
     planted: Option<Planted>,
     bench: bool,
@@ -80,13 +81,17 @@ impl Args {
     fn planted(&mut self) -> &mut Planted {
         self.planted.get_or_insert_default()
     }
+
+    fn sample(&mut self) -> &mut Sample {
+        self.sample.get_or_insert_default()
+    }
 }
 
 /// `Ok(None)` means help was asked for.
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     let mut out = Args {
         files: Vec::new(),
-        sample: Sample::default(),
+        sample: None,
         planted: None,
         bench: false,
     };
@@ -103,9 +108,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             "--nodes" => out.planted().nodes = small(number()?)?,
             "--links" => out.planted().links = small(number()?)?,
             "--communities" => out.planted().communities = small(number()?)?,
-            "--rows" => out.sample.rows = small(number()?)?,
+            "--rows" => out.sample().rows = small(number()?)?,
             // For whichever of the two it is.
-            "--seed" => out.sample.seed = number()?,
+            "--seed" => out.sample().seed = number()?,
             "--bench" => {
                 out.planted();
                 out.bench = true;
@@ -115,8 +120,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             _ => out.files.push(name.into()),
         }
     }
-    if let Some(planted) = &mut out.planted {
-        planted.seed = out.sample.seed;
+    if let (Some(planted), Some(sample)) = (&mut out.planted, &out.sample) {
+        planted.seed = sample.seed;
     }
     Ok(Some(out))
 }
@@ -189,7 +194,10 @@ mod tests {
         assert!(run(&["--bench"]).unwrap().unwrap().planted.is_some());
         let a = run(&["--rows", "50", "--seed", "3"]).unwrap().unwrap();
         assert!(a.planted.is_none());
-        assert_eq!((a.sample.rows, a.sample.seed), (50, 3));
+        let sample = a.sample.unwrap();
+        assert_eq!((sample.rows, sample.seed), (50, 3));
+        // Then it's up to the last session.
+        assert!(run(&[]).unwrap().unwrap().sample.is_none());
         assert!(run(&["-h"]).unwrap().is_none());
         let files = run(&["1.csv", "2.csv"]).unwrap().unwrap().files;
         assert_eq!(files, ["1.csv", "2.csv"].map(PathBuf::from));

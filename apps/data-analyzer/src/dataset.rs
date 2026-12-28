@@ -113,8 +113,8 @@ pub enum Source {
     /// Read the folder that's open once more, with or without its history.
     // Rust: boxed, because one variant shouldn't make all of them large.
     Again(Box<Again>),
-    /// Open a project that was put aside when the app closed.
-    Rescued(PathBuf),
+    /// Go on with a session that was kept, and whether something in it wasn't saved.
+    Kept(PathBuf, bool),
 }
 
 /// The folder that's open, to be read once more.
@@ -295,7 +295,7 @@ pub struct Dataset {
     pub pins: Pins,
     /// The numbers and times that boxes read out of text.
     pub extracted: Extracted,
-    /// It was put aside when the app closed, and isn't saved yet.
+    /// It's from an earlier session, and something in it isn't saved yet.
     pub rescued: bool,
     /// It was open already, and only read once more.
     pub is_again: bool,
@@ -351,7 +351,9 @@ impl Dataset {
             Source::Generate(planted) => {
                 let made = planted.generate()?;
                 let positions = made.positions.clone();
-                Ok(Self::new("Random Network".into(), made.into(), positions))
+                let mut dataset = Self::new("Random Network".into(), made.into(), positions);
+                dataset.link_by_boxes();
+                Ok(dataset)
             }
             Source::File(path) if path.extension().is_some_and(|e| e == PROJECT) => {
                 let Project {
@@ -394,7 +396,7 @@ impl Dataset {
                 let import = da_io::versions::from_git(path, choice.clone())?;
                 Self::with_history(title_of(path), import, None)
             }
-            Source::Rescued(path) => {
+            Source::Kept(path, is_unsaved) => {
                 let mut dataset = Self::load(&Source::File(path.clone()))?;
                 // As if it had never been closed.
                 dataset.saved_at = dataset.view.get(rescue::FROM).map(PathBuf::from);
@@ -404,7 +406,16 @@ impl Dataset {
                 if let Some(files) = &mut dataset.files {
                     files.set_source(dataset.view.get(rescue::FILES).map(PathBuf::from));
                 }
-                dataset.rescued = true;
+                dataset.in_git = dataset.view.get(rescue::IN_GIT).map(PathBuf::from);
+                dataset.rescued = *is_unsaved;
+                if let Some(project) = dataset.saved_at.as_ref().filter(|_| !is_unsaved) {
+                    if rescue::is_newer(project, path) {
+                        // Changed since, by another window or on another computer.
+                        return Self::load(&Source::File(project.clone()));
+                    }
+                    // If it's gone, this is all there is.
+                    dataset.rescued = !project.exists();
+                }
                 Ok(dataset)
             }
         }
@@ -1407,6 +1418,16 @@ mod tests {
             ..Planted::default()
         };
         Dataset::load(&Source::Generate(planted)).unwrap()
+    }
+
+    #[test]
+    fn a_random_network_has_a_box_for_its_links() {
+        let d = sample(500, 2_000, 10);
+        assert!(
+            d.view["node graph"].contains("Link = \"File\""),
+            "{:?}",
+            d.view
+        );
     }
 
     #[test]

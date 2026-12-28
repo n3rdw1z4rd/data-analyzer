@@ -114,7 +114,7 @@ pub(super) fn title(analysis: Analysis) -> &'static str {
     match analysis {
         Analysis::Communities => "Communities",
         Analysis::KeyNodes => "Key Nodes",
-        Analysis::Odd => "Odd Ones Out",
+        Analysis::Odd => "Anomalies",
         Analysis::Dependencies => "Dependencies",
     }
 }

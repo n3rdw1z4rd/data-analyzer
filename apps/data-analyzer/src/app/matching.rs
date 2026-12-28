@@ -431,7 +431,7 @@ impl App {
             "Link every node like this"
         };
         let button = ui.add_enabled(can.is_ok() && !is_there, egui::Button::new(title));
-        let hint = "Adds a Same Detail box to the node graph, with what's checked here";
+        let hint = "Adds a Link by Similarity box to the node graph, with what's checked here";
         let button = button.on_hover_text(hint);
         if button
             .on_disabled_hover_text(can.err().unwrap_or("A box does that already"))

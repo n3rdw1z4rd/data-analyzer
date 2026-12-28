@@ -1,5 +1,5 @@
 //! Made-up rows to try things on: whole numbers, fractions and text, all at random and
-//! without any links. What to make of them is up to whoever looks.
+//! without any links. One column names other rows, to make links by.
 
 use crate::graph::Graph;
 use crate::hash::purpose;
@@ -9,7 +9,7 @@ use crate::time::{start_of_month, time_stamp};
 use crate::words::Words;
 
 /// A stream of random numbers for each column, so that more rows, or another column,
-/// leave the rest as it was.
+/// leave the rest as it was. Only `int1` goes by how many rows there are.
 const COLUMN: u64 = purpose("sample column");
 /// Most rows that can be asked for.
 pub const MOST_ROWS: u32 = 1_000_000;
@@ -62,7 +62,8 @@ impl Default for Sample {
 impl Sample {
     /// Make up the rows. Their names are numbers from 1. Then come:
     ///
-    /// - `int1`: a whole number from 0 to 1000.
+    /// - `int1`: a whole number from 0 to the number of rows, so nearly always the name of
+    ///   some row. 0 is none.
     /// - `int2`: one from -1000 to 1000.
     /// - `int3`: any that fits in 32 bits, so up to about 2.1 billion either way.
     /// - `float1` to `float3`: -1 to 1, with four decimals.
@@ -78,7 +79,7 @@ impl Sample {
             return Err(format!("there can be 1 to {MOST_ROWS} rows"));
         }
         let mut columns = Vec::new();
-        let int1 = self.numbers(1, |rng| f64::from(rng.below(1_001)));
+        let int1 = self.numbers(1, |rng| f64::from(rng.below(self.rows + 1)));
         let int2 = self.numbers(2, |rng| within(rng, 1_000) as f64);
         // Rust: `as i32` keeps the bits, so the upper half of `u32` becomes negative.
         let int3 = self.numbers(3, |rng| f64::from(rng.next_u32() as i32));
@@ -184,7 +185,7 @@ mod tests {
             match &c.values {
                 Values::Number(numbers) => {
                     let (least, most) = match i {
-                        0 => (0.0, 1_000.0),
+                        0 => (0.0, 2_000.0),
                         1 => (-1_000.0, 1_000.0),
                         2 => (f64::from(i32::MIN), f64::from(i32::MAX)),
                         _ => (-1.0, 1.0),
@@ -259,9 +260,9 @@ mod tests {
         let make = |rows, seed| Sample { rows, seed }.generate().unwrap();
         assert_eq!(make(50, 42), make(50, 42));
         assert_ne!(make(50, 42), make(50, 43));
-        // More rows only add to them.
+        // More rows only add to them, except that `int1` can name those too.
         let (few, more) = (make(50, 42), make(80, 42));
-        for (a, b) in few.columns.iter().zip(&more.columns) {
+        for (a, b) in few.columns.iter().zip(&more.columns).skip(1) {
             assert!((0..50).all(|n| a.values.show(n) == b.values.show(n)));
         }
         assert!(Sample { rows: 0, seed: 1 }.generate().is_err());

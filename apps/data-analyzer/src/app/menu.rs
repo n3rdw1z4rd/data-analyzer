@@ -7,6 +7,7 @@ use super::App;
 use super::analyses::Listed;
 use super::histories;
 use super::several::MAX_PINS;
+use super::unsaved::ago;
 use super::windows::Window;
 use super::work::Tab;
 use crate::dataset::{EXAMPLES, Source};
@@ -56,13 +57,15 @@ enum Item {
     Do(Command),
     /// Files that were opened before.
     Recent,
+    /// Sessions that weren't saved before something else was opened.
+    Unsaved,
     /// What comes with the app.
     Examples,
     Line,
 }
 
 use Command as C;
-use Item::{Do, Examples, Line, Recent};
+use Item::{Do, Examples, Line, Recent, Unsaved};
 
 /// The menus from left to right, and what's in them.
 const MENUS: &[(&str, &[Item])] = &[
@@ -72,6 +75,7 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Open),
             Do(C::OpenFolder),
             Recent,
+            Unsaved,
             Do(C::LoadHistory),
             Line,
             Do(C::Save),
@@ -191,6 +195,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut chosen = None;
         let mut reopen = None;
+        let mut go_on = None;
         let mut example = None;
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, items) in MENUS {
@@ -203,6 +208,7 @@ impl App {
                                 ui.separator();
                             }
                             Recent => self.recent_menu(ui, &mut reopen),
+                            Unsaved => self.unsaved_menu(ui, &mut go_on),
                             Examples => {
                                 ui.add_enabled_ui(!self.busy(), |ui| {
                                     ui.menu_button("Examples", |ui| {
@@ -229,6 +235,9 @@ impl App {
         }
         if let Some(path) = reopen {
             self.load(&ctx, Source::File(path));
+        }
+        if let Some(file) = go_on {
+            self.load(&ctx, Source::Kept(file, true));
         }
         if let Some(source) = example {
             self.load(&ctx, source);
@@ -269,6 +278,29 @@ impl App {
                 ui.separator();
                 if ui.button("Clear This List").clicked() {
                     self.recent.clear();
+                }
+            });
+        });
+    }
+
+    /// Unsaved sessions that were set aside, latest first. Only there if there are any.
+    fn unsaved_menu(&self, ui: &mut egui::Ui, go_on: &mut Option<std::path::PathBuf>) {
+        let ours = self.session.ours.as_ref().map(|k| &k.file);
+        let others = self.session.aside.iter();
+        let others = others.filter(|a| Some(&a.file) != ours && a.file.exists());
+        let others: Vec<_> = others.collect();
+        if others.is_empty() {
+            return;
+        }
+        ui.add_enabled_ui(!self.busy(), |ui| {
+            ui.menu_button("Unsaved Sessions", |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                for aside in others {
+                    let when = aside.at.map_or(String::new(), ago);
+                    let line = egui::Button::new(&aside.title).shortcut_text(when);
+                    if ui.add(line).clicked() {
+                        *go_on = Some(aside.file.clone());
+                    }
                 }
             });
         });
@@ -336,7 +368,7 @@ impl App {
             C::LoadHistory => self.load_history(ctx),
             C::Save => self.save(ctx, false),
             C::SaveAs => self.save(ctx, true),
-            // Asks about unsaved pins first.
+            // Keeps the session first.
             C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             C::Tab(tab) => self.show_tab(tab),
             C::Find => {

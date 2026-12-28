@@ -73,7 +73,7 @@ use crate::key_nodes::Measure;
 use crate::pins::Spot;
 use crate::recent::Recent;
 use crate::repository::{Container, Hidden};
-use crate::rescue;
+use crate::rescue::Kept;
 use crate::sources;
 use crate::table::Table;
 use crate::timeline::Timeline;
@@ -98,8 +98,8 @@ pub struct App {
     unsaved: unsaved::Unsaved,
     /// What waits for an answer about unsaved pins.
     leaving: Option<unsaved::Leaving>,
-    /// Pins were put aside last time, and wait for an answer.
-    offering: bool,
+    /// What's kept between starts.
+    session: unsaved::Session,
     layout: Option<LayoutJob>,
     /// The last thing that went wrong.
     error: Option<String>,
@@ -222,12 +222,12 @@ pub struct App {
 const NAMES_ARE: &str = "names are";
 
 impl App {
-    /// Open with a file or a generated network, and measure drawing speed if
+    /// Open files or something made up, or else the last session. Measure drawing speed if
     /// asked.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         mut files: Vec<PathBuf>,
-        sample: Sample,
+        sample: Option<Sample>,
         planted: Option<Planted>,
         bench: bool,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -254,15 +254,14 @@ impl App {
             ),
             gpu,
             renderer,
-            sample: sample.clone(),
+            sample: sample.clone().unwrap_or_default(),
             loading: None,
             opening: None,
             recent: Recent::load(),
             saving: None,
             unsaved: unsaved::Unsaved::default(),
             leaving: None,
-            // A measurement has nobody to answer.
-            offering: !bench && rescue::file().is_some_and(|f| f.exists()),
+            session: unsaved::Session::default(),
             layout: None,
             error: None,
             message: None,
@@ -330,12 +329,22 @@ impl App {
             quit_after_bench: bench,
             report: None,
         };
-        let source = match files.len() {
-            0 => planted.map_or(Source::Sample(sample), Source::Generate),
-            1 => Source::File(files.remove(0)),
-            _ => Source::Versions(files),
+        let wanted = match files.len() {
+            0 => planted.map(Source::Generate).or(sample.map(Source::Sample)),
+            1 => Some(Source::File(files.remove(0))),
+            _ => Some(Source::Versions(files)),
         };
+        let is_wanted = wanted.is_some();
+        let source = wanted
+            .or_else(Self::last_session)
+            .unwrap_or_else(|| Source::Sample(Sample::default()));
         app.start_loading(&cc.egui_ctx, source);
+        if !bench {
+            if is_wanted {
+                app.set_session_aside();
+            }
+            app.list_sessions();
+        }
         Ok(app)
     }
 
@@ -357,9 +366,14 @@ impl App {
             }
             _ => None,
         };
+        self.session.opening = match &source {
+            Source::Kept(path, _) => Some(path.clone()),
+            _ => None,
+        };
         self.loading = Some(Job::start(ctx, move || {
             Dataset::load(&source).map_err(|e| match &source {
-                Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
+                Source::Kept(..) => format!("Can't open that session: {e}"),
+                Source::File(path) | Source::Table(path, _) => {
                     format!("Can't open {}: {e}", path.display())
                 }
                 Source::Repository(path) => {
@@ -577,8 +591,20 @@ impl App {
         if let Some(result) = self.loading.as_ref().and_then(Job::poll) {
             self.loading = None;
             let opening = self.opening.take();
-            match (result.and_then(|d| self.show(ctx, d)), opening) {
-                (Err(e), _) => self.error = Some(e),
+            let kept = self.session.opening.take();
+            let result = result.and_then(|d| {
+                let is_again = d.is_again;
+                self.show(ctx, d)?;
+                if !is_again {
+                    self.session.ours = kept.clone().map(Kept::new);
+                }
+                Ok(())
+            });
+            match (result, opening) {
+                (Err(e), _) => match kept.filter(|_| self.dataset.is_none()) {
+                    Some(file) => self.give_up_on_session(ctx, &file, &e),
+                    None => self.error = Some(e),
+                },
                 // A measurement isn't somebody's work to come back to.
                 (Ok(()), Some(path)) if !self.quit_after_bench => self.recent.add(&path),
                 _ => {}
@@ -816,7 +842,7 @@ impl App {
 
     /// Open files dropped on the window, and act on keyboard shortcuts.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.busy() || self.leaving.is_some() || self.offering {
+        if self.busy() || self.leaving.is_some() {
             return;
         }
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -935,7 +961,7 @@ impl eframe::App for App {
         }
         self.frames_ms.push_back(dt * 1e3);
 
-        self.guard_closing(&ctx);
+        self.keep_when_closing(&ctx);
         self.receive(&ctx);
         self.receive_links(&ctx);
         self.receive_finding(&ctx);
@@ -1018,7 +1044,6 @@ impl eframe::App for App {
             self.report = None;
         }
         self.ask_to_save(&ctx);
-        self.offer_rescued(&ctx);
         if self.turning || self.bench.is_some() {
             ctx.request_repaint();
         }
@@ -1026,7 +1051,9 @@ impl eframe::App for App {
 
     /// On a Mac, Command+Q gets here without the window being asked to close.
     fn on_exit(&mut self) {
-        self.rescue_changes();
+        if let Err(e) = self.keep_session() {
+            eprintln!("{e}");
+        }
     }
 }
 

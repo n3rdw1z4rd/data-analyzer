@@ -1,14 +1,15 @@
-//! Noticing changes that aren't saved: a reminder at the bottom, a question before
-//! they'd be lost, and a last resort when there's no way to ask.
+//! Noticing changes that aren't saved: a reminder at the bottom, and a question before
+//! something else is opened. Closing needs no question, since the session is kept.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
 
 use super::App;
 use crate::dataset::Source;
-use crate::rescue;
+use crate::rescue::{self, Aside, Kept, Sessions};
 
 /// Look for changes this often at most.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -24,6 +25,19 @@ const PASSING: [&str; 8] = [
     "names",
     "frame selection",
 ];
+
+/// What's kept between starts.
+#[derive(Default)]
+pub(super) struct Session {
+    /// The file that what's open came from, if it's from an earlier session.
+    pub ours: Option<Kept>,
+    /// The one that's being opened.
+    pub opening: Option<PathBuf>,
+    /// Unsaved ones that made room for others.
+    pub aside: Vec<Aside>,
+    /// It's kept already, so there's nothing left to do.
+    is_done: bool,
+}
 
 /// Knows how things were when they were opened or saved.
 #[derive(Default)]
@@ -43,7 +57,7 @@ pub(super) struct Unsaved {
 pub(super) enum Leaving {
     /// Show another network.
     Open(Source),
-    /// Close the app.
+    /// Close the app, though the session couldn't be kept.
     Quit,
 }
 
@@ -66,7 +80,9 @@ impl App {
         self.unsaved.looked = None;
         if let Some(d) = self.dataset.as_mut().filter(|d| d.rescued) {
             d.rescued = false;
-            rescue::discard();
+            if let Some(kept) = self.session.ours.take() {
+                rescue::discard(&kept);
+            }
         }
     }
 
@@ -112,11 +128,16 @@ impl App {
         }
     }
 
-    /// Don't let the window close on unsaved changes.
-    pub(super) fn guard_closing(&mut self, ctx: &egui::Context) {
-        let is_closing = ctx.input(|i| i.viewport().close_requested());
-        if is_closing && self.has_changes() {
+    /// Keep the session when the window closes. Only if that fails is there a question.
+    pub(super) fn keep_when_closing(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if let Err(e) = self.keep_session()
+            && self.has_changes()
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.error = Some(e);
             self.leaving = Some(Leaving::Quit);
         }
     }
@@ -164,56 +185,82 @@ impl App {
         }
     }
 
-    /// Offer what was put aside last time.
-    pub(super) fn offer_rescued(&mut self, ctx: &egui::Context) {
-        if !self.offering || self.loading.is_some() {
+    /// What to open without being told: the last session, if there is one.
+    pub(super) fn last_session() -> Option<Source> {
+        let (file, is_unsaved) = Sessions::find()?.last()?;
+        Some(Source::Kept(file, is_unsaved))
+    }
+
+    /// Something else is opened from the start. Unsaved work of the last session waits in
+    /// the File menu.
+    pub(super) fn set_session_aside(&mut self) {
+        let Some(sessions) = Sessions::find() else {
             return;
-        }
-        let (mut open, mut drop) = (false, false);
-        egui::Modal::new(egui::Id::unique("rescued changes")).show(ctx, |ui| {
-            ui.heading("Get back your changes?");
-            ui.label("The app was closed last time before they were saved.");
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                open = ui.button("Open them").clicked();
-                drop = ui.button("Throw away").clicked();
-            });
-        });
-        if open || drop {
-            self.offering = false;
-        }
-        if drop {
-            rescue::discard();
-        }
-        if let Some(file) = rescue::file().filter(|_| open) {
-            self.start_loading(ctx, Source::Rescued(file));
+        };
+        match sessions.set_aside(None) {
+            Ok(Some(title)) => {
+                let text = format!("{title} wasn't saved. It's in File > Unsaved Sessions.");
+                self.message = Some(text);
+            }
+            Ok(None) => {}
+            Err(e) => self.error = Some(format!("Can't set the last session aside: {e}")),
         }
     }
 
-    /// Put unsaved changes aside. This is the last chance, with no way to ask.
-    pub(super) fn rescue_changes(&self) {
-        let Some(d) = self.dataset.as_ref().filter(|_| self.has_changes()) else {
-            return;
+    /// See which unsaved sessions there are.
+    pub(super) fn list_sessions(&mut self) {
+        self.session.aside = Sessions::find().map_or(Vec::new(), |s| s.aside());
+    }
+
+    /// The last session can't be opened. Start with the sample, and don't try again.
+    pub(super) fn give_up_on_session(&mut self, ctx: &egui::Context, file: &Path, error: &str) {
+        let file = rescue::put_away(file);
+        self.start_loading(ctx, Source::Sample(self.sample.clone()));
+        let place = file.display();
+        self.error = Some(format!(
+            "{error}. Here's the sample instead. The session is still there, in {place}."
+        ));
+    }
+
+    /// Keep everything the way it is, for the next start.
+    pub(super) fn keep_session(&mut self) -> Result<(), String> {
+        // What was only measured isn't somebody's work.
+        if self.quit_after_bench || self.session.is_done {
+            return Ok(());
+        }
+        let Some(d) = &self.dataset else {
+            return Ok(());
         };
-        let Some(file) = rescue::file() else {
-            eprintln!("can't keep unsaved changes: no folder for them");
-            return;
-        };
+        let sessions =
+            Sessions::find().ok_or("Can't keep the session: there's no folder for it")?;
+        let is_unsaved = d.rescued || self.worth_keeping() != self.unsaved.saved;
         let mut view = self.view_to_save();
         let files = d.files.as_ref().and_then(|f| f.source.as_deref());
-        rescue::describe(&mut view, &d.title, d.saved_at.as_deref(), files);
+        let saved_at = d.saved_at.as_deref();
+        rescue::describe(&mut view, &d.title, saved_at, files, d.in_git.as_deref());
         let (network, history) = d.as_saved()();
         let repository = d.files.as_ref().map(|f| &*f.repository);
-        let folder = file.parent().map_or(Ok(()), std::fs::create_dir_all);
-        let result = folder.map_err(|e| e.to_string()).and_then(|()| {
-            let places = &d.places;
+        let kept = sessions.keep(self.session.ours.as_ref(), is_unsaved, |file| {
             let history = history.as_deref();
-            da_io::project::save(&file, &network, places, &view, history, repository)
+            da_io::project::save(file, &network, &d.places, &view, history, repository)
         });
-        if let Err(e) = result {
-            eprintln!("can't keep unsaved changes in {}: {e}", file.display());
-        }
+        self.session.ours = Some(kept.map_err(|e| format!("Can't keep the session: {e}"))?);
+        self.session.is_done = true;
+        Ok(())
     }
+}
+
+/// How long ago something was, roughly.
+pub(super) fn ago(at: SystemTime) -> String {
+    let seconds = at.elapsed().map_or(0, |e| e.as_secs());
+    let (count, unit) = match seconds {
+        0..60 => return "just now".into(),
+        60..3_600 => (seconds / 60, "minute"),
+        3_600..86_400 => (seconds / 3_600, "hour"),
+        _ => (seconds / 86_400, "day"),
+    };
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{s} ago")
 }
 
 #[cfg(test)]
@@ -237,5 +284,14 @@ mod tests {
         assert_eq!(before, view(&moved));
         assert_ne!(before, view(&[("color by", "folder")]));
         assert_ne!(before, view(&[("color by", "area"), ("pin 0", "a")]));
+    }
+
+    #[test]
+    fn says_how_long_ago() {
+        let before = |seconds| ago(SystemTime::now() - Duration::from_secs(seconds));
+        assert_eq!(before(5), "just now");
+        assert_eq!(before(70), "1 minute ago");
+        assert_eq!(before(7_300), "2 hours ago");
+        assert_eq!(before(90_000), "1 day ago");
     }
 }

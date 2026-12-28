@@ -33,9 +33,9 @@ impl Linking {
 /// What a box that makes links is called.
 pub(super) fn title(linker: &Linker) -> &'static str {
     match linker {
-        Linker::File => "Links in the File",
-        Linker::PointsTo(_) => "Points to Another Row",
-        Linker::Same(_) => "Same Detail",
+        Linker::File => "Links from File",
+        Linker::PointsTo(_) => "Link by ID or Name",
+        Linker::Same(_) => "Link by Similarity",
         Linker::Imports => "Imports",
         Linker::Code(name) => {
             let known = language::NAMES.iter().find(|known| *known == name);

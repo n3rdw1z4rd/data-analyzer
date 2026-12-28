@@ -1656,15 +1656,83 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
         (step.clone(), hint)
     });
     let mut steps: Vec<_> = steps.chain(offers).filter(|(s, _)| fits(s)).collect();
-    steps.sort_by_key(|(step, _)| title(step));
+    steps.sort_by_key(|(step, _)| (section(step), title(step)));
     let mut chosen = None;
-    for (step, hint) in steps {
-        if ui.button(title(&step)).on_hover_text(hint).clicked() {
-            chosen = Some(step);
-            ui.close();
+    // Side by side, since there isn't always room for all of them in one column.
+    ui.horizontal_top(|ui| {
+        for column in Section::COLUMNS {
+            let steps = steps.iter().filter(|(s, _)| column.contains(&section(s)));
+            let steps: Vec<_> = steps.collect();
+            if steps.is_empty() {
+                continue;
+            }
+            ui.vertical(|ui| {
+                let mut last = None;
+                for (step, hint) in steps {
+                    let section = section(step);
+                    if last != Some(section) {
+                        if last.is_some() {
+                            ui.add_space(8.0);
+                        }
+                        ui.weak(section.title());
+                        last = Some(section);
+                    }
+                    if ui.button(title(step)).on_hover_text(hint).clicked() {
+                        chosen = Some(step.clone());
+                        ui.close();
+                    }
+                }
+            });
+        }
+    });
+    chosen
+}
+
+/// The parts of the menu, in the order that boxes usually come in a graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Section {
+    Data,
+    Nodes,
+    Links,
+    Patterns,
+    Display,
+}
+
+impl Section {
+    /// Which are above each other, from left to right.
+    const COLUMNS: [&'static [Self]; 3] = [
+        &[Self::Data, Self::Nodes],
+        &[Self::Links],
+        &[Self::Patterns, Self::Display],
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Section::Data => "Data",
+            Section::Nodes => "Choose nodes",
+            Section::Links => "Make links",
+            Section::Patterns => "Find patterns",
+            Section::Display => "Display",
         }
     }
-    chosen
+}
+
+/// Where in the menu a kind of box is.
+fn section(step: &Step) -> Section {
+    match step {
+        Step::Data | Step::Table(_) | Step::History(_) => Section::Data,
+        Step::Where(_)
+        | Step::Folder(_)
+        | Step::Search(_)
+        | Step::These(_)
+        | Step::Near(_)
+        | Step::Grow(_)
+        | Step::Combine(_)
+        | Step::Invert => Section::Nodes,
+        Step::Link(_) => Section::Links,
+        Step::Analyze(_) => Section::Patterns,
+        Step::Layout | Step::FourthAxis | Step::Show(_) => Section::Display,
+    }
 }
 
 /// What a kind of box is called.
@@ -1673,12 +1741,12 @@ fn title(step: &Step) -> &'static str {
         Step::Data => "Data",
         Step::Where(_) => "Filter",
         Step::Folder(_) => "Folder",
-        Step::Search(_) => "Search",
+        Step::Search(_) => "Search in Files",
         Step::These(_) => "Only These",
         Step::Near(_) => "Near Selection",
-        Step::Grow(_) => "Follow Links",
+        Step::Grow(_) => "Add Linked Nodes",
         Step::Combine(_) => "Combine",
-        Step::Invert => "Everything Else",
+        Step::Invert => "Invert",
         Step::Table(_) => "Table",
         Step::Layout => "Layout",
         Step::FourthAxis => "4th Axis",
@@ -1870,7 +1938,13 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     ui.colored_label(ui.visuals().warn_fg_color, problem);
                 }
                 (Some(Ok(count)), Step::Show(_)) => {
-                    ui.weak(format!("{} nodes", with_commas(*count as u64)));
+                    let mut text = format!("{} nodes", with_commas(*count as u64));
+                    let wires = snarl.in_pin(InPinId { node, input: 0 }).remotes.len();
+                    if wires > 1 {
+                        // One can be hidden behind the boxes in between.
+                        text += &format!(" from {wires} wires");
+                    }
+                    ui.weak(text);
                 }
                 _ => {}
             }
@@ -2311,14 +2385,8 @@ fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
     if !filter.would_loop(a, b) {
         let old = snarl.in_pin(to).remotes;
         let step = &snarl[to.node];
-        if matches!(step, Step::Show(_)) || step.is_settings() || old.len() > 1 {
-            // Everything and something is still everything, so that gives way.
-            for old in old {
-                if is_everything(snarl, old) {
-                    snarl.disconnect(old, to);
-                }
-            }
-        } else {
+        let takes_many = matches!(step, Step::Show(_)) || step.is_settings();
+        if !takes_many && old.len() < 2 {
             snarl.drop_inputs(to);
         }
         snarl.connect(from, to);
@@ -2479,10 +2547,11 @@ mod tests {
         let ends = |boxes: &Boxes| -> Vec<(usize, usize)> {
             wires(boxes).iter().map(|w| (w.0, w.1)).collect()
         };
-        // Everything gives way to the first, which makes room for the second.
+        // Every wire stays, even beside one with everything, until someone takes it out.
         let end = input(ids[1]);
         join(&mut boxes.snarl, out(pinned), end);
-        assert_eq!(ends(&boxes), [(3, 1), (0, 2), (0, 3)]);
+        assert_eq!(ends(&boxes), [(0, 1), (3, 1), (0, 2), (0, 3)]);
+        boxes.snarl.disconnect(out(ids[0]), end);
         join(&mut boxes.snarl, out(selected), end);
         join(&mut boxes.snarl, out(selected), end);
         assert_eq!(ends(&boxes), [(2, 1), (3, 1), (0, 2), (0, 3)]);
@@ -2819,17 +2888,33 @@ mod tests {
     }
 
     #[test]
-    fn everything_gives_way_behind_settings_too() {
+    fn results_keep_wires_from_every_kind_of_box() {
         let mut boxes = Boxes::default();
         let ids = to_filter(&boxes.snarl).1;
         let (end, look) = (ids[1], ids[3]);
         assert!(matches!(boxes.snarl[look], Step::Where(_)));
-        let filter = boxes.snarl.insert_node(egui::Pos2::ZERO, Step::Invert);
         let out = |node| OutPinId { node, output: 0 };
         let input = |node| InPinId { node, input: 0 };
-        join(&mut boxes.snarl, out(look), input(filter));
-        join(&mut boxes.snarl, out(filter), input(end));
-        assert_eq!(boxes.snarl.in_pin(input(end)).remotes, [out(filter)]);
+        let mut all = vec![out(look)];
+        for step in [
+            Step::Invert,
+            Step::Table(BTreeMap::new()),
+            Step::Combine(Combine::Both),
+            Step::Analyze(Analysis::Communities),
+            Step::Link(Linker::File),
+            only(Field::Selected),
+        ] {
+            let node = boxes.snarl.insert_node(egui::Pos2::ZERO, step);
+            join(&mut boxes.snarl, out(look), input(node));
+            join(&mut boxes.snarl, out(node), input(end));
+            all.push(out(node));
+        }
+        all.push(out(ids[0]));
+        join(&mut boxes.snarl, out(ids[0]), input(end));
+        let mut there = boxes.snarl.in_pin(input(end)).remotes;
+        there.sort();
+        all.sort();
+        assert_eq!(there, all);
     }
 
     #[test]
