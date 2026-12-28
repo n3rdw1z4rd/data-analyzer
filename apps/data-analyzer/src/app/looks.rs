@@ -88,7 +88,7 @@ pub(super) struct Controls<'a> {
     /// How far to scroll them.
     pub scrolled: egui::Vec2,
     /// Where they were drawn, among the boxes.
-    pub folder_list: Option<egui::Rect>,
+    pub lists: Vec<egui::Rect>,
     /// What the colors of each box mean, and which boxes show all of theirs.
     pub legends: HashMap<NodeId, Vec<Entry>>,
     pub legends_open: HashSet<NodeId>,
@@ -263,7 +263,7 @@ impl Controls<'_> {
         }
     }
 
-    /// Choosing the color and size of the nodes that come in.
+    /// Choosing the color and size of the nodes that pass a filter.
     pub fn appearance(&mut self, ui: &mut egui::Ui, node: NodeId, look: &mut Appearance) {
         let d = self.dataset;
         ui.horizontal(|ui| color_choice(ui, d, &mut look.color));

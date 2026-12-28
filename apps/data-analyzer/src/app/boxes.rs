@@ -1,13 +1,14 @@
 //! The node graph: boxes that filter nodes, and the wires between them. What they mean
 //! is up to [`da_analysis::filter`]; this draws them and applies the result.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use da_analysis::extract::Convert;
 use da_analysis::filter::{
     Analysis, Appearance, ColorBy, Combine, Effect, Field, Filter, Follow, Grow, Outcome, Placed,
-    Search, Show, SizeBy, Start, StartColors, Step, Test, These, Where, Wire, World,
+    Search, Show, SizeBy, Step, Test, These, Where, Wire, World,
 };
 use da_analysis::layers::Toward;
 use da_analysis::linking::Linker;
@@ -26,11 +27,10 @@ use super::linkers;
 use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
 use super::tidy::{snap, tidy};
-use super::values::Reading;
 use super::words::with_commas;
 use super::work::{Tab, any_size};
 use super::{App, scroll_both_ways};
-use super::{details, older, start};
+use super::{details, older};
 use crate::color::{COLORS, Paint};
 use crate::dataset::Dataset;
 use crate::links::{HAS_HISTORY, HAS_LINKS};
@@ -41,12 +41,16 @@ const APART: f32 = 290.0;
 const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
 /// Those with many settings take more.
 const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
+/// Filters also say how nodes look.
+const FILTER_BOX: egui::Vec2 = egui::vec2(400.0, 205.0);
+/// The one with a list of columns.
+const TABLE_BOX: egui::Vec2 = egui::vec2(560.0, 370.0);
 /// The one with a list of folders.
 const FOLDER_BOX: egui::Vec2 = egui::vec2(380.0, 290.0);
 /// Tools list a few results.
 const TOOL_BOX: egui::Vec2 = egui::vec2(345.0, 200.0);
 /// The one that everything begins with.
-const START_BOX: egui::Vec2 = egui::vec2(230.0, 110.0);
+const DATA_BOX: egui::Vec2 = egui::vec2(230.0, 110.0);
 /// Those with a timeline.
 const WIDE_BOX: egui::Vec2 = egui::vec2(545.0, 230.0);
 /// The only sign in a project of boxes for settings, which older ones don't have.
@@ -71,7 +75,7 @@ const FOUND: [(&str, Analysis); 4] = [
     ("layers 0", Analysis::Dependencies),
 ];
 /// How much taller each further test makes a filter.
-const MORE_ROOM: f32 = 100.0;
+const MORE_ROOM: f32 = 75.0;
 /// How far apart the faint lines behind the boxes are. A multiple of the grid that boxes
 /// snap to.
 const GRID_LINES: f32 = 100.0;
@@ -124,8 +128,8 @@ pub(super) struct Boxes {
     fitted_to: egui::Vec2,
     /// Where boxes that are being dragged would be without the grid.
     loose: HashMap<NodeId, egui::Pos2>,
-    /// Where the list of folders is on screen, which scrolls by itself.
-    folder_list: Option<egui::Rect>,
+    /// Where lists in boxes are on screen. Those scroll by themselves.
+    lists: Vec<egui::Rect>,
     /// Where a menu was opened or a wire let go, among the boxes. New boxes go there.
     menu_at: egui::Pos2,
     /// The wire whose menu is open, and where that is on screen.
@@ -220,6 +224,13 @@ impl Pick {
     }
 }
 
+/// Give a filter that replaces another one the same color and size.
+fn keep_look(old: &Step, new: &mut Step) {
+    if let (Step::Where(old), Step::Where(new)) = (old, new) {
+        new.look = old.look.clone();
+    }
+}
+
 /// Everything that outcomes depend on. If it's the same, so are they.
 struct Basis {
     filter: Filter,
@@ -239,10 +250,20 @@ impl Basis {
         Arc::ptr_eq(&self.network, &other.network)
             && Arc::ptr_eq(&self.answers, &other.answers)
             && same_logic(&self.filter, &other.filter)
+            && from_the_top(&self.filter) == from_the_top(&other.filter)
             && self.absent == other.absent
             && (&self.selected, &self.pinned) == (&other.selected, &other.pinned)
             && (self.directed, self.reversed, self.on) == (other.directed, other.reversed, other.on)
     }
+}
+
+/// The boxes from the highest to the lowest. That can decide which of two gives a node its
+/// color.
+fn from_the_top(filter: &Filter) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..filter.boxes.len()).collect();
+    let height = |i: usize| filter.boxes[i].at[1];
+    order.sort_by(|&a, &b| height(a).total_cmp(&height(b)));
+    order
 }
 
 /// Whether two filters do the same, wherever their boxes are.
@@ -282,7 +303,7 @@ impl Boxes {
             fitted: HashMap::new(),
             fitted_to: egui::Vec2::ZERO,
             loose: HashMap::new(),
-            folder_list: None,
+            lists: Vec::new(),
             menu_at: egui::Pos2::ZERO,
             wire_clicked: None,
             offers: Vec::new(),
@@ -290,21 +311,29 @@ impl Boxes {
         }
     }
 
-    /// How the first box for that makes nodes look. Others only change some of them, or go
-    /// over it on purpose, so this is the one for tools to change.
+    /// How the filter that's there only for that makes nodes look. Others change some of them
+    /// on purpose, so this is the one for tools to change. It's added if there is none.
     pub fn first_look(&mut self) -> &mut Appearance {
         let (filter, ids) = self.filter();
         let depths = filter.depths();
-        let is_look = |i: &usize| matches!(filter.boxes[*i].step, Step::Appearance(_));
-        let is_loose = |i: usize| !filter.wires.iter().any(|w| w.to == i);
-        let all = (0..ids.len()).filter(is_look);
-        let first = all.min_by_key(|&i| (is_loose(i), depths[i]));
-        let id = first.map_or_else(
-            || self.add(Step::Appearance(Appearance::first())),
-            |i| ids[i],
-        );
+        let all = filter.boxes.iter().enumerate();
+        let first = all
+            .filter_map(|(i, b)| match &b.step {
+                Step::Where(test) if b.step.is_passing() => Some((i, test.look.is_same())),
+                _ => None,
+            })
+            // Without a wire, it does nothing.
+            .filter(|(i, _)| filter.wires.iter().any(|w| w.to == *i))
+            .min_by_key(|&(i, is_same)| (is_same, depths[i]));
+        let id = match first {
+            Some((i, _)) => ids[i],
+            None => self.add_first(Step::Where(Where {
+                look: Appearance::first(),
+                ..Where::default()
+            })),
+        };
         match &mut self.snarl[id] {
-            Step::Appearance(look) => look,
+            Step::Where(test) => &mut test.look,
             _ => unreachable!("it was found or made as one"),
         }
     }
@@ -316,7 +345,7 @@ impl Boxes {
     }
 
     /// The boxes as they were saved. If they make no sense, the usual ones.
-    pub fn restore(view: &std::collections::BTreeMap<String, String>) -> Self {
+    pub fn restore(view: &BTreeMap<String, String>) -> Self {
         let filter = view.get("node graph").and_then(|text| older::read(text));
         let on = view.get("node graph on").is_none_or(|v| v != "false");
         let filter = filter.filter(|f| f.check().is_ok());
@@ -329,6 +358,9 @@ impl Boxes {
                 let mut boxes = Self::new(filter, on);
                 // Older projects don't say, so leave their boxes alone.
                 boxes.by_hand = view.get(BY_HAND).is_none_or(|v| v != "false");
+                // Unless some became other boxes, which take more room than there was.
+                let is_older = |text: &String| toml::from_str::<Filter>(text).is_err();
+                boxes.by_hand &= !view.get("node graph").is_some_and(is_older);
                 boxes
             }
         };
@@ -338,7 +370,9 @@ impl Boxes {
                 .iter()
                 .rev()
                 .filter(|(key, _)| view.contains_key(*key));
-            found.for_each(|(_, analysis)| boxes.add_first(Step::Analyze(*analysis)));
+            for (_, analysis) in found {
+                boxes.add_first(Step::Analyze(*analysis));
+            }
             boxes.last = boxes.filter().0;
         }
         if view.get("arrangement").is_some_and(|a| a == "axes") {
@@ -350,7 +384,7 @@ impl Boxes {
     }
 
     /// Have a box to choose a folder in, unless a project was saved without.
-    pub fn have_folders(&mut self, view: &std::collections::BTreeMap<String, String>) {
+    pub fn have_folders(&mut self, view: &BTreeMap<String, String>) {
         let is_there = self.snarl.nodes().any(|s| matches!(s, Step::Folder(_)));
         if !is_there && !view.contains_key(HAS_FOLDERS) {
             self.add_first(Step::Folder(String::new()));
@@ -365,28 +399,6 @@ impl Boxes {
             b.color = self.colors.get(id).copied();
         }
         (filter, ids)
-    }
-
-    /// What to call a color in the legend: what the boxes that give it do.
-    pub fn color_name(&self, color: [u8; 3]) -> String {
-        let mut names: Vec<String> = Vec::new();
-        for (id, step) in self.snarl.node_ids() {
-            if let Step::Start(colors) = step {
-                let given = [(colors.selection, "the selection"), (colors.pins, "pins")];
-                let given = given.iter().filter(|(c, _)| *c == Some(color));
-                names.extend(given.map(|(_, name)| name.to_string()));
-                continue;
-            }
-            let gives = match step {
-                Step::Show(Show::Color(given)) => *given == color,
-                step => step.can_color() && self.colors.get(&id) == Some(&color),
-            };
-            let name = describe(step);
-            if gives && !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        names.join(", ")
     }
 
     /// Write down the boxes, unless they're as they always start.
@@ -449,8 +461,11 @@ impl Boxes {
         if !self.on {
             return false;
         }
-        let step = pick.step();
-        self.last_filters().0.iter().any(|&b| self.snarl[b] == step)
+        self.last_filters().0.iter().any(|&b| {
+            let mut step = pick.step();
+            keep_look(&self.snarl[b], &mut step);
+            self.snarl[b] == step
+        })
     }
 
     /// The box for a kind of thing, if there is one and it's in use.
@@ -485,9 +500,10 @@ impl Boxes {
             return;
         }
         self.on = true;
-        let step = pick.step();
+        let mut step = pick.step();
         let (filters, end) = self.last_filters();
         if let Some(&old) = filters.iter().find(|&&b| pick.is_kind(&self.snarl[b])) {
+            keep_look(&self.snarl[old], &mut step);
             self.snarl[old] = step;
             return;
         }
@@ -579,19 +595,15 @@ impl Boxes {
 
     /// Put a box after this one, or before it if nothing comes out of it.
     fn inject_beside(&mut self, node: NodeId, step: Step) {
-        let outputs = match self.snarl.get_node(node) {
-            Some(step) => step.outputs(),
+        let has_output = match self.snarl.get_node(node) {
+            Some(step) => step.has_output(),
             None => return,
         };
-        if outputs == 0 {
+        if has_output {
+            self.inject(OutPinId { node, output: 0 }, None, step);
+        } else {
             self.insert_before(node, step);
-            return;
         }
-        let out = |output| OutPinId { node, output };
-        // The start has several outputs. The first with a wire is the one that matters.
-        let is_used = |&output: &usize| !self.snarl.out_pin(out(output)).remotes.is_empty();
-        let output = (0..outputs).find(is_used).unwrap_or(0);
-        self.inject(out(output), None, step);
     }
 
     /// Do what was chosen from the menu of a box or wire.
@@ -737,13 +749,12 @@ impl Boxes {
         looks
     }
 
-    /// Put a box right after the start, before anything is left out.
-    pub fn add_first(&mut self, step: Step) {
+    /// Put a box right after the data, before anything is left out.
+    pub fn add_first(&mut self, step: Step) -> NodeId {
         let mut boxes = self.snarl.nodes_ids_data();
-        let start = boxes.find(|(_, b)| matches!(b.value, Step::Start(_)));
+        let start = boxes.find(|(_, b)| b.value == Step::Data);
         let Some((mut start, mut at)) = start.map(|(id, b)| (id, b.pos)) else {
-            self.add(step);
-            return;
+            return self.add(step);
         };
         let mut from = OutPinId {
             node: start,
@@ -777,6 +788,7 @@ impl Boxes {
         }
         self.snarl.connect(from, InPinId { node, input: 0 });
         self.fit = true;
+        node
     }
 
     /// What each box for it looks for inside files.
@@ -870,14 +882,18 @@ impl Boxes {
         })
     }
 
-    /// What boxes read out of text, and from which column.
-    pub fn texts_to_read(&self) -> Vec<(Reading, String)> {
-        let texts = self.snarl.nodes().filter_map(|step| match step {
-            Step::Values(name) if !name.is_empty() => Some((Reading::Numbers, name.clone())),
-            Step::Times(name) if !name.is_empty() => Some((Reading::Times, name.clone())),
+    /// Every column that boxes turn into something else, and into what.
+    pub fn conversions(&self) -> Vec<(Convert, String)> {
+        let tables = self.snarl.nodes().filter_map(|step| match step {
+            Step::Table(columns) => Some(columns),
             _ => None,
         });
-        texts.collect()
+        let all = tables.flatten().map(|(name, how)| (*how, name.clone()));
+        let mut all: Vec<_> = all.collect();
+        // Two boxes can do the same.
+        all.sort();
+        all.dedup();
+        all
     }
 
     /// Make room for all that a box can show, if what comes after is too near.
@@ -920,11 +936,9 @@ impl Boxes {
         let mut found = HashSet::new();
         let mut open = vec![node];
         while let Some(node) = open.pop() {
-            for output in 0..self.snarl[node].outputs() {
-                let next = self.snarl.out_pin(OutPinId { node, output }).remotes;
-                let next = next.iter().map(|to| to.node);
-                open.extend(next.filter(|&to| found.insert(to)));
-            }
+            let next = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
+            let next = next.iter().map(|to| to.node);
+            open.extend(next.filter(|&to| found.insert(to)));
         }
         found
     }
@@ -936,7 +950,7 @@ impl Boxes {
         };
         let (step, left) = (&taken.value, taken.pos.x);
         let width = step_width(step);
-        if step.inputs() == 1 && step.outputs() == 1 {
+        if step.inputs() == 1 && step.has_output() {
             let before = self.snarl.in_pin(InPinId { node, input: 0 }).remotes;
             let after = self.snarl.out_pin(OutPinId { node, output: 0 }).remotes;
             if !before.is_empty() {
@@ -977,7 +991,7 @@ impl Boxes {
             _ => None,
         };
         match end {
-            Some(end) if step.inputs() == 1 && step.outputs() == 1 => self.insert_before(end, step),
+            Some(end) if step.inputs() == 1 && step.has_output() => self.insert_before(end, step),
             _ => {
                 let middle = self.to_screen.inverse() * self.canvas.center();
                 self.snarl.insert_node(middle, step)
@@ -994,7 +1008,7 @@ fn to_snarl(filter: &Filter) -> Snarl<Step> {
     for wire in &filter.wires {
         let from = OutPinId {
             node: ids[wire.from],
-            output: wire.output,
+            output: 0,
         };
         let to = InPinId {
             node: ids[wire.to],
@@ -1024,13 +1038,12 @@ fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
         .wires()
         .map(|(from, to)| Wire {
             from: number[&from.node],
-            output: from.output,
             to: number[&to.node],
             input: to.input,
         })
         .collect();
     // They come in any order, which would look like a change.
-    wires.sort_by_key(|w| (w.to, w.input, w.from, w.output));
+    wires.sort_by_key(|w| (w.to, w.input, w.from));
     (Filter { boxes, wires }, ids)
 }
 
@@ -1045,28 +1058,20 @@ impl App {
         let (filter, ids) = self.boxes.filter();
         self.boxes.remember(&filter, looks);
         // Working it all out again takes a moment, so only for what makes a difference.
-        let uses = |start: Start| {
-            filter.boxes.iter().enumerate().any(|(i, b)| match b.step {
-                Step::Start(colors) => {
-                    let color = match start {
-                        Start::Everything => None,
-                        Start::Selection => colors.selection,
-                        Start::Pins => colors.pins,
-                    };
-                    let leaves = |w: &Wire| (w.from, w.output) == (i, start.output());
-                    color.is_some() || filter.wires.iter().any(leaves)
-                }
-                Step::Near(_) => start == Start::Selection,
+        let uses = |field: Field| {
+            filter.boxes.iter().any(|b| match &b.step {
+                Step::Where(test) => test.tests().any(|t| t.field == field),
+                Step::Near(_) => field == Field::Selected,
                 _ => false,
             })
         };
         let basis = Basis {
-            pinned: if uses(Start::Pins) {
+            pinned: if uses(Field::Pinned) {
                 all_pinned
             } else {
                 Vec::new()
             },
-            selected: if uses(Start::Selection) {
+            selected: if uses(Field::Selected) {
                 all_selected
             } else {
                 Vec::new()
@@ -1135,18 +1140,22 @@ impl App {
         let is_all = |nodes: &[bool]| nodes.iter().zip(&basis.absent).all(|(n, a)| n != a);
         let mut wired: HashMap<Analysis, Nodes> = HashMap::new();
         for (b, outcome) in basis.filter.boxes.iter().zip(&outcomes) {
-            if let (Step::Analyze(analysis), Ok(nodes)) = (&b.step, &outcome[0]) {
+            if let (Step::Analyze(analysis), Ok(nodes)) = (&b.step, outcome) {
                 let nodes = (!is_all(nodes)).then(|| nodes.clone());
                 wired.insert(*analysis, nodes);
             }
         }
         let boxes = ids.iter().zip(&basis.filter.boxes).zip(&outcomes);
-        let passed = boxes.filter_map(|((id, b), outcome)| match (&b.step, &outcome[0]) {
+        let passed = boxes.filter_map(|((id, b), outcome)| match (&b.step, outcome) {
             (Step::Search(_), Ok(nodes)) => Some((*id, nodes.clone())),
             _ => None,
         });
         self.boxes.passed = passed.collect();
-        let looks = basis.filter.appearances(&outcomes);
+        let mut looks = basis.filter.looks(&outcomes);
+        if !basis.on {
+            // What's still there is what's for every node.
+            looks.retain(|(_, _, nodes)| is_all(nodes));
+        }
         let (painted, paint) = paint(d, &looks, &ids);
         let sizes = looks
             .iter()
@@ -1162,9 +1171,7 @@ impl App {
         let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
         let effect = effect.unwrap_or_default();
         let count = |nodes: Vec<bool>| nodes.iter().filter(|is_in| **is_in).count();
-        let counts = outcomes
-            .into_iter()
-            .map(|mut o| o.swap_remove(0).map(count));
+        let counts = outcomes.into_iter().map(|o| o.map(count));
         self.boxes.outcomes = ids.into_iter().zip(counts).collect();
         for (id, why) in problems {
             self.boxes.outcomes.insert(id, Err(why));
@@ -1202,11 +1209,7 @@ impl App {
                 if let Some(step) = choose_step(ui, &boxes.offers, |s| can_add(&boxes.snarl, s)) {
                     match step {
                         // Boxes that come after it can use what it reads.
-                        Step::Values(_)
-                        | Step::Times(_)
-                        | Step::Folder(_)
-                        | Step::Link(_)
-                        | Step::History(_) => {
+                        Step::Table(_) | Step::Folder(_) | Step::Link(_) | Step::History(_) => {
                             boxes.add_first(step);
                         }
                         step => {
@@ -1307,11 +1310,6 @@ impl App {
 
         let legends = self.legends();
         let folders = self.folder_box();
-        let started = [
-            self.dataset.as_ref().map_or(0, Dataset::node_count),
-            self.selected_nodes().len(),
-            self.pinned_nodes().len(),
-        ];
         // What was clicked in there may have changed the boxes.
         let (Some(d), boxes) = (&self.dataset, &mut self.boxes) else {
             return;
@@ -1334,14 +1332,10 @@ impl App {
         if fits {
             boxes.prepare_fit();
         }
-        // Scrolling over the list of folders moves that, not all of the boxes.
+        // Scrolling over a list moves that, not all of the boxes.
         let is_over_list = |list: &egui::Rect| ui.rect_contains_pointer(*list);
         let mut scrolled = egui::Vec2::ZERO;
-        if boxes
-            .folder_list
-            .take()
-            .is_some_and(|list| is_over_list(&list))
-        {
+        if std::mem::take(&mut boxes.lists).iter().any(is_over_list) {
             ui.input_mut(|i| scrolled = std::mem::take(&mut i.smooth_scroll_delta));
         }
         // A menu may open here, and new boxes go to this place and not to the menu's. Clicks
@@ -1366,7 +1360,7 @@ impl App {
                 looks: looks.clone(),
                 folders,
                 scrolled,
-                folder_list: None,
+                lists: Vec::new(),
                 wish: None,
                 legends,
                 legends_open: std::mem::take(&mut self.legends_open),
@@ -1389,7 +1383,6 @@ impl App {
             was_placed: false,
             menu_at: boxes.menu_at,
             offers: &boxes.offers,
-            started,
             wire_clicked: None,
             change: None,
             removed: Vec::new(),
@@ -1426,8 +1419,8 @@ impl App {
         let new_choices = viewer.controls.choices;
         self.timeline = viewer.controls.timeline;
         self.legends_open = viewer.controls.legends_open;
-        let list = viewer.controls.folder_list;
-        boxes.folder_list = list.map(|list| boxes.to_screen * list);
+        let lists = viewer.controls.lists.into_iter();
+        boxes.lists = lists.map(|list| boxes.to_screen * list).collect();
 
         boxes.keep_on_grid(&places, ui.input(|i| i.pointer.any_down()));
         // Someone chose where it goes.
@@ -1524,11 +1517,11 @@ impl App {
     }
 }
 
-/// The colors that boxes give, and which boxes those are. `looks` are in the order of the
-/// wires.
+/// The colors that boxes give, and which boxes those are. Later ones of `looks` go over
+/// earlier ones.
 fn paint(
     d: &Dataset,
-    looks: &[(usize, &Appearance, &[bool])],
+    looks: &[(usize, Appearance, &[bool])],
     ids: &[NodeId],
 ) -> (Vec<NodeId>, Paint) {
     let mut painted = Vec::new();
@@ -1545,15 +1538,14 @@ fn paint(
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Layout | Step::Appearance(_) | Step::Search(_) | Step::Values(_) | Step::Times(_) => {
-            TALL_BOX
-        }
+        Step::Layout | Step::Search(_) => TALL_BOX,
         Step::Link(Linker::PointsTo(_) | Linker::Same(_)) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         Step::Folder(_) => FOLDER_BOX,
-        Step::Start(_) => START_BOX,
+        Step::Data => DATA_BOX,
+        Step::Table(_) => TABLE_BOX,
         Step::FourthAxis => WIDE_BOX,
-        Step::Where(test) => BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
+        Step::Where(test) => FILTER_BOX + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => BOX,
     }
 }
@@ -1572,16 +1564,16 @@ fn has(snarl: &Snarl<Step>, step: &Step) -> bool {
 /// what a tool found is kept once, so one box is enough for those.
 fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
     match step {
-        // It has an output for every way to begin.
-        Step::Start(_) => !snarl.nodes().any(|s| matches!(s, Step::Start(_))),
-        Step::Appearance(_) => true,
+        Step::Data => !has(snarl, step),
+        // Each can do something else, once that's chosen.
+        Step::Where(_) | Step::Table(_) => true,
         step => !step.is_passing() || !has(snarl, step),
     }
 }
 
 /// Choose a box to put between others, from a menu inside a menu.
 fn choose_injected(ui: &mut egui::Ui, snarl: &Snarl<Step>, offers: &[Step]) -> Option<Step> {
-    let fits = |s: &Step| s.inputs() > 0 && s.outputs() > 0 && can_add(snarl, s);
+    let fits = |s: &Step| s.inputs() > 0 && s.has_output() && can_add(snarl, s);
     let menu = ui.menu_button("Inject", |ui| choose_step(ui, offers, fits));
     menu.inner.flatten()
 }
@@ -1615,7 +1607,7 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
     let steps = [
         (
             Step::Where(Where::default()),
-            "Keep only nodes with a certain detail",
+            "Keep only nodes with a certain detail, or give them a color and size",
         ),
         (
             Step::Folder(String::new()),
@@ -1633,17 +1625,10 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
         (Step::Combine(Combine::Both), "Make one set of two"),
         (Step::Invert, "Everything that didn't come in"),
         (
-            Step::Values(String::new()),
-            "Read the numbers in text, like x and y from Point(12.5, -3)",
+            Step::Table(BTreeMap::new()),
+            "Every column, to turn into something else: text into x and y, a color or a time",
         ),
-        (
-            Step::Times(String::new()),
-            "Read dates and times in text, like 2022-08-29T06:03:07Z",
-        ),
-        (
-            Step::Start(StartColors::default()),
-            "Begin with everything, the selection or pins",
-        ),
+        (Step::Data, "Everything that's open"),
         (
             Step::Show(Show::Color([255, 215, 74])),
             "Fade, hide or color",
@@ -1655,10 +1640,6 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
         (
             Step::FourthAxis,
             "Play through a detail, such as a date, or through versions",
-        ),
-        (
-            Step::Appearance(Appearance::default()),
-            "The color and size of the nodes that come in",
         ),
     ];
     let tools = Analysis::ALL.map(|a| (Step::Analyze(a), analyses::hint(a)));
@@ -1689,7 +1670,7 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
 /// What a kind of box is called.
 fn title(step: &Step) -> &'static str {
     match step {
-        Step::Start(_) => "Start",
+        Step::Data => "Data",
         Step::Where(_) => "Filter",
         Step::Folder(_) => "Folder",
         Step::Search(_) => "Search",
@@ -1698,41 +1679,13 @@ fn title(step: &Step) -> &'static str {
         Step::Grow(_) => "Follow Links",
         Step::Combine(_) => "Combine",
         Step::Invert => "Everything Else",
-        Step::Values(_) => "To Values",
-        Step::Times(_) => "To Time",
+        Step::Table(_) => "Table",
         Step::Layout => "Layout",
         Step::FourthAxis => "4th Axis",
-        Step::Appearance(_) => "Appearance",
         Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Link(linker) => linkers::title(linker),
         Step::History(system) => histories::title(system),
         Step::Show(_) => "Result",
-    }
-}
-
-/// A few words for a box, to tell it from others of its kind.
-fn describe(step: &Step) -> String {
-    match step {
-        Step::Where(all) => {
-            let one = |test: &Where| {
-                let field = match &test.field {
-                    Field::Name => "name",
-                    Field::Links => "links",
-                    Field::Column(name) => name,
-                };
-                let not = if test.not { "not " } else { "" };
-                format!("{field}: {not}{}", test.value)
-            };
-            let tests: Vec<String> = all.tests().map(one).collect();
-            tests.join(if all.any { " or " } else { " and " })
-        }
-        Step::Search(search) => {
-            let not = if search.not { "without " } else { "" };
-            format!("{not}\"{}\"", search.text)
-        }
-        Step::These(these) => these.what.clone(),
-        Step::Folder(path) if !path.is_empty() => format!("{path}/"),
-        step => title(step).to_lowercase(),
     }
 }
 
@@ -1757,8 +1710,6 @@ struct Viewer<'a> {
     menu_at: egui::Pos2,
     /// Boxes that only make sense for what's open.
     offers: &'a [Step],
-    /// How many nodes each output of the start has.
-    started: [usize; 3],
     /// A wire that was right-clicked.
     wire_clicked: Option<(OutPinId, InPinId)>,
     /// Something chosen from a menu, to do afterward.
@@ -1779,7 +1730,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
     }
 
     fn outputs(&mut self, step: &Step) -> usize {
-        step.outputs()
+        usize::from(step.has_output())
     }
 
     fn show_header(
@@ -1838,15 +1789,19 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
-        if let Step::Start(colors) = &mut snarl[pin.id.node] {
-            return self.start_output(ui, Start::ALL[pin.id.output], colors);
-        }
         if let Some(Ok(count)) = self.outcomes.get(&pin.id.node) {
             self.show_count(ui, *count);
         }
-        let color = self.colors.get(&pin.id.node);
-        match color.filter(|_| snarl[pin.id.node].can_color()) {
-            Some(&[r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
+        let color = match &snarl[pin.id.node] {
+            Step::Where(test) => match test.look.color {
+                ColorBy::Custom(color) => Some(color),
+                _ => None,
+            },
+            step if step.can_color() => self.colors.get(&pin.id.node).copied(),
+            _ => None,
+        };
+        match color {
+            Some([r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
             None => dot(),
         }
     }
@@ -1867,8 +1822,12 @@ impl SnarlViewer<Step> for Viewer<'_> {
             // Boxes grow with what's in them, so nothing has to go on a second line.
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             match &mut snarl[node] {
-                Step::Start(_) => self.controls.start(ui),
-                Step::Where(test) => self.show_tests(ui, test),
+                Step::Data => self.controls.source(ui),
+                Step::Where(test) => {
+                    self.show_tests(ui, test);
+                    ui.separator();
+                    self.controls.appearance(ui, node, &mut test.look);
+                }
                 Step::Folder(path) => self.controls.folders(ui, path),
                 Step::Search(search) => {
                     let passed = self.passed.get(&node);
@@ -1893,12 +1852,10 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Invert => {}
                 Step::Layout => self.controls.layout(ui),
                 Step::FourthAxis => self.controls.fourth_axis(ui),
-                Step::Appearance(look) => self.controls.appearance(ui, node, look),
                 Step::Analyze(analysis) => self.controls.tool(ui, *analysis),
                 Step::Link(linker) => self.controls.linker(ui, linker),
                 Step::History(system) => self.controls.history(ui, system),
-                Step::Values(from) => self.controls.read_text(ui, Reading::Numbers, from),
-                Step::Times(from) => self.controls.read_text(ui, Reading::Times, from),
+                Step::Table(columns) => self.controls.table(ui, columns),
                 Step::Show(show) => {
                     show_result(ui, show);
                     if !matches!(show, Show::Color(_)) {
@@ -1967,7 +1924,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
             }
             AnyPins::In(pins) => {
                 if let Some(step) =
-                    choose_step(ui, self.offers, |s| s.outputs() > 0 && can_add(snarl, s))
+                    choose_step(ui, self.offers, |s| s.has_output() && can_add(snarl, s))
                 {
                     let dot = egui::vec2(room_for(&step).x - FIRST_DOT.x, FIRST_DOT.y);
                     let node = snarl.insert_node(snap(self.menu_at - dot), step);
@@ -2040,36 +1997,8 @@ impl Viewer<'_> {
             .on_hover_text("How many nodes it passes on");
     }
 
-    /// One of the ways to begin: what it's called, how many nodes that is, and a color
-    /// for them.
-    fn start_output(&mut self, ui: &mut egui::Ui, start: Start, colors: &mut StartColors) -> Dot {
-        if start == Start::Pins {
-            let hint = "Lists all pins, with their notes";
-            if ui.small_button("List").on_hover_text(hint).clicked() {
-                self.controls.wish = Some(Wish::List(Listed::Pins));
-            }
-        }
-        ui.label(start::name_of(start));
-        let color = match start {
-            Start::Everything => None,
-            Start::Selection => Some(&mut colors.selection),
-            Start::Pins => Some(&mut colors.pins),
-        };
-        let mut given = None;
-        if let Some(color) = color {
-            // Each needs its own, since both are in the same box.
-            ui.push_id(start.output(), |ui| color_button(ui, color));
-            given = *color;
-        }
-        self.show_count(ui, self.started[start.output()]);
-        match given {
-            Some([r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
-            None => dot(),
-        }
-    }
-
     /// All that a filter box tests.
-    fn show_tests(&self, ui: &mut egui::Ui, test: &mut Where) {
+    fn show_tests(&mut self, ui: &mut egui::Ui, test: &mut Where) {
         self.show_test(ui, test);
         let mut removed = None;
         for (i, other) in test.more.iter_mut().enumerate() {
@@ -2097,11 +2026,13 @@ impl Viewer<'_> {
     }
 
     /// One thing that a filter box tests.
-    fn show_test(&self, ui: &mut egui::Ui, test: &mut Where) {
+    fn show_test(&mut self, ui: &mut egui::Ui, test: &mut Where) {
         let before = test.field.clone();
         let shown = match &test.field {
             Field::Name => "name",
             Field::Links => "links",
+            Field::Selected => "selected",
+            Field::Pinned => "pinned",
             Field::Column(name) => name,
         };
         egui::ComboBox::from_id_salt("field")
@@ -2110,6 +2041,10 @@ impl Viewer<'_> {
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut test.field, Field::Name, "name");
                 ui.selectable_value(&mut test.field, Field::Links, "links");
+                ui.selectable_value(&mut test.field, Field::Selected, "selected")
+                    .on_hover_text("Nodes that are selected, or in the selected folder");
+                ui.selectable_value(&mut test.field, Field::Pinned, "pinned")
+                    .on_hover_text("Nodes that have a pin");
                 let columns = &self.network.columns;
                 let widest = details::widest(columns);
                 for column in columns {
@@ -2159,14 +2094,24 @@ impl Viewer<'_> {
                 first => first,
             };
         }
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut test.not, "not");
-            choice(ui, "test", &mut test.test, choices);
-        });
-        if test.test == Test::Known {
+        if !test.compares() {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut test.not, "not");
+                let hint = "Lists all pins, with their notes";
+                if test.field == Field::Pinned
+                    && ui.small_button("List").on_hover_text(hint).clicked()
+                {
+                    self.controls.wish = Some(Wish::List(Listed::Pins));
+                }
+            });
             return;
         }
         ui.horizontal(|ui| {
+            ui.checkbox(&mut test.not, "not");
+            choice(ui, "test", &mut test.test, choices);
+            if test.test == Test::Known {
+                return;
+            }
             let hint = match values {
                 Some(Values::Time(_)) => "2020-03",
                 Some(Values::Number(_)) => "a number",
@@ -2174,7 +2119,9 @@ impl Viewer<'_> {
                 _ => "text",
             };
             let input = egui::TextEdit::singleline(&mut test.value);
-            ui.add(input.hint_text(hint).desired_width(140.0));
+            // Boxes tell what's in them that there's hardly any room, but they grow.
+            let size = egui::vec2(120.0, ui.spacing().interact_size.y);
+            ui.add_sized(size, input.hint_text(hint));
             if let Some(Values::Text(values)) = values {
                 egui::ComboBox::from_id_salt("values")
                     .selected_text("")
@@ -2349,8 +2296,7 @@ fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
     };
     let before = || snarl.in_pin(input).remotes;
     // Without wires, those pass on everything too.
-    (matches!(step, Step::Start(_)) && from.output == Start::Everything.output())
-        || (step.is_passing() && before().iter().all(|w| is_everything(snarl, *w)))
+    *step == Step::Data || (step.is_passing() && before().iter().all(|w| is_everything(snarl, *w)))
 }
 
 /// Connect two boxes, unless that would go around in a circle. A result takes any number
@@ -2425,7 +2371,7 @@ mod tests {
         boxes.add(Step::Where(Where::default()));
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
         // These have no clear place, so they're left loose.
-        boxes.add(Step::Start(StartColors::default()));
+        boxes.add(Step::Data);
         boxes.add(Step::Show(Show::HideRest));
         boxes.add(Step::Invert);
         assert_eq!(wires(&boxes), [(2, 1, 0), (0, 2, 0)]);
@@ -2505,37 +2451,41 @@ mod tests {
             input: 0,
         };
         let into = |boxes: &Boxes| boxes.snarl.in_pin(input(2)).remotes;
-        join(&mut boxes.snarl, out(0, Start::Pins.output()), input(2));
-        assert_eq!(into(&boxes), [out(0, 2)]);
+        join(&mut boxes.snarl, out(0, 0), input(2));
+        assert_eq!(into(&boxes), [out(0, 0)]);
         join(&mut boxes.snarl, out(2, 0), input(2));
-        assert_eq!(into(&boxes), [out(0, 2)]);
+        assert_eq!(into(&boxes), [out(0, 0)]);
+    }
+
+    /// Keeps what's selected, or what has a pin.
+    fn only(field: Field) -> Step {
+        Step::Where(Where {
+            field,
+            ..Where::default()
+        })
     }
 
     #[test]
     fn results_take_several_wires() {
         let mut boxes = plain();
         let ids = to_filter(&boxes.snarl).1;
-        let out = |start: Start| OutPinId {
-            node: ids[0],
-            output: start.output(),
-        };
-        // Which outputs of the start lead to a box, and which boxes lead to the end.
-        let outputs = |boxes: &Boxes| -> Vec<(usize, usize, usize)> {
-            let filter = to_filter(&boxes.snarl).0;
-            assert_eq!(filter.check(), Ok(()));
-            let wires = filter.wires.iter();
-            wires.map(|w| (w.from, w.output, w.to)).collect()
-        };
-        let end = InPinId {
-            node: ids[1],
-            input: 0,
+        let mut insert = |field| boxes.snarl.insert_node(egui::Pos2::ZERO, only(field));
+        let (selected, pinned) = (insert(Field::Selected), insert(Field::Pinned));
+        let out = |node| OutPinId { node, output: 0 };
+        let input = |node| InPinId { node, input: 0 };
+        for node in [selected, pinned] {
+            join(&mut boxes.snarl, out(ids[0]), input(node));
+        }
+        let ends = |boxes: &Boxes| -> Vec<(usize, usize)> {
+            wires(boxes).iter().map(|w| (w.0, w.1)).collect()
         };
         // Everything gives way to the first, which makes room for the second.
-        join(&mut boxes.snarl, out(Start::Pins), end);
-        assert_eq!(outputs(&boxes), [(0, 2, 1)]);
-        join(&mut boxes.snarl, out(Start::Selection), end);
-        join(&mut boxes.snarl, out(Start::Selection), end);
-        assert_eq!(outputs(&boxes), [(0, 1, 1), (0, 2, 1)]);
+        let end = input(ids[1]);
+        join(&mut boxes.snarl, out(pinned), end);
+        assert_eq!(ends(&boxes), [(3, 1), (0, 2), (0, 3)]);
+        join(&mut boxes.snarl, out(selected), end);
+        join(&mut boxes.snarl, out(selected), end);
+        assert_eq!(ends(&boxes), [(2, 1), (3, 1), (0, 2), (0, 3)]);
         assert_eq!(
             to_filter(&Boxes::restore(&view_of(&boxes)).snarl).0.wires,
             to_filter(&boxes.snarl).0.wires
@@ -2544,7 +2494,7 @@ mod tests {
         // A pick is about all of it, so it takes over both, and gives them back.
         let folder = Pick::Folder("src".into());
         boxes.pick(&folder);
-        assert_eq!(outputs(&boxes), [(2, 0, 1), (0, 1, 2), (0, 2, 2)]);
+        assert_eq!(ends(&boxes), [(4, 1), (0, 2), (0, 3), (2, 4), (3, 4)]);
         assert!(boxes.is_picked(&folder));
         // Without a folder it stays, and lets everything through.
         boxes.pick(&folder);
@@ -2552,7 +2502,7 @@ mod tests {
         let node = boxes.last_filters().0[0];
         assert!(boxes.snarl[node].is_passing());
         boxes.take_out(node);
-        assert_eq!(outputs(&boxes), [(0, 1, 1), (0, 2, 1)]);
+        assert_eq!(ends(&boxes), [(2, 1), (3, 1), (0, 2), (0, 3)]);
     }
 
     #[test]
@@ -2610,7 +2560,11 @@ mod tests {
     #[test]
     fn taking_out_one_branch_leaves_the_other() {
         let mut boxes = plain();
-        boxes.add(Step::Where(Where::default()));
+        // One that keeps everything would give way to the other.
+        boxes.add(Step::Where(Where {
+            value: "a".into(),
+            ..Where::default()
+        }));
         let start = to_filter(&boxes.snarl).1[0];
         let end = to_filter(&boxes.snarl).1[1];
         let other = boxes.snarl.insert_node(egui::Pos2::ZERO, Step::Invert);
@@ -2669,42 +2623,84 @@ mod tests {
     }
 
     #[test]
-    fn several_boxes_can_decide_how_nodes_look() {
-        let mut boxes = Boxes::default();
-        let (color, size) = (ColorBy::Column("kind".into()), SizeBy::Links);
-        boxes.dress(color.clone(), size.clone());
+    fn tools_change_the_filter_that_is_only_for_looks() {
         let looks = |boxes: &Boxes| -> Vec<Appearance> {
             let all = boxes.filter().0.boxes.into_iter();
             all.filter_map(|b| match b.step {
-                Step::Appearance(look) => Some(look),
+                Step::Where(test) => Some(test.look),
                 _ => None,
             })
             .collect()
         };
-        assert_eq!(looks(&boxes), [Appearance { color, size }]);
+        let mut boxes = Boxes::default();
+        let (color, size) = (ColorBy::Column("kind".into()), SizeBy::Links);
+        boxes.dress(color.clone(), size.clone());
+        let dressed = Appearance { color, size };
+        assert_eq!(looks(&boxes), std::slice::from_ref(&dressed));
         // A new one changes nothing yet, and tools go on with the first.
-        boxes.add(Step::Appearance(Appearance::default()));
+        boxes.add(Step::Where(Where::default()));
         boxes.first_look().size = SizeBy::Custom(2.0);
         assert_eq!(looks(&boxes)[0].size, SizeBy::Custom(2.0));
         assert_eq!(looks(&boxes)[1], Appearance::default());
-        // Both a filter and a box for looks can lead to it.
-        let (_, ids) = boxes.filter();
-        let is_look = |id: &NodeId| matches!(boxes.snarl[*id], Step::Appearance(_));
-        let last = *ids.iter().rfind(|id| is_look(id)).unwrap();
-        let to = InPinId {
-            node: last,
-            input: 0,
-        };
-        for _ in 0..2 {
-            let node = boxes
-                .snarl
-                .insert_node(egui::Pos2::ZERO, Step::Folder("a".into()));
-            join(&mut boxes.snarl, OutPinId { node, output: 0 }, to);
-        }
-        assert!(boxes.snarl.in_pin(to).remotes.len() >= 2);
         let opened = Boxes::restore(&view_of(&boxes));
         assert_eq!(looks(&opened), looks(&boxes));
-        assert_eq!(opened.filter().0.wires, boxes.filter().0.wires);
+
+        // One that tests something is for the nodes that pass, so tools get another. It goes
+        // before that one, which keeps its color.
+        let mut boxes = plain();
+        let red = Appearance {
+            color: ColorBy::Custom([255, 0, 0]),
+            size: SizeBy::Same,
+        };
+        boxes.add(Step::Where(Where {
+            field: Field::Selected,
+            look: red.clone(),
+            ..Where::default()
+        }));
+        *boxes.first_look() = dressed.clone();
+        assert_eq!(looks(&boxes), [red, dressed]);
+        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 2, 0), (0, 3, 0)]);
+    }
+
+    #[test]
+    fn picks_keep_the_look_of_their_box() {
+        let community = |name: &str| Pick::Community("found community".into(), name.into());
+        let mut boxes = plain();
+        boxes.pick(&community("a"));
+        let node = boxes.last_filters().0[0];
+        let look = |boxes: &Boxes| match &boxes.snarl[node] {
+            Step::Where(test) => test.look.clone(),
+            _ => panic!("it's a filter"),
+        };
+        if let Step::Where(test) = &mut boxes.snarl[node] {
+            test.look.size = SizeBy::Custom(3.0);
+        }
+        assert!(boxes.is_picked(&community("a")));
+        boxes.pick(&community("b"));
+        assert!(boxes.is_picked(&community("b")));
+        assert_eq!(look(&boxes).size, SizeBy::Custom(3.0));
+    }
+
+    #[test]
+    fn tables_say_what_to_convert_once() {
+        let mut boxes = plain();
+        let table = |all: &[(&str, Convert)]| {
+            Step::Table(
+                all.iter()
+                    .map(|(name, how)| (name.to_string(), *how))
+                    .collect(),
+            )
+        };
+        boxes.add_first(table(&[("a", Convert::Xy), ("b", Convert::Time)]));
+        boxes.add_first(table(&[("a", Convert::Xy), ("b", Convert::Text)]));
+        let expected = [
+            (Convert::Xy, "a".to_string()),
+            (Convert::Time, "b".to_string()),
+            (Convert::Text, "b".to_string()),
+        ];
+        assert_eq!(boxes.conversions(), expected);
+        let again = Boxes::restore(&view_of(&boxes));
+        assert_eq!(again.conversions(), expected);
     }
 
     #[test]
@@ -2760,6 +2756,7 @@ mod tests {
             not: true,
             more: vec![Where::default()],
             any: true,
+            look: Appearance::first(),
         }));
         boxes.add(Step::Grow(Grow {
             along: Follow::NeededBy,
@@ -2792,7 +2789,6 @@ mod tests {
         boxes.changed -= Duration::from_secs(10);
         boxes.colors.insert(ids[2], [1, 2, 3]);
         boxes.remember(&boxes.filter().0, None);
-        assert_eq!(boxes.color_name([1, 2, 3]), "\"log(\"");
         boxes.by_hand = true;
 
         let again = Boxes::restore(&view_of(&boxes));
@@ -2827,7 +2823,7 @@ mod tests {
         let mut boxes = Boxes::default();
         let ids = to_filter(&boxes.snarl).1;
         let (end, look) = (ids[1], ids[3]);
-        assert!(matches!(boxes.snarl[look], Step::Appearance(_)));
+        assert!(matches!(boxes.snarl[look], Step::Where(_)));
         let filter = boxes.snarl.insert_node(egui::Pos2::ZERO, Step::Invert);
         let out = |node| OutPinId { node, output: 0 };
         let input = |node| InPinId { node, input: 0 };
@@ -2844,17 +2840,20 @@ mod tests {
             all.find(|(_, b)| b.value == step).unwrap().1.pos.x
         };
         let gap = |boxes: &Boxes| {
-            let look = Step::Appearance(Appearance::first());
-            at(boxes, look) - at(boxes, Step::Layout)
+            let look = Where {
+                look: Appearance::first(),
+                ..Where::default()
+            };
+            at(boxes, Step::Where(look)) - at(boxes, Step::Layout)
         };
-        let start = at(&boxes, Step::Start(StartColors::default()));
+        let start = at(&boxes, Step::Data);
         boxes.make_room(&Step::Layout);
         let wide = gap(&boxes);
         assert!(wide >= step_width(&Step::Layout));
         // Once is enough, and what comes before stays where it is.
         boxes.make_room(&Step::Layout);
         assert_eq!(gap(&boxes), wide);
-        assert_eq!(at(&boxes, Step::Start(StartColors::default())), start);
+        assert_eq!(at(&boxes, Step::Data), start);
     }
 
     #[test]
@@ -2872,10 +2871,7 @@ mod tests {
     #[test]
     fn one_box_for_each_kind_of_setting() {
         let mut boxes = Boxes::default();
-        assert!(can_add(
-            &boxes.snarl,
-            &Step::Appearance(Appearance::default())
-        ));
+        assert!(can_add(&boxes.snarl, &Step::Where(Where::default())));
         assert!(can_add(&boxes.snarl, &Step::FourthAxis) && can_add(&boxes.snarl, &Step::Invert));
         boxes.add_fourth_axis();
         boxes.add_fourth_axis();

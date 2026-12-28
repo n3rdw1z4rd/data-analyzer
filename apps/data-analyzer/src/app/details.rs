@@ -16,8 +16,16 @@ pub(super) fn widest(columns: &[Column]) -> usize {
     widths.filter(|&w| w <= WIDEST).max().unwrap_or(0)
 }
 
+/// The start of a long name.
+pub(super) fn cut(name: &str, most: usize) -> String {
+    match name.char_indices().nth(most) {
+        Some((end, _)) => format!("{}…", name[..end].trim_end()),
+        None => name.into(),
+    }
+}
+
 /// Text on one line, cut short if it's long.
-fn shorten(text: &str) -> String {
+pub(super) fn shorten(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().take(MOST).collect();
     let line = words.join(" ");
     if line.chars().count() <= MOST {

@@ -45,7 +45,7 @@ impl Controls<'_> {
         }
         let is_text = |values: &Values| matches!(values, Values::Text(_));
         if d.network.columns.iter().all(|c| is_text(&c.values)) {
-            ui.weak("There are no dates or numbers. To Time reads dates in text.");
+            ui.weak("There are no dates or numbers. A Table box reads dates in text.");
         }
         self.earlier(ui);
     }

@@ -168,7 +168,7 @@ impl Dataset {
     pub fn made_by(&self, column: &str) -> Option<&'static str> {
         let found = self.extracted.iter();
         let mut found = found.filter(|(_, made)| made.iter().any(|name| name == column));
-        let read = found.next().map(|((reading, _), _)| reading.title());
+        let read = found.next().map(|_| "Table");
         read.or_else(|| self.maker(column).map(title))
     }
 

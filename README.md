@@ -131,7 +131,7 @@ Boxes link rows with the same value, times or coordinates close together, or an 
 
 ### Filter, color and arrange with a node graph
 
-Keep, combine or fade nodes by any detail. Several **Appearance** boxes can each color and size their own nodes.
+Keep, combine or fade nodes by any detail. Each **Filter** box can color and size the nodes it keeps.
 
 - Compare two parts of the data by coloring each its own way.
 - Put any three columns along x, y and z, or show places on a globe or map.

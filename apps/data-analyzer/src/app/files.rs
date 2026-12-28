@@ -30,6 +30,13 @@ pub(super) struct FolderBox {
 }
 
 impl Controls<'_> {
+    /// Move the list this is in, if the mouse is over it. Boxes would move otherwise.
+    pub fn scroll_list(&self, ui: &egui::Ui) {
+        if ui.rect_contains_pointer(ui.clip_rect()) {
+            ui.scroll_with_delta(self.scrolled);
+        }
+    }
+
     /// Choosing a folder to see only that. `chosen` is its path, or empty for everything.
     pub fn folders(&mut self, ui: &mut egui::Ui, chosen: &mut String) {
         let (Some(files), Some(about)) = (&self.dataset.files, &self.folders) else {
@@ -59,10 +66,10 @@ impl Controls<'_> {
             .max_width(LIST.x)
             .auto_shrink(false)
             .show(ui, |ui| {
-                ui.scroll_with_delta(self.scrolled);
+                self.scroll_list(ui);
                 folder_tree(ui, files, 0, &about.passing, shown, &mut clicked);
             });
-        self.folder_list = Some(list.inner_rect);
+        self.lists.push(list.inner_rect);
         if let Some(folder) = clicked {
             let path = &files.folders[folder].path;
             // The first is everything, and so is the same one again.

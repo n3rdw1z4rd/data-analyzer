@@ -40,14 +40,8 @@ impl App {
             if !d.is_shown(node) || !table.finds(node) {
                 continue;
             }
-            match d.effect.colors.get(node as usize).copied().flatten() {
-                Some(color) if found.given.contains(&color) => {}
-                Some(color) => found.given.push(color),
-                None => {
-                    if let Some(is_left) = found.is_left.get_mut(group) {
-                        *is_left = true;
-                    }
-                }
+            if let Some(is_left) = found.is_left.get_mut(group) {
+                *is_left = true;
             }
         }
         let layers = self.boxes.painted.iter().zip(&self.paint.layers).zip(found);
@@ -58,7 +52,6 @@ impl App {
     /// The legend of one box.
     fn legend(&self, coloring: &Coloring, found: Found) -> Vec<Entry> {
         let mut left: Vec<Entry> = Vec::new();
-        left.extend(found.given.iter().map(|&c| (self.boxes.color_name(c), c)));
         let mut faded = Vec::new();
         let rest = match coloring.by_change {
             true => "the same",
@@ -90,8 +83,6 @@ struct Found {
     is_there: Vec<bool>,
     /// Those that a filter leaves something of.
     is_left: Vec<bool>,
-    /// Colors that other boxes gave to its nodes.
-    given: Vec<[u8; 3]>,
 }
 
 impl Found {
@@ -101,7 +92,6 @@ impl Found {
         Self {
             is_there: none.clone(),
             is_left: none,
-            given: Vec::new(),
         }
     }
 }

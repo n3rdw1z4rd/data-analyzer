@@ -26,7 +26,7 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
   one of its flat corners for a view at an angle. Drag it to orbit.
 - **The Work Panel** has two tabs. **Table** lists the nodes; point at a column's name to see what kind of
   detail it is, and how many are different or missing. **Node Graph** begins with what's open, in the
-  **Start** box, and decides how everything is [arranged, looks](#layout-4th-axis-and-appearance) and is [filtered](#filter-with-the-node-graph), and has
+  **Data** box, and decides how everything is [arranged](#layout-and-4th-axis), [looks](#color-and-size) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#tools-are-boxes) that find things.
   Its **4th Axis** box plays [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with the panel.
@@ -117,13 +117,13 @@ rest of its column becomes missing too, and is listed there.
 With coordinates, nodes go on a globe, and those without any are hidden and counted.
 Without coordinates they're scattered at random, so their places mean nothing yet.
 
-If the app guesses wrong about links or nodes, change **Each row is** in the **Start** box.
+If the app guesses wrong about links or nodes, change **Each row is** in the **Data** box.
 
 ### Workbooks and databases
 
 These can hold several tables, and the app opens one at a time: the one with most rows, not counting
 those with only one or two columns. Choose another under **This sheet** or **This table** in the
-**Start** box. From there on it's a table like any other.
+**Data** box. From there on it's a table like any other.
 
 In a workbook:
 
@@ -160,7 +160,7 @@ file becomes a node, just as it is on your disk. Boxes add the rest:
 - **A box for each language**, such as **Rust** or **TypeScript**, links its files to those they import, include, copy or
   call. They're there from the start. With over four languages, a single **Imports** box does it for all of them.
 - **Git**, **Mercurial**, **Subversion** or **CVS** adds the history: who changed what, and when. Press **Add Git** in
-  the **Start** box, or choose it under **Add**. Then only files that Git keeps are shown, so what was built or
+  the **Data** box, or choose it under **Add**. Then only files that Git keeps are shown, so what was built or
   ignored is gone. Delete the box or its wire to see the folder as it is again.
 - **Changed Together**, under **Add**, joins files that the same commits keep changing, stronger the more often. It
   needs a history. Commits with over 30 files are left out, since they say nothing about which belong together.
@@ -389,7 +389,7 @@ The **Key Nodes** box ranks nodes in three ways, and lists the links that someth
 - **Links:** the same for a single connection between two nodes.
 
 Click a line to go to that node. The node's card then says how much depends on it.
-Nodes are sized by paths afterward; **Size by**, in the **Appearance** box, changes that to links or any
+Nodes are sized by paths afterward; **Size by**, in a **Filter** box, changes that to links or any
 column of numbers.
 
 Only influence looks at the direction and strength of links. The others follow links both
@@ -419,7 +419,7 @@ Select a node and press **Pin** to keep it, with a note on why it matters. Odd l
 their own **Pin** button. If the app knows why something is odd, the note starts with that
 reason, so you keep the evidence even if you later compare other groups.
 
-- **View > Pins and Notes** lists them all, and so does **List** in the **Start** box. Click one to go there.
+- **View > Pins and Notes** lists them all, and so does **List** in a **Filter** box for **pinned**. Click one to go there.
 - In the 3D view they're gold and named, as far as there's room for names.
 - **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
@@ -454,8 +454,9 @@ and passes on others, and shows how many. The network changes as you build.
 
 | Box | What it does |
 |---|---|
-| **Start** | Says what's open, and begins with **Everything**, the **Selection** or the nodes with **Pins**: each has its own dot |
-| **Filter** | Keeps nodes by name, number of links, or any detail. Dates can be a year, a month or a day. |
+| **Data** | Says what's open, and passes on all of it |
+| **Table** | Lists every column, to [turn it into something else](#turn-columns-into-something-else), like text into x and y |
+| **Filter** | Keeps nodes by name, number of links, any detail, or whether they're selected or pinned. Also gives them a [color and size](#color-and-size). Dates can be a year, a month or a day. |
 | **Folder** | Keeps the files in one folder, and lists all folders to choose from |
 | **Git**, **Mercurial**, **Subversion**, **CVS** | Brings in the [history of the open folder](#look-into-a-codebase) |
 | **Search** | Keeps files with some [text in them](#search-inside-files) |
@@ -464,15 +465,12 @@ and passes on others, and shows how many. The network changes as you build.
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Everything Else** | Passes on what didn't come in |
 | **Links in the File**, **Points to Another Row**, **Same Detail**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
-| **To Values** | Reads the [numbers in text](#numbers-in-text), like x and y from `Point(12.5, -3)` |
-| **To Time** | Reads [dates and times in text](#dates-and-times-in-text) |
 | **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
 | **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
-| **Appearance** | The [color and size](#layout-4th-axis-and-appearance) of the nodes wired in |
 | **Communities**, **Key Nodes**, **Odd Ones Out**, **Dependencies** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
 
-**Layout**, **4th Axis**, **Appearance** and **Result** take any number of wires, and get the nodes of all of them. In other
+**Layout**, **4th Axis** and **Result** take any number of wires, and get the nodes of all of them. In other
 boxes a new wire replaces the old one. So does one that brings something where everything came in already. While you drag a wire, it's in front of the
 boxes, and afterward behind them.
 
@@ -489,41 +487,43 @@ Lists of details show the first value next to each name, to tell what's in it.
 "name contains `src/`" **and** "name does not contain `test/`". Click **and** to make it **or**: then one is
 enough. That goes for the whole box, so for a mix of both, use several boxes.
 
-### Color what passes a box
+### Color and size
 
-Boxes that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
-the nodes the box passes on. Its wire gets that color too, and the legend says which box it's from.
-
-- **Several boxes with a color:** a node gets that of the last box it passes along the wires.
-- **Nodes left out further on** still fade or disappear.
-- **To color without leaving anything out**, don't lead the box to **Result**.
-- **No Color** goes back to what **Appearance** says. A color from a ring goes over that.
-
-**Layout**, **4th Axis**, **Appearance** and the tools pass every node on, so they have no ring.
-
-### Layout, 4th Axis and Appearance
-
-A network opens with **Start**, **Layout**, **Appearance** and **Result** in a row.
-
-**Appearance** gives a color and a size to the nodes wired into it, and leaves others alone. Use as many as you like:
+Every **Filter** box says how the nodes it keeps look, and leaves others alone. Without anything to test, it keeps
+all of them, so it can be there just for the looks. A network opens with one like that.
 
 - **Color by** a detail, or choose **custom color** and pick one below it.
 - **Size by** links or a detail, or choose **custom value** and set it below. 1 is the size of nodes without links.
 - **leave as is** keeps what a box before it decided. New boxes begin with that.
-- **If a node goes through several**, the last one along the wires decides. To change only some, put a
-  **Filter** before the second box, and lead both to **Result**.
-- **Tools** like **Communities** change the first one.
+- **Tools** like **Communities** change the filter that tests nothing, and add one if there is none.
 
 It also tells what the colors mean. It shows the main ones until you click **more**. While you
 filter, those with nothing left are faded and come last.
 
-**Layout** and **4th Axis** hold settings for the whole network:
+If several boxes give a node a color or a size, one of them decides:
+
+1. **In a row,** the last one does.
+2. **Side by side,** the one with fewer nodes does. That way the selected node keeps its own color, even if it's
+   also among a thousand others with another.
+3. **With as many nodes,** the lower box in the graph does.
+
+Other boxes that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
+the nodes the box passes on. The same rules go for those.
+
+- **Nodes left out further on** still fade or disappear.
+- **To color without leaving anything out**, don't lead the box to **Result**.
+
+### Layout and 4th Axis
+
+A network opens with **Data**, **Layout**, **Filter** and **Result** in a row. **Layout** and **4th Axis** hold
+settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
 - There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the box back.
 - They follow along when something else changes a setting, like **Dependencies**.
-- **Undo** takes back those changes too. **Use it** only switches the filtering off.
+- **Undo** takes back those changes too. **Use it** switches the filtering off, and the colors that only some
+  nodes get.
 
 ### Filter step by step
 
@@ -676,13 +676,13 @@ The card says how many links they have, between them and to others, and what the
 - **Only these** adds a box to the node graph that fades the rest.
 - **What they need** and **What needs them** follow links from all of them.
 - **Pin all** pins each of them, up to 50.
-- In the node graph, **Start** has a dot for the selection, so a tool or filter works on just those.
+- In the node graph, a **Filter** box for **selected** passes on just those, for a tool or a color.
 
 ## Read the picture
 
 - **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
   Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
-- **Color** is the detail chosen as **Color by** in the **Appearance** box. Its 24 commonest values get a
+- **Color** is the detail chosen as **Color by** in a **Filter** box. Its 24 commonest values get a
   color each; the rest are gray.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
@@ -727,26 +727,36 @@ About half of the rows are close together in time. In every 2,000 rows there are
 
 The other rows are anywhere in those six years.
 
-### Numbers in text
+### Turn columns into something else
 
-A **To Values** box reads the numbers out of text. Add one, and choose **string3**: that makes two new details,
-**string3 x** and **string3 y**. Use them like any other: along an axis, for sizes or in a filter.
+A **Table** box lists every column, with an example of what's in it. Choose what to turn a column into, and what comes
+of it is added as new details. The column itself stays as it is.
 
-- Any text with numbers works, up to 8 in each: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` don't count.
+| Choose | To get |
+|---|---|
+| **INT** | A whole number: the first one in a text, or a number rounded |
+| **FLOAT** | The first number in a text |
+| **XY**, **XYZ** | The first two or three numbers, as x, y and z |
+| **RGB**, **RGBA** | Red, green, blue and how opaque it is, and a **color** to choose under **Color by**. Reads `ff8000`, `#ff8000`, `rgb(255, 128, 0)` and `255, 128, 0`. |
+| **TIME** | A date, with or without a time. Also from numbers that count the seconds or milliseconds since 1970. |
+| **TEXT** | Text, so that nodes can be colored by it |
+| **all numbers** | Every number in a text, up to 8 |
+
+In the sample, choose **XY** for **string3**, which makes **string3 x** and **string3 y**. Use them like any other
+detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TIME**. Then add a **4th Axis** box, choose
+**time_stamp time** there, and press **Play** to see the rows appear one after the other.
+
 - Every row is read, wherever the box is in the graph.
-- If it's all points on Earth, **on a globe** in the **Layout** box works too.
-- The new details go when the box does.
-
-### Dates and times in text
-
-A **To Time** box does the same for dates. Add one and choose **time_stamp**: that makes a new detail,
-**time_stamp time**. Add a **4th Axis** box, choose it there, and press **Play**
-to see the rows appear one after the other. It also works along an axis and in filters.
-
-- It reads dates with or without a time, like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits.
-- Times with a time zone are turned into UTC.
-- For `3/4/2020`, the month comes first, unless other dates in the column only make sense the other way around.
-- When you open a CSV file, columns with only dates are read as dates already, so those don't need the box.
+- The new details go when you choose **as it is**, or take out the box.
+- Point at the names of the new details to see their lowest and highest values.
+- For two things from the same column, add another **Table** box.
+- Numbers can be anywhere in the text: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` only count as colors.
+- If **XY** gives points on Earth, **on a globe** in the **Layout** box works too.
+- Dates can look like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits. Times with a time zone
+  are turned into UTC. For `3/4/2020`, the month comes first, unless other dates in the column only make sense the other
+  way around.
+- When you open a CSV file, columns with only dates are read as dates already.
+- It doesn't work in a network with versions, where each version's file decides which columns there are.
 
 ## The solar system
 

@@ -9,7 +9,7 @@ use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::extract;
 use da_analysis::filter::{
-    Appearance, ColorBy, Effect, Filter, Placed, Show, SizeBy, StartColors, Step, Wire,
+    Appearance, ColorBy, Effect, Filter, Placed, Show, SizeBy, Step, Where, Wire,
 };
 use da_analysis::folders::{self, Folder};
 use da_analysis::linking::{Linker, Own, Part as LinkPart, PointsTo};
@@ -49,14 +49,17 @@ const LANDMARKS: usize = 40;
 
 /// The usual boxes with room for the axes.
 fn boxes_with_axes() -> Filter {
+    let look = Where {
+        look: Appearance::first(),
+        ..Where::default()
+    };
     let steps = [
-        (0.0, Step::Start(StartColors::default())),
+        (0.0, Step::Data),
         (240.0, Step::Layout),
-        (625.0, Step::Appearance(Appearance::first())),
+        (625.0, Step::Where(look)),
         (1010.0, Step::Show(Show::FadeRest)),
     ];
     let wires = (1..steps.len()).map(|to| Wire {
-        output: 0,
         from: to - 1,
         to,
         input: 0,

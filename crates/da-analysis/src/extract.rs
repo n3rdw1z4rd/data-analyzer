@@ -1,5 +1,7 @@
 //! Reads numbers and times out of text, such as x and y from `Point(12.5, -3)`.
 
+use serde::{Deserialize, Serialize};
+
 use da_core::time::{self, DateOrder};
 use da_core::{Values, Words};
 
@@ -110,6 +112,202 @@ pub fn titles(name: &str, count: usize) -> Vec<String> {
     (0..count).map(title).collect()
 }
 
+/// What a column can be turned into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Convert {
+    /// A whole number: the first in a text, or a number rounded.
+    Int,
+    /// The first number in a text.
+    Float,
+    /// Two numbers.
+    Xy,
+    /// Three numbers.
+    Xyz,
+    /// Red, green and blue, and a color that nodes can have.
+    Rgb,
+    /// The same, and how opaque it is.
+    Rgba,
+    /// A date, with or without a time.
+    Time,
+    /// Text, so that nodes can be colored by it.
+    Text,
+    /// Every number there is.
+    Numbers,
+}
+
+impl Convert {
+    /// All of them.
+    pub const ALL: [Self; 9] = [
+        Self::Int,
+        Self::Float,
+        Self::Xy,
+        Self::Xyz,
+        Self::Rgb,
+        Self::Rgba,
+        Self::Time,
+        Self::Text,
+        Self::Numbers,
+    ];
+
+    /// What makes sense for these values.
+    pub fn choices(values: &Values) -> &'static [Self] {
+        use Convert::*;
+        match values {
+            Values::Text(_) => &[Int, Float, Xy, Xyz, Rgb, Rgba, Time, Numbers],
+            Values::Number(_) => &[Int, Text, Time],
+            Values::Time(_) => &[Text],
+        }
+    }
+
+    /// What to call it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Int => "INT",
+            Self::Float => "FLOAT",
+            Self::Xy => "XY",
+            Self::Xyz => "XYZ",
+            Self::Rgb => "RGB",
+            Self::Rgba => "RGBA",
+            Self::Time => "TIME",
+            Self::Text => "TEXT",
+            Self::Numbers => "all numbers",
+        }
+    }
+
+    /// The new columns, and what they're called, from one with this name. Empty if there's
+    /// nothing like that in it.
+    pub fn read(self, name: &str, values: &Values) -> Vec<(String, Values)> {
+        if !Self::choices(values).contains(&self) {
+            return Vec::new();
+        }
+        let titled = |title: &str, values| vec![(format!("{name} {title}"), values)];
+        let first = |change: fn(f64) -> f64| {
+            let numbers = match values {
+                Values::Number(numbers) => numbers.clone(),
+                Values::Text(texts) => match columns(texts).into_iter().next() {
+                    Some(Values::Number(numbers)) => numbers,
+                    _ => Vec::new(),
+                },
+                Values::Time(_) => Vec::new(),
+            };
+            Values::Number(numbers.into_iter().map(|n| n.map(change)).collect())
+        };
+        // The first few numbers, if any text has that many.
+        let several = |count: usize| match values {
+            Values::Text(texts) => {
+                let mut found = columns(texts);
+                found.truncate(count);
+                let is_enough = found.len() == count;
+                let titles = titles(name, count).into_iter();
+                titles.zip(found).filter(|_| is_enough).collect()
+            }
+            _ => Vec::new(),
+        };
+        let found = match (self, values) {
+            (Self::Int, _) => titled("int", first(f64::round)),
+            (Self::Float, _) => titled("float", first(|n| n)),
+            (Self::Xy, _) => several(2),
+            (Self::Xyz, _) => several(3),
+            (Self::Rgb, Values::Text(texts)) => colors(name, texts, 3),
+            (Self::Rgba, Values::Text(texts)) => colors(name, texts, 4),
+            (Self::Time, Values::Text(texts)) => titled("time", times(texts)),
+            (Self::Time, Values::Number(numbers)) => {
+                // Seconds since 1970 have 10 digits these days, and milliseconds 13.
+                let read = |n: f64| if n.abs() >= 1e11 { n / 1e3 } else { n };
+                let read = |n: &Option<f64>| {
+                    let seconds = n.map(read).filter(|n| n.abs() < MOST_SECONDS);
+                    seconds.map(|n| n.floor() as i64)
+                };
+                titled("time", Values::Time(numbers.iter().map(read).collect()))
+            }
+            (Self::Text, Values::Number(all)) => titled("text", as_text(values, all.len())),
+            (Self::Text, Values::Time(all)) => titled("text", as_text(values, all.len())),
+            (Self::Numbers, Values::Text(texts)) => {
+                let found = columns(texts);
+                titles(name, found.len()).into_iter().zip(found).collect()
+            }
+            _ => Vec::new(),
+        };
+        let is_known = |values: &Values| match values {
+            Values::Text(texts) => texts.different().iter().any(|t| !t.is_empty()),
+            Values::Number(all) => all.iter().any(Option::is_some),
+            Values::Time(all) => all.iter().any(Option::is_some),
+        };
+        match found.iter().any(|(_, values)| is_known(values)) {
+            true => found,
+            false => Vec::new(),
+        }
+    }
+}
+
+/// Numbers further from 1970 than this aren't taken for a time: it's the year 5138.
+const MOST_SECONDS: f64 = 1e11;
+
+/// Values as they're shown.
+fn as_text(values: &Values, count: usize) -> Values {
+    let all: Vec<String> = (0..count as u32).map(|n| values.show(n)).collect();
+    Values::Text(all.into())
+}
+
+/// Red, green and blue as columns, how opaque it is if `parts` is 4, and the color as six
+/// hexadecimal digits, which nodes can be colored by.
+fn colors(name: &str, texts: &Words, parts: usize) -> Vec<(String, Values)> {
+    let read: Vec<Option<Vec<f64>>> = texts
+        .different()
+        .iter()
+        .map(|text| {
+            let mut found = hexadecimal(text).unwrap_or_else(|| numbers(text));
+            if parts == 4 && found.len() == 3 && hexadecimal(text).is_some() {
+                // Six digits don't say how opaque it is, which means entirely.
+                found.push(255.0);
+            }
+            (found.len() >= parts).then(|| found[..parts].to_vec())
+        })
+        .collect();
+    // Some write them from 0 to 1 instead of 255.
+    let most = read.iter().flatten().flat_map(|c| &c[..3]);
+    let scale = match most.copied().fold(0.0, f64::max) <= 1.0 {
+        true => 255.0,
+        false => 1.0,
+    };
+    let written: Vec<String> = read
+        .iter()
+        .map(|color| match color {
+            // Rust: `as u8` keeps within 0 and 255.
+            Some(c) => c[..3]
+                .iter()
+                .map(|part| format!("{:02x}", (part * scale).round() as u8))
+                .collect(),
+            None => String::new(),
+        })
+        .collect();
+    let places = || texts.places().iter().map(|&p| p as usize);
+    let part = |i: usize| {
+        let values = places().map(|p| read[p].as_ref().map(|c| c[i]));
+        (
+            format!("{name} {}", ["r", "g", "b", "a"][i]),
+            Values::Number(values.collect()),
+        )
+    };
+    let mut found: Vec<(String, Values)> = (0..parts).map(part).collect();
+    let written: Vec<String> = places().map(|p| written[p].clone()).collect();
+    found.push((format!("{name} color"), Values::Text(written.into())));
+    found
+}
+
+/// Red, green, blue and perhaps how opaque it is, from something like `#ff8000`.
+fn hexadecimal(text: &str) -> Option<Vec<f64>> {
+    let digits = text.trim().trim_start_matches('#');
+    let is_hexadecimal = digits.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_hexadecimal || !matches!(digits.len(), 6 | 8) {
+        return None;
+    }
+    let part = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
+    let parts = (0..digits.len()).step_by(2).map(part);
+    parts.map(|p| p.map(f64::from)).collect()
+}
+
 /// Whether a column has places on Earth, as `Point(longitude, latitude)`.
 pub fn has_points(texts: &Words) -> bool {
     let mut known = texts
@@ -187,6 +385,50 @@ mod tests {
         // One date that only makes sense one way decides about the others.
         assert_eq!(read(&["3/4/2020", "31/1/2020"])[0], "2020-04-03");
         assert_eq!(read(&["3/4/2020"])[0], "2020-03-04");
+    }
+
+    #[test]
+    fn converts_columns() {
+        let text = |texts: &[&str]| Values::Text(texts.iter().collect());
+        // The new columns, with the values of the first two rows.
+        let read = |how: Convert, values: &Values| -> Vec<String> {
+            let line = |(name, values): (String, Values)| {
+                format!("{name}: {}, {}", values.show(0), values.show(1))
+            };
+            how.read("a", values).into_iter().map(line).collect()
+        };
+        use Convert::*;
+        let points = text(&["Point(1.5, -2)", ""]);
+        assert_eq!(read(Xy, &points), ["a x: 1.5, ", "a y: -2, "]);
+        assert!(read(Xyz, &points).is_empty(), "there's no z");
+        assert_eq!(read(Int, &points), ["a int: 2, "]);
+        assert_eq!(read(Float, &points), ["a float: 1.5, "]);
+        assert_eq!(read(Xyz, &text(&["1 2 3 4", "5"])).len(), 3);
+
+        let color = ["a r: 255, 10", "a g: 128, 20", "a b: 0, 30"];
+        let rgb = read(Rgb, &text(&["#ff8000", "rgb(10, 20, 30)"]));
+        assert_eq!(rgb[..3], color);
+        assert_eq!(rgb[3], "a color: ff8000, 0a141e");
+        let rgba = read(Rgba, &text(&["ff800080", "rgba(0, 0, 255, 0.5)"]));
+        assert_eq!(rgba[3..], ["a a: 128, 0.5", "a color: ff8000, 0000ff"]);
+        let opaque = read(Rgba, &text(&["ff8000", "ff800000"]));
+        assert_eq!(opaque[3], "a a: 255, 0");
+        let small = read(Rgb, &text(&["1, 0.5, 0", "x"]));
+        assert_eq!(small[3], "a color: ff8000, ");
+
+        let numbers = Values::Number(vec![Some(0.0), Some(1_700_000_000_000.0)]);
+        assert_eq!(
+            read(Time, &numbers),
+            ["a time: 1970-01-01, 2023-11-14 22:13:20"]
+        );
+        let halves = Values::Number(vec![Some(1.5), None]);
+        assert_eq!(read(Int, &halves), ["a int: 2, "]);
+        assert_eq!(read(Text, &halves), ["a text: 1.5, "]);
+        // Nothing like that in it, or no sense in it.
+        assert!(read(Rgb, &text(&["red", ""])).is_empty());
+        assert!(read(Time, &text(&["soon", ""])).is_empty());
+        assert!(read(Xy, &halves).is_empty());
+        assert!(read(Text, &points).is_empty());
     }
 
     #[test]

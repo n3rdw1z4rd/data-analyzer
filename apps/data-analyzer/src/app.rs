@@ -43,7 +43,7 @@ mod panel;
 mod pins;
 mod searching;
 mod several;
-mod start;
+mod source;
 mod tidy;
 mod unsaved;
 pub mod values;
@@ -762,7 +762,7 @@ impl App {
     /// The color a node has now.
     fn color_of(&self, node: u32) -> [u8; 3] {
         match (&self.dataset, &self.table) {
-            (Some(d), Some(table)) => color_of(d, &self.paint, table, node),
+            (Some(_), Some(table)) => color_of(&self.paint, table, node),
             _ => FADED,
         }
     }
@@ -843,7 +843,7 @@ impl App {
         };
         // Only nodes that aren't faded have a row.
         let paint = &self.paint;
-        let color_of = |node: u32| given_color(d, paint, node);
+        let color_of = |node: u32| paint.of(node);
         let events = table.show(ui, &d.network, selected, &about, color_of, |ui, more| {
             work.bar(ui, more);
         });
@@ -864,17 +864,11 @@ impl App {
 }
 
 /// A node's color, unless a search or the node graph fades it.
-fn color_of(dataset: &Dataset, paint: &Paint, table: &Table, node: u32) -> [u8; 3] {
+fn color_of(paint: &Paint, table: &Table, node: u32) -> [u8; 3] {
     match table.finds(node) {
-        true => given_color(dataset, paint, node),
+        true => paint.of(node),
         false => FADED,
     }
-}
-
-/// The color a box gives a node, or else the one that the legend explains.
-fn given_color(dataset: &Dataset, paint: &Paint, node: u32) -> [u8; 3] {
-    let given = dataset.effect.colors.get(node as usize).copied().flatten();
-    given.unwrap_or_else(|| paint.of(node))
 }
 
 /// How each node looks: its size, its color unless a search fades it, and a mark if
@@ -888,7 +882,7 @@ fn styles(
 ) -> Vec<NodeStyle> {
     let is_shown = |node: u32| dataset.is_shown(node) && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
-        let [r, g, b] = color_of(dataset, paint, table, node);
+        let [r, g, b] = color_of(paint, table, node);
         let alpha = match is_shown(node) {
             // No opacity hides it, and its links with it.
             false => 0,
