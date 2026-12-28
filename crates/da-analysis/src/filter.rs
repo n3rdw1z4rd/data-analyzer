@@ -72,7 +72,7 @@ pub enum Step {
     /// Keep only files in this folder, or in folders inside it. Empty lets everything
     /// through.
     Folder(String),
-    /// Keep only nodes with a certain detail, and decide how those look.
+    /// Keep only nodes with a certain detail.
     Where(Where),
     /// Keep only files with some text in them.
     Search(Search),
@@ -95,6 +95,8 @@ pub enum Step {
     /// Where the app shows what to play through, such as time. Nodes just pass through.
     #[serde(rename = "Axes")]
     FourthAxis,
+    /// Decide how the nodes look that come in. They all pass through.
+    Appearance(Appearance),
     /// Where the app looks for something among the nodes, and says what it found. They
     /// just pass through, with what was found as new details.
     Analyze(Analysis),
@@ -134,7 +136,7 @@ impl Analysis {
     ];
 }
 
-/// How the nodes that pass a filter look.
+/// How nodes look.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -189,7 +191,7 @@ pub enum SizeBy {
     Custom(f32),
 }
 
-/// A test that nodes have to pass, and how they look then.
+/// A test that nodes have to pass.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Where {
     /// What's tested.
@@ -206,9 +208,6 @@ pub struct Where {
     /// With more tests: passing one of them is enough.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub any: bool,
-    /// How the nodes that pass look. Doesn't count for those in `more`.
-    #[serde(default, skip_serializing_if = "Appearance::is_same")]
-    pub look: Appearance,
 }
 
 /// Something known about each node.
@@ -364,10 +363,15 @@ impl Step {
         matches!(self, Self::Layout | Self::FourthAxis)
     }
 
+    /// Whether one input takes any number of wires, for the nodes of all of them.
+    pub fn takes_many(&self) -> bool {
+        matches!(self, Self::Show(_) | Self::Appearance(_)) || self.is_settings()
+    }
+
     /// Whether everything that comes in goes out again.
     pub fn is_passing(&self) -> bool {
         match self {
-            Self::Analyze(_) | Self::Table(_) => true,
+            Self::Analyze(_) | Self::Table(_) | Self::Appearance(_) => true,
             Self::Link(_) | Self::History(_) => true,
             Self::Where(test) => test.tests().all(Where::is_open),
             Self::Folder(path) => path.is_empty(),
@@ -376,7 +380,7 @@ impl Step {
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
-    /// them a color. Filters have more to choose from, whatever they let through.
+    /// them a color. Filters only filter: a box after them says how nodes look.
     pub fn can_color(&self) -> bool {
         let has_own = matches!(self, Self::Data | Self::Where(_) | Self::Show(_));
         !has_own && !self.is_passing()
@@ -420,7 +424,6 @@ impl Default for Where {
             not: false,
             more: Vec::new(),
             any: false,
-            look: Appearance::default(),
         }
     }
 }
@@ -467,11 +470,8 @@ impl Filter {
             }
         }
         let arrange = self.boxes.len();
-        let look = Where {
-            look: Appearance::first(),
-            ..Where::default()
-        };
-        for (step, right) in [(Step::Layout, 240.0), (Step::Where(look), 480.0)] {
+        let look = Step::Appearance(Appearance::first());
+        for (step, right) in [(Step::Layout, 240.0), (look, 480.0)] {
             let at = [x + right, y];
             self.boxes.push(Placed::new(at, step));
         }
@@ -753,7 +753,7 @@ impl Filter {
     pub fn looks<'a>(&self, outcomes: &'a [Outcome]) -> Vec<(usize, Appearance, &'a [bool])> {
         let look = |b: &Placed| {
             let color = match &b.step {
-                Step::Where(test) => return Some(test.look.clone()),
+                Step::Appearance(look) => return Some(look.clone()),
                 Step::Show(Show::Color(color)) => *color,
                 step => b.color.filter(|_| step.can_color())?,
             };
@@ -900,7 +900,8 @@ impl Step {
                 let rest = nodes.iter().zip(world.absent);
                 Ok(rest.map(|(is_in, absent)| !is_in && !absent).collect())
             }
-            Self::Layout
+            Self::Appearance(_)
+            | Self::Layout
             | Self::FourthAxis
             | Self::Analyze(_)
             | Self::Link(_)
@@ -1592,16 +1593,20 @@ mod tests {
         assert!(Step::Where(Where::default()).is_passing());
     }
 
-    /// A filter by name that gives a color.
-    fn colored(value: &str, color: u8) -> Step {
+    /// Files that begin like this.
+    fn begins(value: &str) -> Step {
         Step::Where(Where {
             test: Test::StartsWith,
             value: value.into(),
-            look: Appearance {
-                color: ColorBy::Custom([color, 0, 0]),
-                size: SizeBy::Same,
-            },
             ..Where::default()
+        })
+    }
+
+    /// Gives what comes in a color.
+    fn colored(color: u8) -> Step {
+        Step::Appearance(Appearance {
+            color: ColorBy::Custom([color, 0, 0]),
+            size: SizeBy::Same,
         })
     }
 
@@ -1621,10 +1626,18 @@ mod tests {
 
     #[test]
     fn the_more_particular_box_decides_the_color() {
-        let (all, some, one) = (colored("", 1), colored("src/", 2), colored("odd", 3));
+        let all = colored(1);
         // Side by side, wherever they are in the list and however many boxes come before.
-        let steps = [Step::Data, one.clone(), Step::Layout, all.clone(), some];
-        let wires = [(0, 1), (0, 2), (2, 3), (0, 4)];
+        let steps = [
+            Step::Data,
+            colored(3),
+            Step::Layout,
+            all.clone(),
+            colored(2),
+            begins("odd"),
+            begins("src/"),
+        ];
+        let wires = [(0, 5), (5, 1), (0, 2), (2, 3), (0, 6), (6, 4)];
         assert_eq!(order(&steps, &wires), [3, 4, 1]);
         // In a row, the last one does, however many nodes it has.
         let grown = Step::Grow(Grow {
@@ -1632,11 +1645,21 @@ mod tests {
             steps: 0,
             keep: true,
         });
-        let steps = [Step::Data, colored("src/app", 4), grown, all.clone()];
-        assert_eq!(order(&steps, &[(0, 1), (1, 2), (2, 3)]), [1, 3]);
+        let steps = [
+            Step::Data,
+            begins("src/app"),
+            colored(4),
+            grown,
+            all.clone(),
+        ];
+        assert_eq!(order(&steps, &[(0, 1), (1, 2), (2, 3), (3, 4)]), [2, 4]);
+        // Several wires bring it the nodes of all of them.
+        let steps = [Step::Data, begins("odd"), begins("src/"), colored(5)];
+        let wires = [(0, 1), (0, 2), (1, 3), (2, 3)];
+        assert_eq!(order(&steps, &wires), [3]);
         // Without a wire it does nothing, and neither does one that leaves things as they are.
-        let same = Step::Where(Where::default());
-        assert_eq!(order(&[Step::Data, one, same], &[(0, 2)]), []);
+        let same = Step::Appearance(Appearance::default());
+        assert_eq!(order(&[Step::Data, colored(3), same], &[(0, 2)]), []);
         // With as many nodes, the lower one does.
         let mut filter = Filter::new();
         filter.boxes.extend([
@@ -1667,7 +1690,7 @@ mod tests {
         let outcomes = vec![Ok(vec![true; network.names.len()]); filter.boxes.len()];
         let looks = filter.looks(&outcomes);
         let colors: Vec<&ColorBy> = looks.iter().map(|l| &l.1.color).collect();
-        // Those that pass everything on can't have one, and filters have their own.
+        // Those that pass everything on can't have one, apart from the box for that.
         let (folder, result) = (ColorBy::Custom([9; 3]), ColorBy::Custom([7; 3]));
         assert_eq!(colors, [&folder, &ColorBy::Nothing, &result]);
     }

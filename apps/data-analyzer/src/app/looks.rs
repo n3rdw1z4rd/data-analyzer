@@ -263,7 +263,7 @@ impl Controls<'_> {
         }
     }
 
-    /// Choosing the color and size of the nodes that pass a filter.
+    /// Choosing the color and size of the nodes that come in.
     pub fn appearance(&mut self, ui: &mut egui::Ui, node: NodeId, look: &mut Appearance) {
         let d = self.dataset;
         ui.horizontal(|ui| color_choice(ui, d, &mut look.color));

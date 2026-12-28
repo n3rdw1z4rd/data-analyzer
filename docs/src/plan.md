@@ -282,14 +282,14 @@ Real data often has no links. Finding them comes before analyzing them.
      tool works on whatever is wired into it, and a project keeps how it got its results.
      - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
        legend that chooses the colors, and names only for nodes that can be seen.
-     - **Done:** the legend and the timeline are in the **Filter** and **4th Axis** boxes.
+     - **Done:** the legend and the timeline are in the **Appearance** and **4th Axis** boxes.
      - **Done:** files and folders are in the **Folder** box, and the Work Panel with the node graph goes at any
        side of the window.
      - **Done:** the Network tab is gone. What's open is in the **Data** box, where everything begins.
        A right-click puts a box into a wire or after another.
      - **Done:** every link comes from a box, and a node's card says which box made each.
-     - **Done:** every **Filter** box also has the color and size of the nodes it keeps, and can keep what's selected
-       or pinned.
+     - **Done:** an **Appearance** box gives the nodes that come in a color and size, and a **Filter** can keep what's
+       selected or pinned.
      - **Done:** a **Table** box lists every column, and turns text into x and y, colors, times and more.
      - Next: the same for **Layout**, so that one group can go by links and another along axes, in one view.
      - Then comes [the first release](#the-first-release-010).

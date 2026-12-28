@@ -400,7 +400,7 @@ The **Key Nodes** box ranks nodes in three ways, and lists the links that someth
 - **Links:** the same for a single connection between two nodes.
 
 Click a line to go to that node. The node's card then says how much depends on it.
-Nodes are sized by paths afterward; **Size by**, in a **Filter** box, changes that to links or any
+Nodes are sized by paths afterward; **Size by**, in an **Appearance** box, changes that to links or any
 column of numbers.
 
 Only influence looks at the direction and strength of links. The others follow links both
@@ -467,7 +467,7 @@ and passes on others, and shows how many. The network changes as you build.
 |---|---|
 | **Data** | Says what's open, and passes on all of it |
 | **Table** | Lists every column, to [turn it into something else](#turn-columns-into-something-else), like text into x and y |
-| **Filter** | Keeps nodes by name, number of links, any detail, or whether they're selected or pinned. Also gives them a [color and size](#color-and-size). Dates can be a year, a month or a day. |
+| **Filter** | Keeps nodes by name, number of links, any detail, or whether they're selected or pinned. Dates can be a year, a month or a day. |
 | **Folder** | Keeps the files in one folder, and lists all folders to choose from |
 | **Git**, **Mercurial**, **Subversion**, **CVS** | Brings in the [history of the open folder](#look-into-a-codebase) |
 | **Search in Files** | Keeps files with some [text in them](#search-inside-files) |
@@ -476,12 +476,13 @@ and passes on others, and shows how many. The network changes as you build.
 | **Combine** | Takes two sets: nodes in both, in either, or only in the first |
 | **Invert** | Passes on what didn't come in |
 | **Links from File**, **Link by ID or Name**, **Link by Similarity**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
+| **Appearance** | Gives the nodes that come in a [color and size](#color-and-size), and passes them all on. Takes any number of wires. |
 | **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
 | **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
 | **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
 
-**Layout**, **4th Axis** and **Result** take any number of wires, and get the nodes of all of them. In other
+**Appearance**, **Layout**, **4th Axis** and **Result** take any number of wires, and get the nodes of all of them. In other
 boxes a new wire replaces the old one. While you drag a wire, it's in front of the
 boxes, and afterward behind them.
 
@@ -500,13 +501,14 @@ enough. That goes for the whole box, so for a mix of both, use several boxes.
 
 ### Color and size
 
-Every **Filter** box says how the nodes it keeps look, and leaves others alone. Without anything to test, it keeps
-all of them, so it can be there just for the looks. A network opens with one like that.
+An **Appearance** box says how the nodes that come in look, and leaves others alone. It passes all of them on. Put
+one right after a **Filter** to give what that keeps its own color and size, or lead several wires into one to
+make them all look the same. A network opens with one that gets every node.
 
 - **Color by** a detail, or choose **custom color** and pick one below it.
 - **Size by** links or a detail, or choose **custom value** and set it below. 1 is the size of nodes without links.
 - **leave as is** keeps what a box before it decided. New boxes begin with that.
-- **Tools** like **Communities** change the filter that tests nothing, and add one if there is none.
+- **Tools** like **Communities** change the **Appearance** box that gets every node, and add one if there is none.
 
 It also tells what the colors mean. It shows the main ones until you click **more**. While you
 filter, those with nothing left are faded and come last.
@@ -526,7 +528,7 @@ the nodes the box passes on. The same rules go for those.
 
 ### Layout and 4th Axis
 
-A network opens with **Data**, **Layout**, **Filter** and **Result** in a row. **Layout** and **4th Axis** hold
+A network opens with **Data**, **Layout**, **Appearance** and **Result** in a row. **Layout** and **4th Axis** hold
 settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
@@ -688,13 +690,13 @@ The card says how many links they have, between them and to others, and what the
 - **Only these** adds a box to the node graph that fades the rest.
 - **What they need** and **What needs them** follow links from all of them.
 - **Pin all** pins each of them, up to 50.
-- In the node graph, a **Filter** box for **selected** passes on just those, for a tool or a color.
+- In the node graph, a **Filter** box for **selected** passes on just those, for a tool or an **Appearance** box.
 
 ## Read the picture
 
 - **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
   Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
-- **Color** is the detail chosen as **Color by** in a **Filter** box. Its 24 commonest values get a
+- **Color** is the detail chosen as **Color by** in an **Appearance** box. Its 24 commonest values get a
   color each; the rest are gray.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.

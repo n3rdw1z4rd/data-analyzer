@@ -30,6 +30,7 @@ pub fn read(text: &str) -> Option<Filter> {
     for b in &mut boxes {
         update(b)?;
     }
+    split_looks(&mut boxes, &mut wires)?;
     all.insert("boxes".into(), Value::Array(boxes));
     all.insert("wires".into(), Value::Array(wires));
     all.try_into().ok()
@@ -40,20 +41,9 @@ fn update(b: &mut Value) -> Option<()> {
     let b = b.as_table_mut()?;
     let step = b.get("step")?.clone();
     let inside = |name: &str| step.get(name);
-    let look = if step.as_str() == Some("Look") {
+    let new = if step.as_str() == Some("Look") {
         // One box decided how all nodes look. The project says elsewhere how.
-        Some(Value::try_from(Appearance::first()).ok()?)
-    } else {
-        // Then each had a box of its own, where filters say it now.
-        inside("Appearance").cloned()
-    };
-    let new = if let Some(look) = look {
-        let mut test = Table::try_from(Where::default()).ok()?;
-        test.insert("look".into(), look);
-        Value::Table(Table::from_iter([(
-            "Where".to_string(),
-            Value::Table(test),
-        )]))
+        Value::try_from(Step::Appearance(Appearance::first())).ok()?
     } else if inside("Analyze").and_then(Value::as_str) == Some("Connect") {
         // Links were made by a tool. What it went by is elsewhere in the project.
         Value::try_from(Step::Link(Linker::Same(Same::default()))).ok()?
@@ -66,7 +56,8 @@ fn update(b: &mut Value) -> Option<()> {
     };
     b.insert("step".into(), new);
 
-    // Filters had a ring for their color, as other boxes still do.
+    // Filters had a ring for their color, as other boxes still do. Later they had a look,
+    // which gets a box of its own below.
     let test = b.get_mut("step").and_then(|s| s.get_mut("Where"));
     if test.is_some() {
         let color = b.remove("color").or(b.remove("colour"));
@@ -81,6 +72,60 @@ fn update(b: &mut Value) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// For a while, filters said how the nodes look that pass. Now a box after them does.
+fn split_looks(boxes: &mut Vec<Value>, wires: &mut Vec<Value>) -> Option<()> {
+    for i in 0..boxes.len() {
+        let test = boxes[i].get_mut("step").and_then(|s| s.get_mut("Where"));
+        let look = test.and_then(Value::as_table_mut);
+        let Some(look) = look.and_then(|test| test.remove("look")) else {
+            continue;
+        };
+        let look: Appearance = look.try_into().ok()?;
+        let filter: Step = boxes[i].get("step")?.clone().try_into().ok()?;
+        let look_step = Value::try_from(Step::Appearance(look.clone())).ok()?;
+        if filter.is_passing() {
+            // It was only there for the look.
+            boxes[i].as_table_mut()?.insert("step".into(), look_step);
+            continue;
+        }
+        if look.is_same() {
+            continue;
+        }
+        let new = boxes.len();
+        // Everything that came out of the filter goes through the new box.
+        for w in wires.iter_mut().filter_map(Value::as_table_mut) {
+            if w.get("from").and_then(Value::as_integer) == Some(i as i64) {
+                w.insert("from".into(), Value::Integer(new as i64));
+            }
+        }
+        let [x, y] = place_of(&boxes[i])?;
+        boxes.push(new_box([x + 380.0, y], look_step));
+        wires.push(wire(i, new));
+    }
+    Some(())
+}
+
+/// A wire into a box's first input.
+fn wire(from: usize, to: usize) -> Value {
+    let ends = [("from", from), ("to", to), ("input", 0)];
+    let ends = ends.map(|(name, i)| (name.to_string(), Value::Integer(i as i64)));
+    Value::Table(Table::from_iter(ends))
+}
+
+fn new_box(at: [f64; 2], step: Value) -> Value {
+    let at = Value::Array(at.map(Value::Float).to_vec());
+    Value::Table(Table::from_iter([("at".into(), at), ("step".into(), step)]))
+}
+
+/// Where a box is.
+fn place_of(b: &Value) -> Option<[f64; 2]> {
+    let at = |axis: usize| {
+        let at = b.get("at")?.get(axis)?;
+        at.as_float().or(at.as_integer().map(|n| n as f64))
+    };
+    Some([at(0)?, at(1)?])
 }
 
 /// The box that reads this out of a column.
@@ -115,15 +160,6 @@ fn split_starts(boxes: &mut Vec<Value>, wires: &mut Vec<Value>) -> Option<()> {
             ..Where::default()
         }))
     };
-    let wire = |from: usize, to: usize| {
-        let ends = [("from", from), ("to", to), ("input", 0)];
-        let ends = ends.map(|(name, i)| (name.to_string(), Value::Integer(i as i64)));
-        Value::Table(Table::from_iter(ends))
-    };
-    let new_box = |at: [f64; 2], step: Value| {
-        let at = Value::Array(at.map(Value::Float).to_vec());
-        Value::Table(Table::from_iter([("at".into(), at), ("step".into(), step)]))
-    };
 
     // The one that everything comes from.
     let is_everything = |v: &Value| v.is_table() || v.as_str() == Some(KINDS[0]);
@@ -143,11 +179,7 @@ fn split_starts(boxes: &mut Vec<Value>, wires: &mut Vec<Value>) -> Option<()> {
             }
             continue;
         }
-        let at = |axis: usize| {
-            let at = boxes[*i].get("at")?.get(axis)?;
-            at.as_float().or(at.as_integer().map(|n| n as f64))
-        };
-        let (x, y) = (at(0)?, at(1)?);
+        let [x, y] = place_of(&boxes[*i])?;
         for (kind, name) in [(1, "selection"), (2, "pins")] {
             let new = boxes.len();
             let mut is_used = false;
@@ -194,16 +226,18 @@ mod tests {
         filter.wires.iter().map(|w| (w.from, w.to)).collect()
     }
 
-    /// A filter for one of these, perhaps in a color.
-    fn only(field: Field, color: Option<[u8; 3]>) -> Step {
-        let mut look = Appearance::default();
-        if let Some(color) = color {
-            look.color = ColorBy::Custom(color);
-        }
+    /// A filter for one of these.
+    fn only(field: Field) -> Step {
         Step::Where(Where {
             field,
-            look,
             ..Where::default()
+        })
+    }
+
+    fn colored(color: [u8; 3]) -> Step {
+        Step::Appearance(Appearance {
+            color: ColorBy::Custom(color),
+            ..Appearance::default()
         })
     }
 
@@ -220,12 +254,14 @@ mod tests {
         let filter = read(&text).unwrap();
         assert_eq!(filter.check(), Ok(()));
         let steps: Vec<&Step> = filter.boxes.iter().map(|b| &b.step).collect();
-        let selected = only(Field::Selected, Some([1, 2, 3]));
-        let pinned = only(Field::Pinned, None);
+        let selected = only(Field::Selected);
+        let pinned = only(Field::Pinned);
+        let look = colored([1, 2, 3]);
         let end = Step::Show(Show::FadeRest);
-        assert_eq!(steps, [&selected, &end, &Step::Data, &pinned]);
+        assert_eq!(steps, [&selected, &end, &Step::Data, &pinned, &look]);
         assert!(filter.boxes.iter().all(|b| b.color.is_none()));
-        assert_eq!(wires(&filter), [(0, 1), (2, 1), (3, 1), (2, 0), (2, 3)]);
+        let expected = [(4, 1), (2, 1), (3, 1), (2, 0), (2, 3), (0, 4)];
+        assert_eq!(wires(&filter), expected);
         // Written as it is now, it stays the same.
         assert_eq!(read(&toml::to_string(&filter).unwrap()), Some(filter));
 
@@ -248,13 +284,14 @@ mod tests {
         let steps: Vec<&Step> = filter.boxes.iter().map(|b| &b.step).collect();
         assert_eq!(steps[0], &Step::Data);
         // The selection only had a color, and the pins only a wire.
-        assert_eq!(steps[3], &only(Field::Selected, Some([0, 9, 9])));
-        assert_eq!(steps[4], &only(Field::Pinned, None));
-        assert_eq!(wires(&filter), [(0, 1), (4, 2), (0, 3), (0, 4)]);
+        assert_eq!(steps[3], &only(Field::Selected));
+        assert_eq!(steps[4], &only(Field::Pinned));
+        assert_eq!(steps[5..], [&colored([7; 3]), &colored([0, 9, 9])]);
+        let expected = [(0, 1), (4, 2), (0, 3), (0, 4), (2, 5), (3, 6)];
+        assert_eq!(wires(&filter), expected);
         let Step::Where(test) = steps[2] else {
             panic!("it's a filter")
         };
-        assert_eq!(test.look.color, ColorBy::Custom([7; 3]));
         assert_eq!((&test.value[..], filter.boxes[2].color), ("a", None));
     }
 
@@ -275,11 +312,31 @@ mod tests {
             color: ColorBy::Column("kind".into()),
             size: SizeBy::Links,
         };
-        let looks = Where {
-            look,
-            ..Where::default()
+        assert_eq!(steps[3], Step::Appearance(look));
+    }
+
+    #[test]
+    fn looks_of_filters_get_a_box_of_their_own() {
+        let filter = |value: &str, look: &str| {
+            format!(
+                "[[boxes]]\nat = [0.0, 0.0]\nstep.Where = {{ field = \"Name\", \
+                 test = \"Is\", value = \"{value}\", not = false{look} }}\n"
+            )
         };
-        assert_eq!(steps[3], Step::Where(looks));
+        let red = ", look = { color = { Custom = [255, 0, 0] } }";
+        let mut text = filter("", red) + &filter("a", red) + &filter("b", "");
+        text += "[[boxes]]\nat = [900.0, 0.0]\nstep.Show = \"FadeRest\"\n";
+        for (from, to) in [(0, 1), (0, 2), (1, 3), (2, 3)] {
+            text += &format!("[[wires]]\nfrom = {from}\nto = {to}\ninput = 0\n");
+        }
+        let filter = read(&text).unwrap();
+        assert_eq!(filter.check(), Ok(()));
+        // The first was only there for its look.
+        assert_eq!(filter.boxes[0].step, colored([255, 0, 0]));
+        assert!(matches!(filter.boxes[1].step, Step::Where(_)));
+        assert_eq!(filter.boxes[4].step, colored([255, 0, 0]));
+        assert_eq!(wires(&filter), [(0, 1), (0, 2), (4, 3), (2, 3), (1, 4)]);
+        assert_eq!(read(&toml::to_string(&filter).unwrap()), Some(filter));
     }
 
     #[test]
@@ -292,10 +349,7 @@ mod tests {
             .into_iter()
             .map(|b| b.step)
             .collect();
-        let first = Step::Where(Where {
-            look: Appearance::first(),
-            ..Where::default()
-        });
+        let first = Step::Appearance(Appearance::first());
         assert_eq!(steps, [first, Step::Show(Show::Color([1, 2, 3]))]);
         let old = BTreeMap::from([("colour by".to_string(), "kind".to_string())]);
         assert_eq!(view(old)["color by"], "kind");

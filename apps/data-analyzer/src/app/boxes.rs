@@ -41,8 +41,8 @@ const APART: f32 = 290.0;
 const BOX: egui::Vec2 = egui::vec2(250.0, 125.0);
 /// Those with many settings take more.
 const TALL_BOX: egui::Vec2 = egui::vec2(345.0, 175.0);
-/// Filters also say how nodes look.
-const FILTER_BOX: egui::Vec2 = egui::vec2(400.0, 205.0);
+/// Filters have their choices beside each other.
+const FILTER_BOX: egui::Vec2 = egui::vec2(380.0, 125.0);
 /// The one with a list of columns.
 const TABLE_BOX: egui::Vec2 = egui::vec2(560.0, 370.0);
 /// The one with a list of folders.
@@ -224,13 +224,6 @@ impl Pick {
     }
 }
 
-/// Give a filter that replaces another one the same color and size.
-fn keep_look(old: &Step, new: &mut Step) {
-    if let (Step::Where(old), Step::Where(new)) = (old, new) {
-        new.look = old.look.clone();
-    }
-}
-
 /// Everything that outcomes depend on. If it's the same, so are they.
 struct Basis {
     filter: Filter,
@@ -311,29 +304,33 @@ impl Boxes {
         }
     }
 
-    /// How the filter that's there only for that makes nodes look. Others change some of them
-    /// on purpose, so this is the one for tools to change. It's added if there is none.
+    /// How the box makes nodes look that gets all of them. Others change some of them on
+    /// purpose, so this is the one for tools to change. It's added if there is none.
     pub fn first_look(&mut self) -> &mut Appearance {
         let (filter, ids) = self.filter();
         let depths = filter.depths();
         let all = filter.boxes.iter().enumerate();
         let first = all
             .filter_map(|(i, b)| match &b.step {
-                Step::Where(test) if b.step.is_passing() => Some((i, test.look.is_same())),
+                Step::Appearance(look) => Some((i, look.is_same())),
                 _ => None,
             })
             // Without a wire, it does nothing.
             .filter(|(i, _)| filter.wires.iter().any(|w| w.to == *i))
+            .filter(|(i, _)| {
+                let out = OutPinId {
+                    node: ids[*i],
+                    output: 0,
+                };
+                is_everything(&self.snarl, out)
+            })
             .min_by_key(|&(i, is_same)| (is_same, depths[i]));
         let id = match first {
             Some((i, _)) => ids[i],
-            None => self.add_first(Step::Where(Where {
-                look: Appearance::first(),
-                ..Where::default()
-            })),
+            None => self.add_first(Step::Appearance(Appearance::first())),
         };
         match &mut self.snarl[id] {
-            Step::Where(test) => &mut test.look,
+            Step::Appearance(look) => look,
             _ => unreachable!("it was found or made as one"),
         }
     }
@@ -359,7 +356,7 @@ impl Boxes {
                 // Older projects don't say, so leave their boxes alone.
                 boxes.by_hand = view.get(BY_HAND).is_none_or(|v| v != "false");
                 // Unless some became other boxes, which take more room than there was.
-                let is_older = |text: &String| toml::from_str::<Filter>(text).is_err();
+                let is_older = |text: &String| toml::from_str(text).ok() != older::read(text);
                 boxes.by_hand &= !view.get("node graph").is_some_and(is_older);
                 boxes
             }
@@ -461,11 +458,8 @@ impl Boxes {
         if !self.on {
             return false;
         }
-        self.last_filters().0.iter().any(|&b| {
-            let mut step = pick.step();
-            keep_look(&self.snarl[b], &mut step);
-            self.snarl[b] == step
-        })
+        let step = pick.step();
+        self.last_filters().0.iter().any(|&b| self.snarl[b] == step)
     }
 
     /// The box for a kind of thing, if there is one and it's in use.
@@ -500,10 +494,9 @@ impl Boxes {
             return;
         }
         self.on = true;
-        let mut step = pick.step();
+        let step = pick.step();
         let (filters, end) = self.last_filters();
         if let Some(&old) = filters.iter().find(|&&b| pick.is_kind(&self.snarl[b])) {
-            keep_look(&self.snarl[old], &mut step);
             self.snarl[old] = step;
             return;
         }
@@ -1538,7 +1531,7 @@ fn paint(
 /// About how much room a box takes.
 fn room_for(step: &Step) -> egui::Vec2 {
     match step {
-        Step::Layout | Step::Search(_) => TALL_BOX,
+        Step::Layout | Step::Search(_) | Step::Appearance(_) => TALL_BOX,
         Step::Link(Linker::PointsTo(_) | Linker::Same(_)) => TALL_BOX,
         Step::Analyze(_) => TOOL_BOX,
         Step::Folder(_) => FOLDER_BOX,
@@ -1566,7 +1559,7 @@ fn can_add(snarl: &Snarl<Step>, step: &Step) -> bool {
     match step {
         Step::Data => !has(snarl, step),
         // Each can do something else, once that's chosen.
-        Step::Where(_) | Step::Table(_) => true,
+        Step::Where(_) | Step::Table(_) | Step::Appearance(_) => true,
         step => !step.is_passing() || !has(snarl, step),
     }
 }
@@ -1607,7 +1600,7 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
     let steps = [
         (
             Step::Where(Where::default()),
-            "Keep only nodes with a certain detail, or give them a color and size",
+            "Keep only nodes with a certain detail",
         ),
         (
             Step::Folder(String::new()),
@@ -1632,6 +1625,10 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
         (
             Step::Show(Show::Color([255, 215, 74])),
             "Fade, hide or color",
+        ),
+        (
+            Step::Appearance(Appearance::default()),
+            "Give the nodes that come in a color and a size",
         ),
         (
             Step::Layout,
@@ -1731,7 +1728,7 @@ fn section(step: &Step) -> Section {
         | Step::Invert => Section::Nodes,
         Step::Link(_) => Section::Links,
         Step::Analyze(_) => Section::Patterns,
-        Step::Layout | Step::FourthAxis | Step::Show(_) => Section::Display,
+        Step::Appearance(_) | Step::Layout | Step::FourthAxis | Step::Show(_) => Section::Display,
     }
 }
 
@@ -1748,6 +1745,7 @@ fn title(step: &Step) -> &'static str {
         Step::Combine(_) => "Combine",
         Step::Invert => "Invert",
         Step::Table(_) => "Table",
+        Step::Appearance(_) => "Appearance",
         Step::Layout => "Layout",
         Step::FourthAxis => "4th Axis",
         Step::Analyze(analysis) => analyses::title(*analysis),
@@ -1861,7 +1859,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
             self.show_count(ui, *count);
         }
         let color = match &snarl[pin.id.node] {
-            Step::Where(test) => match test.look.color {
+            Step::Appearance(look) => match look.color {
                 ColorBy::Custom(color) => Some(color),
                 _ => None,
             },
@@ -1891,11 +1889,8 @@ impl SnarlViewer<Step> for Viewer<'_> {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             match &mut snarl[node] {
                 Step::Data => self.controls.source(ui),
-                Step::Where(test) => {
-                    self.show_tests(ui, test);
-                    ui.separator();
-                    self.controls.appearance(ui, node, &mut test.look);
-                }
+                Step::Where(test) => self.show_tests(ui, test),
+                Step::Appearance(look) => self.controls.appearance(ui, node, look),
                 Step::Folder(path) => self.controls.folders(ui, path),
                 Step::Search(search) => {
                     let passed = self.passed.get(&node);
@@ -2374,7 +2369,7 @@ fn is_everything(snarl: &Snarl<Step>, from: OutPinId) -> bool {
 }
 
 /// Connect two boxes, unless that would go around in a circle. A result takes any number
-/// of wires, and so do boxes for settings. Elsewhere a new one replaces the old, unless there
+/// of wires, and so do boxes for settings and looks. Elsewhere a new one replaces the old, unless there
 /// are several already.
 fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
     let (filter, ids) = to_filter(snarl);
@@ -2384,9 +2379,7 @@ fn join(snarl: &mut Snarl<Step>, from: OutPinId, to: InPinId) {
     };
     if !filter.would_loop(a, b) {
         let old = snarl.in_pin(to).remotes;
-        let step = &snarl[to.node];
-        let takes_many = matches!(step, Step::Show(_)) || step.is_settings();
-        if !takes_many && old.len() < 2 {
+        if !snarl[to.node].takes_many() && old.len() < 2 {
             snarl.drop_inputs(to);
         }
         snarl.connect(from, to);
@@ -2692,11 +2685,11 @@ mod tests {
     }
 
     #[test]
-    fn tools_change_the_filter_that_is_only_for_looks() {
+    fn tools_change_the_look_of_all_nodes() {
         let looks = |boxes: &Boxes| -> Vec<Appearance> {
             let all = boxes.filter().0.boxes.into_iter();
             all.filter_map(|b| match b.step {
-                Step::Where(test) => Some(test.look),
+                Step::Appearance(look) => Some(look),
                 _ => None,
             })
             .collect()
@@ -2707,47 +2700,43 @@ mod tests {
         let dressed = Appearance { color, size };
         assert_eq!(looks(&boxes), std::slice::from_ref(&dressed));
         // A new one changes nothing yet, and tools go on with the first.
-        boxes.add(Step::Where(Where::default()));
+        boxes.add(Step::Appearance(Appearance::default()));
         boxes.first_look().size = SizeBy::Custom(2.0);
         assert_eq!(looks(&boxes)[0].size, SizeBy::Custom(2.0));
         assert_eq!(looks(&boxes)[1], Appearance::default());
         let opened = Boxes::restore(&view_of(&boxes));
         assert_eq!(looks(&opened), looks(&boxes));
 
-        // One that tests something is for the nodes that pass, so tools get another. It goes
-        // before that one, which keeps its color.
+        // One behind a filter is for the nodes that pass that, so tools get another. It goes
+        // before those, and the color stays.
         let mut boxes = plain();
         let red = Appearance {
             color: ColorBy::Custom([255, 0, 0]),
             size: SizeBy::Same,
         };
-        boxes.add(Step::Where(Where {
-            field: Field::Selected,
-            look: red.clone(),
-            ..Where::default()
-        }));
+        boxes.add(only(Field::Selected));
+        boxes.add(Step::Appearance(red.clone()));
         *boxes.first_look() = dressed.clone();
         assert_eq!(looks(&boxes), [red, dressed]);
-        assert_eq!(wires(&boxes), [(2, 1, 0), (3, 2, 0), (0, 3, 0)]);
+        let chain = [(3, 1, 0), (4, 2, 0), (2, 3, 0), (0, 4, 0)];
+        assert_eq!(wires(&boxes), chain);
     }
 
     #[test]
-    fn picks_keep_the_look_of_their_box() {
+    fn picks_keep_the_look_after_their_box() {
         let community = |name: &str| Pick::Community("found community".into(), name.into());
         let mut boxes = plain();
         boxes.pick(&community("a"));
-        let node = boxes.last_filters().0[0];
-        let look = |boxes: &Boxes| match &boxes.snarl[node] {
-            Step::Where(test) => test.look.clone(),
-            _ => panic!("it's a filter"),
-        };
-        if let Step::Where(test) = &mut boxes.snarl[node] {
-            test.look.size = SizeBy::Custom(3.0);
-        }
+        let look = Step::Appearance(Appearance {
+            size: SizeBy::Custom(3.0),
+            ..Appearance::default()
+        });
+        boxes.add(look.clone());
         assert!(boxes.is_picked(&community("a")));
         boxes.pick(&community("b"));
         assert!(boxes.is_picked(&community("b")));
-        assert_eq!(look(&boxes).size, SizeBy::Custom(3.0));
+        assert!(has(&boxes.snarl, &look));
+        assert_eq!(wires(&boxes).len(), 3);
     }
 
     #[test]
@@ -2825,8 +2814,8 @@ mod tests {
             not: true,
             more: vec![Where::default()],
             any: true,
-            look: Appearance::first(),
         }));
+        boxes.add(Step::Appearance(Appearance::default()));
         boxes.add(Step::Grow(Grow {
             along: Follow::NeededBy,
             steps: 3,
@@ -2892,7 +2881,7 @@ mod tests {
         let mut boxes = Boxes::default();
         let ids = to_filter(&boxes.snarl).1;
         let (end, look) = (ids[1], ids[3]);
-        assert!(matches!(boxes.snarl[look], Step::Where(_)));
+        assert!(matches!(boxes.snarl[look], Step::Appearance(_)));
         let out = |node| OutPinId { node, output: 0 };
         let input = |node| InPinId { node, input: 0 };
         let mut all = vec![out(look)];
@@ -2925,11 +2914,8 @@ mod tests {
             all.find(|(_, b)| b.value == step).unwrap().1.pos.x
         };
         let gap = |boxes: &Boxes| {
-            let look = Where {
-                look: Appearance::first(),
-                ..Where::default()
-            };
-            at(boxes, Step::Where(look)) - at(boxes, Step::Layout)
+            let look = Step::Appearance(Appearance::first());
+            at(boxes, look) - at(boxes, Step::Layout)
         };
         let start = at(&boxes, Step::Data);
         boxes.make_room(&Step::Layout);
