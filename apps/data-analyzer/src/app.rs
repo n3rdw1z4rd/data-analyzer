@@ -9,6 +9,7 @@
 //! - `menu`: the menus, and every command in them.
 //! - `navigate`: where the camera looks.
 //! - `panel`: what's in some of the analyses, and the selected node.
+//! - `flight`: flying through the network.
 //! - `graphs`: node graphs in files of their own.
 //! - `linkers`: tools that make links.
 //! - `start`: the tool that everything begins with.
@@ -27,6 +28,7 @@ mod cube;
 mod details;
 mod files;
 mod finding;
+mod flight;
 mod fourth;
 mod graphs;
 mod histories;
@@ -193,6 +195,8 @@ pub struct App {
     /// The eye distance and view size `detail` last searched at.
     searched_at: (f32, [u32; 2]),
     turning: bool,
+    /// Going on while flying.
+    flight: Option<flight::Flight>,
     vsync: bool,
     selected: Option<u32>,
     /// Nodes selected together, instead of a single one.
@@ -316,6 +320,7 @@ impl App {
             wanted: None,
             searched_at: (0.0, [0, 0]),
             turning: false,
+            flight: None,
             vsync: true,
             selected: None,
             several: several::Several::default(),
@@ -960,6 +965,10 @@ fn monospaced() -> egui::FontDefinitions {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.take_flight_input(input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
@@ -1001,6 +1010,7 @@ impl eframe::App for App {
         if self.step_moving() || played || playing {
             ctx.request_repaint();
         }
+        self.step_flight(&ctx, dt.min(0.05));
         // The first frame after a pause is no reason to skip ahead.
         if self.step_glide(dt.min(0.05)) {
             ctx.request_repaint();

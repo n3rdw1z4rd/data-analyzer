@@ -36,6 +36,8 @@ pub(super) enum Command {
     /// List the pins beside the node graph.
     ListPins,
     Fit,
+    /// Move through the network instead of around it.
+    Fly,
     Toggle(Switch),
     /// Show one of the tabs of the Work Panel.
     Tab(Tab),
@@ -111,6 +113,7 @@ const MENUS: &[(&str, &[Item])] = &[
         "View",
         &[
             Do(C::Fit),
+            Do(C::Fly),
             Do(C::Toggle(Switch::Orbit)),
             Do(C::Toggle(Switch::FrameSelection)),
             Line,
@@ -146,6 +149,7 @@ impl Command {
             C::CopyPins => "Copy Pins and Notes",
             C::ListPins => "Pins and Notes",
             C::Fit => "Fit",
+            C::Fly => "Fly",
             C::Toggle(switch) => match switch {
                 Switch::Selection => "Selection Card",
                 Switch::Work => "Work Panel",
@@ -184,11 +188,12 @@ impl Command {
         }
     }
 
-    /// What it says on the right of the menu. Two keys work only while nothing is
+    /// What it says on the right of the menu. Three of them work only while nothing is
     /// being typed, so the 3D view looks after those.
-    fn keys(self, ctx: &egui::Context) -> String {
+    pub(super) fn keys(self, ctx: &egui::Context) -> String {
         match self {
             C::Fit => "F".into(),
+            C::Fly => ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT, Key::F)),
             C::ClearSelection => "Esc".into(),
             _ => self
                 .shortcut()
@@ -326,7 +331,7 @@ impl App {
     }
 
     /// Whether a command makes sense now, or why it doesn't.
-    fn can(&self, command: Command) -> Result<(), &'static str> {
+    pub(super) fn can(&self, command: Command) -> Result<(), &'static str> {
         // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`, which `?`
         // can then return early from.
         let need = |yes: bool, or: &'static str| yes.then_some(()).ok_or(or);
@@ -411,6 +416,7 @@ impl App {
                 }
             }
             C::Fit => self.fit(),
+            C::Fly => self.take_off(ctx),
             C::Toggle(switch) => {
                 let on = match switch {
                     Switch::Selection => &mut self.card.shown,

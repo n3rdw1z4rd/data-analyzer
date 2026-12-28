@@ -79,6 +79,7 @@ fn controls(ui: &mut egui::Ui) {
             "select every row up to there",
         ),
         ("F".into(), "fit the selection, or everything"),
+        ("Shift+F".into(), "fly, until Esc"),
         ("Esc".into(), "clear the selection"),
         ("Left and right arrow".into(), "go to another version"),
         (

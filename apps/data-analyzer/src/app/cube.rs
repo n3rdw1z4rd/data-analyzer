@@ -5,6 +5,7 @@ use eframe::egui;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 use super::App;
+use super::menu::Command;
 
 /// Half as long as an edge of the cube, in points.
 const HALF: f32 = 30.0;
@@ -159,10 +160,39 @@ impl App {
                 pointed = Some(part);
             }
         }
+        self.flight_button(ui, area);
         let Some(part) = pointed else { return };
         response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if response.on_hover_text(&part.name).clicked() {
             self.look_from(part.side);
+        }
+    }
+
+    /// Beside the cube: a button to fly, and while flying what the keys do.
+    fn flight_button(&mut self, ui: &mut egui::Ui, cube: egui::Rect) {
+        let at = cube.right_bottom() + egui::vec2(4.0, -34.0);
+        if self.is_flying() {
+            let hint = "WASD move · Q, E down and up · Shift faster\n\
+                        Click selects · Esc stops flying";
+            let color = ui.visuals().text_color();
+            let font = egui::FontId::monospace(11.0);
+            let text = ui.painter().layout_no_wrap(hint.into(), font, color);
+            // Nodes go by behind it.
+            let area = egui::Rect::from_min_size(at, text.size()).expand(4.0);
+            let dark = egui::Color32::BLACK.gamma_multiply(0.75);
+            ui.painter().rect_filled(area, 3.0, dark);
+            ui.painter().galley(at, text, color);
+            return;
+        }
+        let can = self.can(Command::Fly);
+        let ctx = ui.ctx().clone();
+        let area = egui::Rect::from_min_size(at, egui::vec2(44.0, 24.0));
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        let button = ui.add_enabled(can.is_ok(), egui::Button::new("Fly"));
+        let hint = format!("Fly through the network ({})", Command::Fly.keys(&ctx));
+        let button = button.on_disabled_hover_text(can.err().unwrap_or_default());
+        if button.on_hover_text(hint).clicked() {
+            self.run(&ctx, Command::Fly);
         }
     }
 

@@ -7,6 +7,7 @@ use eframe::{egui, wgpu};
 use glam::Vec2;
 
 use super::App;
+use super::menu::Command;
 use crate::dataset::Arrangement;
 use crate::detail::matching_opacity;
 use crate::pins::Spot;
@@ -120,6 +121,10 @@ impl App {
                 self.point(&painter, &response, rect, input);
             }
             self.view_cube(ui, rect);
+            if self.is_flying() {
+                self.draw_aim(&painter, rect);
+                ctx.set_cursor_icon(egui::CursorIcon::None);
+            }
             self.draw_area(&painter);
             let card = self.selection_card(ui, rect);
             if self.make_room(rect, card) {
@@ -225,7 +230,12 @@ impl App {
         }
         // Not while typing a number into the panel.
         if !ctx.egui_wants_keyboard_input() {
-            if ctx.input(|i| i.key_pressed(egui::Key::F)) {
+            // The modifiers as they were at that moment: a quick tap may be over by now.
+            let wants_to_fly =
+                ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F));
+            if wants_to_fly && self.can(Command::Fly).is_ok() {
+                self.take_off(ctx);
+            } else if ctx.input(|i| i.key_pressed(egui::Key::F)) {
                 self.fit();
             }
             if !self.menu_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -304,6 +314,10 @@ impl App {
             ctx.request_repaint();
         }
         let pointer = r.hover_pos().filter(|_| !r.dragged() && !self.turning);
+        let pointer = match self.is_flying() {
+            true => Some(rect.center()),
+            false => pointer,
+        };
         // Names lie over the network, so they come first.
         let named = pointer.and_then(|p| {
             let mut names = self.sight.names.iter();
@@ -354,8 +368,9 @@ impl App {
         if self.renderer.is_picking() {
             ctx.request_repaint();
         }
-        if r.clicked() && !self.turning {
-            let is_adding = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
+        let adds = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
+        let click = (r.clicked() && !self.turning).then_some(adds);
+        if let Some(is_adding) = self.flight_click().or(click) {
             match self.hovered.map(Spot::Node).or(folder.map(Spot::Folder)) {
                 Some(what) if is_adding => self.choose_more_at(what),
                 Some(what) => self.go_to_spot(what),

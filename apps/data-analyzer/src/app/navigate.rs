@@ -83,6 +83,10 @@ impl App {
 
     /// Glide to what's selected now, or back to the center of the network.
     pub(super) fn look_at_selection(&mut self) {
+        if self.is_flying() {
+            // Whoever flies decides where to look.
+            return;
+        }
         if self.auto_frame {
             self.fit();
         } else if let Some(anchor) = self.anchor() {
@@ -118,7 +122,13 @@ impl App {
         {
             self.turn = None;
         }
-        let is_aside = self.camera.slide(self.free.aside, dt);
+        // What's aimed at while flying is right in the middle.
+        let aside = if self.is_flying() {
+            0.0
+        } else {
+            self.free.aside
+        };
+        let is_aside = self.camera.slide(aside, dt);
         self.glide.is_some() || self.turn.is_some() || !is_aside
     }
 

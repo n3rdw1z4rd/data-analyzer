@@ -664,7 +664,8 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Shift-click a row in the table | Select every row from the last one clicked |
 | Click a column's name | Sort by it; again to reverse |
 | `F` | Fit the selected node and its connections, several nodes, the selected folder, or the whole network in view |
-| `Esc` | Clear the selection |
+| `Shift+F`, or **Fly** beside the cube | [Fly through the network](#fly-through-the-network) |
+| `Esc` | Stop flying, or clear the selection |
 | Left and right arrow | Go to the version before or after |
 | `Cmd+F` (Mac) or `Ctrl+F` | Search. `Enter` goes to the first result. |
 | `Cmd+O` or `Ctrl+O` | Open. With Shift, open a folder. |
@@ -689,6 +690,22 @@ Links fade toward those nodes, and so do folders, colors in the legend and lines
 have nothing left. The node graph does the same.
 
 Selected nodes and their links show through whatever is in front of them.
+
+### Fly through the network
+
+Click **Fly** beside the cube, press `Shift+F`, or choose **View > Fly**. The mouse pointer is captured until you
+press `Esc`, and moving the mouse looks around.
+
+| | |
+|---|---|
+| `W`, `A`, `S`, `D` | Forward, left, back and right |
+| `Q`, `E` | Down and up |
+| `Shift` | Four times as fast |
+| Click | Select what's in the middle of the view. The view stays where it is. Hold `Cmd` (Mac) or `Ctrl` to add to the selection. |
+| `F` | Go to the selection, or to where everything is in view |
+
+You go slower the closer the nearest node is. After `Esc`, the view turns around what's ahead of you, and the
+pointer is back where it was. Going to another app or using a shortcut such as `Cmd+S` also ends the flight.
 
 ### Select several nodes
 
