@@ -33,7 +33,7 @@ impl App {
     ) {
         let old = self.dataset.as_ref().and_then(|d| d.oddities.clone());
         let task = Task {
-            kind: Kind::Tool(Analysis::Odd),
+            kind: Kind::Analysis(Analysis::Odd),
             steps: 1,
             within,
             by_itself,

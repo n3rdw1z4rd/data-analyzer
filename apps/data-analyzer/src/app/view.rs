@@ -120,7 +120,8 @@ impl App {
                 self.point(&painter, &response, rect, input);
             }
             self.view_cube(ui, rect);
-            self.draw_box(&painter);
+            self.select_button(ui, rect);
+            self.draw_area(&painter);
             let card = self.selection_card(ui, rect);
             if self.make_room(rect, card) {
                 ctx.request_repaint();
@@ -208,10 +209,10 @@ impl App {
 
     /// Apply drags, scrolling and keys.
     fn move_camera(&mut self, ctx: &egui::Context, r: &egui::Response, rect: egui::Rect) {
-        let is_boxing = self.drag_box(r, rect);
+        let is_selecting = self.drag_area(r, rect);
         let drag = Vec2::new(r.drag_delta().x, r.drag_delta().y);
         let shift = ctx.input(|i| i.modifiers.shift);
-        if drag != Vec2::ZERO && !is_boxing {
+        if drag != Vec2::ZERO && !is_selecting {
             if r.dragged_by(egui::PointerButton::Primary) && !shift {
                 self.turn = None;
                 self.camera.orbit(drag);
@@ -232,8 +233,13 @@ impl App {
                 // One thing at a time.
                 match self.window.take() {
                     Some(_) => {}
+                    None if self.selecting => self.selecting = false,
                     None => self.clear_selection(),
                 }
+            }
+            // Not with Command held, which saves.
+            if ctx.input(|i| i.key_pressed(egui::Key::S) && i.modifiers.is_none()) {
+                self.selecting = !self.selecting;
             }
         }
     }

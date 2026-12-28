@@ -26,12 +26,12 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
   one of its flat corners for a view at an angle. Drag it to orbit.
 - **The Work Panel** has two tabs. **Table** lists the nodes; point at a column's name to see what kind of
   detail it is, and how many are different or missing. **Node Graph** begins with what's open, in the
-  **Data** box, and decides how everything is [arranged](#layout-and-4th-axis), [looks](#color-and-size) and is [filtered](#filter-with-the-node-graph), and has
-  the [tools](#tools-are-boxes) that find things.
-  Its **4th Axis** box plays [versions](#go-through-a-networks-history) and
+  **Data** tool, and decides how everything is [arranged](#layout-and-4th-axis), [looks](#color-and-size) and is [filtered](#filter-with-the-node-graph), and has
+  the [tools](#find-patterns) that find things.
+  Its **4th Axis** tool plays [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with the panel.
 - **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
-  looking at. Click that to go to the **4th Axis** box.
+  looking at. Click that to go to the **4th Axis** tool.
 
 The four small buttons next to the Work Panel's **×** put it at the left, the top, the bottom or the right of the
 window. Beside the 3D view, there's room for both. The app remembers the side for next time. Drag the panel's
@@ -75,7 +75,7 @@ Choose **File > Open…**, drop a file on the window, or give its name on the co
 - **Links without a direction** stay that way. **Dependencies** can't make layers of them. A JSON
   file that doesn't say is read as going from source to target.
 - **Places** aren't used, because the app lays networks out itself in 3D. From Gephi and Cytoscape they're
-  kept as columns, so the [**Layout**](#choose-what-decides-positions) box can put nodes back where they were.
+  kept as columns, so the [**Layout**](#choose-what-decides-positions) tool can put nodes back where they were.
 - In a GEXF file that changes over time, only the last value of each detail is read.
 
 ### Tables of links
@@ -92,7 +92,7 @@ bo,cy,1.5
 
 Rows that make no sense are left out. Click **to check** in the line at the bottom to see which.
 
-The box **Links from File** in the [node graph](#filter-with-the-node-graph) shows them. Take it out,
+The tool **Links from File** in the [node graph](#filter-with-the-node-graph) shows them. Take it out,
 and only the nodes are left.
 
 The nodes are then laid out: linked nodes pull together, the rest push apart. You can
@@ -117,13 +117,13 @@ rest of its column becomes missing too, and is listed there.
 With coordinates, nodes go on a globe, and those without any are hidden and counted.
 Without coordinates they're scattered at random, so their places mean nothing yet.
 
-If the app guesses wrong about links or nodes, change **Each row is** in the **Data** box.
+If the app guesses wrong about links or nodes, change **Each row is** in the **Data** tool.
 
 ### Workbooks and databases
 
 These can hold several tables, and the app opens one at a time: the one with most rows, not counting
 those with only one or two columns. Choose another under **This sheet** or **This table** in the
-**Data** box. From there on it's a table like any other.
+**Data** tool. From there on it's a table like any other.
 
 In a workbook:
 
@@ -166,18 +166,18 @@ For the sample data instead of the last session, start with `--rows 2000`.
 ## Look into a codebase
 
 Choose **File > Open Folder…**, drop a folder on the window, or name one on the command line. Every
-file becomes a node, just as it is on your disk. Boxes add the rest:
+file becomes a node, just as it is on your disk. Tools add the rest:
 
-- **A box for each language**, such as **Rust** or **TypeScript**, links its files to those they import, include, copy or
-  call. They're there from the start. With over four languages, a single **Imports** box does it for all of them.
+- **A tool for each language**, such as **Rust** or **TypeScript**, links its files to those they import, include, copy or
+  call. They're there from the start. With over four languages, a single **Imports** tool does it for all of them.
 - **Git**, **Mercurial**, **Subversion** or **CVS** adds the history: who changed what, and when. Press **Add Git** in
-  the **Data** box, or choose it under **Add**. Then only files that Git keeps are shown, so what was built or
-  ignored is gone. Delete the box or its wire to see the folder as it is again.
+  the **Data** tool, or choose it under **Add**. Then only files that Git keeps are shown, so what was built or
+  ignored is gone. Delete the tool or its wire to see the folder as it is again.
 - **Changed Together**, under **Add**, joins files that the same commits keep changing, stronger the more often. It
   needs a history. Commits with over 30 files are left out, since they say nothing about which belong together.
 
-Adding or removing a history reads the folder again, which can take a while for a large one. Your boxes, pins
-and colors stay. What tools found goes, since it was about other files.
+Adding or removing a history reads the folder again, which can take a while for a large one. Your tools, pins
+and colors stay. What analyses found goes, since it was about other files.
 
 **Add** lists only the system and the languages that the folder has. If you open a folder inside a repository, its
 history is only about that folder. Hidden folders and those like `node_modules` and `target` are left out, except for files that
@@ -189,22 +189,22 @@ the history has.
 | Subversion on a server | A working copy. Imports are only known for the latest version. |
 | CVS, RCS | The repository's own folder, with the files that end in `,v`. No program is needed. |
 
-If there's only the history and no files, as on a server, the box is there from the start.
+If there's only the history and no files, as on a server, the tool is there from the start.
 
 Nothing in a repository is run or changed.
 
-- **Folders** are circles, one inside the other. In the **Folder** box of the node graph, click
+- **Folders** are circles, one inside the other. In the **Folder** tool of the node graph, click
   a folder to show only what's in it, and again to show everything. To bring this arrangement back after
-  another one, choose **by folder** in the **Layout** box.
+  another one, choose **by folder** in the **Layout** tool.
 - **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
   that lead out of it stand out. Its card counts those links. **More** lists the folders and
   files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
   **What needs it** follow the links of all its files. You can pin a folder and write a note, too.
-- **Hidden pairs**, in the **Folder** box once there's a history, change together although neither imports the other. Click one to see
+- **Hidden pairs**, in the **Folder** tool once there's a history, change together although neither imports the other. Click one to see
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
-- **Play**, in the **4th Axis** box, which comes with a history, replays it by day, week, month or longer,
+- **Play**, in the **4th Axis** tool, which comes with a history, replays it by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 #### What's known about a file
@@ -219,7 +219,7 @@ Use them like any other column: search, sort, filter, color, size, or put them o
 
 With a history the dates come from that, since the disk only knows when a file was fetched.
 "Created" is then the first commit that has the file. Without one, a date can also be **time**, in
-a **4th Axis** box, to replay how it filled up. Windows doesn't tell the owner, and some
+a **4th Axis** tool, to replay how it filled up. Windows doesn't tell the owner, and some
 disks don't know when a file was created.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -254,7 +254,7 @@ A network can have several versions, such as a project's dependencies over the y
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
-The **4th Axis** box then shows how much each version changed. **Play** goes through
+The **4th Axis** tool then shows how much each version changed. **Play** goes through
 them. Click or drag on the bars to go to any. The left and right arrow keys go one at a time,
 wherever you are. Nodes stay in the same place, so you can see what comes and goes.
 
@@ -270,13 +270,13 @@ to see how it differs. **More** on a node's card tells in which versions a node 
 
 ### Compare two versions
 
-In the **4th Axis** box, check **Compare with** to see what's different between the version you're looking at and
+In the **4th Axis** tool, check **Compare with** to see what's different between the version you're looking at and
 another. Type that one's number, choose **The one before**, or hold Shift and click on the
 bars. It stays the same while you go to other versions or play them.
 
 Colors show what appeared, what's gone and what was updated; what's gone is still drawn, in
 its old place. Links that came or went stand out in the same colors. A list next to
-the boxes has it all, always from the earlier version to the later. Click a line to go there. **What's
+the tools has it all, always from the earlier version to the later. Click a line to go there. **What's
 different** closes the list and brings it back.
 
 **Compare communities** finds the groups in both versions, and lists the nodes that went to
@@ -309,15 +309,15 @@ match thousands.
 
 These lines belong to the selected node, and aren't links: they don't affect the layout.
 
-Press **Link every node like this** to do the same for everyone. That puts a **Link by Similarity** box with your
+Press **Link every node like this** to do the same for everyone. That puts a **Link by Similarity** tool with your
 checks in the node graph.
 
 ## Make links
 
-Every link comes from a box in the [node graph](#filter-with-the-node-graph). Take the box out, and its
+Every link comes from a tool in the [node graph](#filter-with-the-node-graph). Take the tool out, and its
 links go. Choose one under **Add**:
 
-| Box | What it links |
+| Tool | What it links |
 |---|---|
 | **Links from File** | What the file links. It's there from the start if the file has any. |
 | **Link by ID or Name** | A row to the one it names, like an employee whose `manager` is another row's name, or whose `manager_id` is another row's `id` |
@@ -326,51 +326,51 @@ links go. Choose one under **Add**:
 | **Imports** | The same for every language at once |
 | **Changed Together** | Files that the same commits keep changing |
 
-- **Several can work side by side.** Put one after the other. When two boxes link the same pair, it gets one link,
-  from the first box that has a direction, or else from the first box. The other says how many it left out.
-- **A box links only what's wired into it.** Put a **Filter** before it to link just those. With nothing wired in
+- **Several can work side by side.** Put one after the other. When two tools link the same pair, it gets one link,
+  from the first tool that has a direction, or else from the first tool. The other says how many it left out.
+- **A tool links only what's wired into it.** Put a **Filter** before it to link just those. With nothing wired in
   it makes no links.
-- **All tools and filters see the links**, wherever they are in the graph. So a box that makes links can't come after one
-  that depends on links, such as **Near Selection** or a filter on what a tool found. It then says so.
-- **The card of a node** lists its links by the box that makes them. In the **Table**, the columns that count links come
-  last, in a weaker color, because they aren't in your data. So do details that a box worked out, with its name
+- **Analyses and filters see all links**, wherever they are in the graph. So a tool that makes links can't come after one
+  that depends on links, such as **Near Selection** or a filter on what an analysis found. It then says so.
+- **The card of a node** lists its links by the tool that makes them. In the **Table**, the columns that count links come
+  last, in a weaker color, because they aren't in your data. So do details that a tool worked out, with its name
   next to them. The dot in front of each name has the color of its node.
 
 About **Link by Similarity**:
 
 - Choose whether nodes have to match on **any** of the details or **all** of them.
 - A million links is the most. For more, choose something rarer, set a smaller distance, or match on **all**.
-- Rare matches make stronger links, so **% of links** in the **Result** box keeps those longest.
+- Rare matches make stronger links, so **% of links** in the **Result** tool keeps those longest.
 - These links have no direction, so **Dependencies** leaves them out. For something that depends on something else, use
   **Link by ID or Name**.
-- **by links** in the **Layout** box then groups nodes by what they share. Usually many nodes have no
-  links at all; check **hide … without links** in the **Result** box to leave them out.
+- **by links** in the **Layout** tool then groups nodes by what they share. Usually many nodes have no
+  links at all; check **hide … without links** in the **Result** tool to leave them out.
 
-Boxes are saved with the project, and make the same links when you open it. Projects from before get the boxes for the links
+Tools are saved with the project, and make the same links when you open it. Projects from before get the tools for the links
 they have.
 
-## Tools are boxes
+## Find patterns
 
-**Communities**, **Key Nodes**, **Anomalies** and **Dependencies** are boxes in the
+**Communities**, **Key Nodes**, **Anomalies** and **Dependencies** are tools in the
 [node graph](#filter-with-the-node-graph). Choose one under **Add**, and press **Run**.
 
-- **A tool works on what's wired into it.** Put a filter before it, and only those nodes and the
+- **Each works on what's wired into it.** Put a filter before it, and only those nodes and the
   links between them count. For example, **Communities**, then a click on one of them, then
   **Key Nodes** finds the key nodes of that community.
-- **The box shows the first few results.** Click one to go there. **Show All** opens the whole list
+- **The tool shows the first few results.** Click one to go there. **Show All** opens the whole list
   beside the graph.
 - **Results are details of the nodes**, so a **Filter** after the tool can use them, and so can
   the table, colors and axes.
-- **After you've run a tool, it keeps up by itself** when what's wired in or its settings change, if it takes
+- **After you've run one, it keeps up by itself** when what's wired in or its settings change, if it takes
   less than about half a second. Otherwise it says **out of date**, until you press **Run Again**. It also waits for
   you if a filter before it uses its own results, since that could go around forever.
 
-There's one box of each tool. Taking it out leaves what it found.
+There's one of each. Taking it out leaves what it found.
 
 ## Find communities
 
-The **Communities** box looks for groups of nodes with more links between them than chance
-would give. It works on any links, whichever boxes make them, and stronger
+The **Communities** tool looks for groups of nodes with more links between them than chance
+would give. It works on any links, whichever tools make them, and stronger
 links count for more. Direction doesn't matter.
 
 - Each community is named after its busiest node, with its size and how **certain** it is:
@@ -390,7 +390,7 @@ Communities are a way of looking, not a fact: another level of detail gives othe
 
 ## Find key nodes
 
-The **Key Nodes** box ranks nodes in three ways, and lists the links that something hangs on:
+The **Key Nodes** tool ranks nodes in three ways, and lists the links that something hangs on:
 
 - **Paths:** how many of all shortest paths go through a node. High ones connect groups
   that would otherwise be far apart, even if they have few links themselves.
@@ -400,7 +400,7 @@ The **Key Nodes** box ranks nodes in three ways, and lists the links that someth
 - **Links:** the same for a single connection between two nodes.
 
 Click a line to go to that node. The node's card then says how much depends on it.
-Nodes are sized by paths afterward; **Size by**, in an **Appearance** box, changes that to links or any
+Nodes are sized by paths afterward; **Size by**, in an **Appearance** tool, changes that to links or any
 column of numbers.
 
 Only influence looks at the direction and strength of links. The others follow links both
@@ -409,7 +409,7 @@ from a random sample of nodes, and the list says so.
 
 ## Find the odd ones out
 
-The **Anomalies** box looks for what doesn't fit, and says why.
+The **Anomalies** tool looks for what doesn't fit, and says why.
 
 - **Links** between groups that otherwise hardly touch, such as the only link between two
   busy teams.
@@ -430,7 +430,7 @@ Select a node and press **Pin** to keep it, with a note on why it matters. Odd l
 their own **Pin** button. If the app knows why something is odd, the note starts with that
 reason, so you keep the evidence even if you later compare other groups.
 
-- **View > Pins and Notes** lists them all, and so does **List** in a **Filter** box for **pinned**. Click one to go there.
+- **View > Pins and Notes** lists them all, and so does **List** in a **Filter** tool for **pinned**. Click one to go there.
 - In the 3D view they're gold and named, as far as there's room for names.
 - **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
@@ -439,13 +439,13 @@ Pins are saved in the `.network` file.
 
 ## See what depends on what
 
-The **Dependencies** box sorts a network of dependencies from the ground up. Nodes that need nothing
+The **Dependencies** tool sorts a network of dependencies from the ground up. Nodes that need nothing
 are in layer 0, and every other node is one layer above the highest it needs. A `Cargo.lock`
 suits this best, but any links with a direction will do.
 
 - Set **links lead to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
-- **Arrange in layers**, or **in layers** in the **Layout** box, makes height the layer, while links decide the rest.
+- **Arrange in layers**, or **in layers** in the **Layout** tool, makes height the layer, while links decide the rest.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
   many need them.
 - **Circles** are nodes that all need each other. They share a layer. If most of the network
@@ -460,10 +460,10 @@ dependency from a vital one. Links from **Link by Similarity** have no direction
 
 ## Filter with the node graph
 
-Choose the **Node Graph** tab, or press `Cmd+G` (Mac) or `Ctrl+G`. Each box takes some nodes
+Choose the **Node Graph** tab, or press `Cmd+G` (Mac) or `Ctrl+G`. Each tool takes some nodes
 and passes on others, and shows how many. The network changes as you build.
 
-| Box | What it does |
+| Tool | What it does |
 |---|---|
 | **Data** | Says what's open, and passes on all of it |
 | **Table** | Lists every column, to [turn it into something else](#turn-columns-into-something-else), like text into x and y |
@@ -479,52 +479,52 @@ and passes on others, and shows how many. The network changes as you build.
 | **Appearance** | Gives the nodes that come in a [color and size](#color-and-size), and passes them all on. Takes any number of wires. |
 | **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
 | **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
-| **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | [Tools](#tools-are-boxes) that look for something among the nodes wired in, and pass them all on |
+| **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | Look for [patterns](#find-patterns) among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
 
 **Appearance**, **Layout**, **4th Axis** and **Result** take any number of wires, and get the nodes of all of them. In other
-boxes a new wire replaces the old one. While you drag a wire, it's in front of the
-boxes, and afterward behind them.
+tools a new wire replaces the old one. While you drag a wire, it's in front of the
+tools, and afterward behind them.
 
-**Fit All** brings every box back into view, and so does a double-click on the background.
+**Fit All** brings every tool back into view, and so does a double-click on the background.
 
-Boxes arrange themselves in rows to suit the panel, until you move one. From then on they stay where you put them,
+Tools arrange themselves in rows to suit the panel, until you move one. From then on they stay where you put them,
 on a grid. **Tidy Up** puts them in order again, and **Undo** takes that back.
 
 Lists of details show the first value next to each name, to tell what's in it.
 
 ### Several tests in one filter
 
-**+** in the corner of a **Filter** box adds another test to it. A node has to pass all of them, like
+**+** in the corner of a **Filter** tool adds another test to it. A node has to pass all of them, like
 "name contains `src/`" **and** "name does not contain `test/`". Click **and** to make it **or**: then one is
-enough. That goes for the whole box, so for a mix of both, use several boxes.
+enough. That goes for the whole tool, so for a mix of both, use several tools.
 
 ### Color and size
 
-An **Appearance** box says how the nodes that come in look, and leaves others alone. It passes all of them on. Put
+An **Appearance** tool says how the nodes that come in look, and leaves others alone. It passes all of them on. Put
 one right after a **Filter** to give what that keeps its own color and size, or lead several wires into one to
 make them all look the same. A network opens with one that gets every node.
 
 - **Color by** a detail, or choose **custom color** and pick one below it.
 - **Size by** links or a detail, or choose **custom value** and set it below. 1 is the size of nodes without links.
-- **leave as is** keeps what a box before it decided. New boxes begin with that.
-- **Tools** like **Communities** change the **Appearance** box that gets every node, and add one if there is none.
+- **leave as is** keeps what a tool before it decided. New tools begin with that.
+- **Communities** and the like change the **Appearance** tool that gets every node, and add one if there is none.
 
 It also tells what the colors mean. It shows the main ones until you click **more**. While you
 filter, those with nothing left are faded and come last.
 
-If several boxes give a node a color or a size, one of them decides:
+If several tools give a node a color or a size, one of them decides:
 
 1. **In a row,** the last one does.
 2. **Side by side,** the one with fewer nodes does. That way the selected node keeps its own color, even if it's
    also among a thousand others with another.
-3. **With as many nodes,** the lower box in the graph does.
+3. **With as many nodes,** the lower tool in the graph does.
 
-Other boxes that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
-the nodes the box passes on. The same rules go for those.
+Other tools that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
+the nodes the tool passes on. The same rules go for those.
 
 - **Nodes left out further on** still fade or disappear.
-- **To color without leaving anything out**, don't lead the box to **Result**.
+- **To color without leaving anything out**, don't lead the tool to **Result**.
 
 ### Layout and 4th Axis
 
@@ -533,7 +533,7 @@ settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
-- There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the box back.
+- There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the tool back.
 - They follow along when something else changes a setting, like **Dependencies**.
 - **Undo** takes back those changes too. **Use it** switches the filtering off, and the colors that only some
   nodes get.
@@ -554,9 +554,9 @@ Files with that text pass on, and the others fade.
 - **case** makes capitals matter, **word** finds only whole words, and **pattern** takes a
   [regular expression](https://docs.rs/regex/latest/regex/#syntax), such as `TODO|FIXME`.
 - **not** keeps the files without it. Those that can't be searched are among them.
-- **Show All** lists the lines beside the graph, for files that got through the box. Click one to go to
+- **Show All** lists the lines beside the graph, for files that got through the tool. Click one to go to
   its file.
-- It's a box like any other: put a filter before it to search one folder, or **Add Linked Nodes** after it
+- It's a tool like any other: put a filter before it to search one folder, or **Add Linked Nodes** after it
   to see what uses the files it found. For files with two texts, put two in a row.
 
 Each line is searched by itself, so nothing is found that goes on on the next one. Files that aren't
@@ -571,35 +571,35 @@ that on your computer, and asks with **Choose Folder** if it doesn't know.
 
 ### Other ways to filter
 
-**Clicks elsewhere are boxes too.** Choosing a community, a circle, **What it needs** or
-**What needs it** adds a box right before the result. Another community changes that box, and
-other choices join it, to show only what's in both. The same click again takes the box out. **Only this**, on
-a folder's card, chooses that folder in the **Folder** box.
+**Clicks elsewhere add tools too.** Choosing a community, a circle, **What it needs** or
+**What needs it** adds a tool right before the result. Another community changes that tool, and
+other choices join it, to show only what's in both. The same click again takes the tool out. **Only this**, on
+a folder's card, chooses that folder in the **Folder** tool.
 
-**Working with boxes:**
+**Working with tools:**
 
-- **Add** puts a box right before the result. To put one elsewhere, right-click the background,
+- **Add** puts a tool right before the result. To put one elsewhere, right-click the background,
   or drag a wire from a dot and let go over empty space. It goes where you clicked or let go.
-- Right-click a wire and choose **Inject** to put a box into it. On a box, **Inject** puts another right
+- Right-click a wire and choose **Inject** to put a tool into it. On a tool, **Inject** puts another right
   after it. What comes after moves along if there isn't room.
 - Lead as many wires into **Result** as you like. It takes the nodes from any of them, and
-  no wire replaces another. It says how many there are, since one can run behind other boxes. If one of them brings everything, nothing is left out: take that wire out to
+  no wire replaces another. It says how many there are, since one can run behind other tools. If one of them brings everything, nothing is left out: take that wire out to
   see only what the others bring.
 - Other inputs take one wire, so a new one replaces it. For nodes that are in both of two sets, or
   only in one, use **Combine**.
-- A box added or clicked in before a **Result** with several wires takes over all of them.
-- Take a box out with its **×**, or with **Delete** when you right-click it. The boxes beside it are joined.
+- A tool added or clicked in before a **Result** with several wires takes over all of them.
+- Take a tool out with its **×**, or with **Delete** when you right-click it. The tools beside it are joined.
   **Delete** on a wire takes out just that wire.
-- **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the boxes.
+- **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the tools.
 - **Use it** switches the whole graph on and off. So does **Turn it off** in the line at the
   bottom of the window.
 
-A box that can't work says why, and passes nothing on. A result with no other wires then does nothing. The graph works along with
+A tool that can't work says why, and passes nothing on. A result with no other wires then does nothing. The graph works along with
 the table's search, and follows you through versions. It's saved with the project.
 
 ## Choose what decides positions
 
-In the node graph, choose **along axes** in the **Layout** box. Each of x, y and z can then be:
+In the node graph, choose **along axes** in the **Layout** tool. Each of x, y and z can then be:
 
 - **from links**: linked nodes pull together
 - **flat**: every node is level
@@ -625,15 +625,15 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
 ## Move through time
 
 x, y and z say where nodes are. The fourth axis is one to move along, such as time. Add a **4th Axis**
-box, and choose a date or number column in it. The bars in the
-box then show how much there is at each moment, with quiet times drawn a
+tool, and choose a date or number column in it. The bars in the
+tool then show how much there is at each moment, with quiet times drawn a
 little taller than they really are. Press **Play**, or drag along them. There are
 two ways to go through time:
 
 - **Build up** shows everything up to that moment.
 - **Moving window** shows only the latest stretch, as long as you choose.
 
-A link shows only while both its nodes do. Nodes without a time never show, and the box
+A link shows only while both its nodes do. Nodes without a time never show, and the tool
 counts them. Time doesn't move anything, so any arrangement can be played.
 
 ## Move around
@@ -647,7 +647,8 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Click a node, its name, or a row in the table | Select it and highlight its links |
 | Click a folder's name | Select the folder and highlight the links that lead out of it |
 | `Cmd`-click (Mac) or `Ctrl`-click any of those | Add it to the selection, or take it out |
-| `Cmd`-drag or `Ctrl`-drag in the 3D view | Add all nodes in a box |
+| `S`, or **Select** beside the cube | Switch dragging from turning the view to selecting |
+| `Cmd`-drag (Mac) or `Ctrl`-drag in the 3D view | Select more nodes by dragging around them |
 | Shift-click a row in the table | Select every row from the last one clicked |
 | Click a column's name | Sort by it; again to reverse |
 | `F` | Fit the selected node and its connections, several nodes, the selected folder, or the whole network in view |
@@ -679,24 +680,26 @@ Selected nodes and their links show through whatever is in front of them.
 
 ### Select several nodes
 
-Hold `Cmd` (Mac) or `Ctrl` and click nodes, or drag a box around them. A box takes those behind others too, but
-none that are hidden or faded. In the table, Shift-click takes every row in between, so you can search,
+Click **Select** beside the cube, or press `S`, and drag around nodes. Hold Shift to add more. Click it again, or
+press `Esc`, to go back to turning the view. This takes nodes behind others too, but none that are hidden or faded.
+
+Without the button, hold `Cmd` (Mac) or `Ctrl` and drag around nodes or click them, to add them. In the table, Shift-click takes every row in between, so you can search,
 click the first row and Shift-click the last. A folder adds all its files.
 
 The view waits until you let go of the key, then moves to show them all, and turns around their middle.
 The card says how many links they have, between them and to others, and what they all have in common.
 
 - **More** lists them. Click one to select only that, or its **×** to leave it out.
-- **Only these** adds a box to the node graph that fades the rest.
+- **Only these** adds a tool to the node graph that fades the rest.
 - **What they need** and **What needs them** follow links from all of them.
 - **Pin all** pins each of them, up to 50.
-- In the node graph, a **Filter** box for **selected** passes on just those, for a tool or an **Appearance** box.
+- In the node graph, a **Filter** tool for **selected** passes on just those, for an analysis or an **Appearance** tool.
 
 ## Read the picture
 
 - **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
   Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
-- **Color** is the detail chosen as **Color by** in an **Appearance** box. Its 24 commonest values get a
+- **Color** is the detail chosen as **Color by** in an **Appearance** tool. Its 24 commonest values get a
   color each; the rest are gray.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
@@ -708,7 +711,7 @@ The card says how many links they have, between them and to others, and what the
 ## Sample data
 
 This is what the app opens with the first time: 2,000 made-up rows, all at random and without links. Links only come
-from boxes, such as [**Link by Similarity**](#make-links). **File > Generate Sample Data** makes more of them, up to a million. The same
+from tools, such as [**Link by Similarity**](#make-links). **File > Generate Sample Data** makes more of them, up to a million. The same
 seed always gives the same rows; it starts at 42.
 
 | Column | What's in it |
@@ -717,7 +720,7 @@ seed always gives the same rows; it starts at 42.
 | **int1** | Whole numbers from 0 to the number of rows, so each is the **id** of some row, apart from 0. [**Link by ID or Name**](#make-links) can link by it. |
 | **int2** | Whole numbers from -1000 to 1000 |
 | **int3** | Any whole number that fits in 32 bits: about -2.1 to 2.1 billion |
-| **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** box. |
+| **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** tool. |
 | **string1** | Six hexadecimal digits, which are a color |
 | **string2** | Eight letters |
 | **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
@@ -743,7 +746,7 @@ The other rows are anywhere in those six years.
 
 ### Turn columns into something else
 
-A **Table** box lists every column, with an example of what's in it. Choose what to turn a column into, and what comes
+A **Table** tool lists every column, with an example of what's in it. Choose what to turn a column into, and what comes
 of it is added as new details. The column itself stays as it is.
 
 | Choose | To get |
@@ -757,15 +760,15 @@ of it is added as new details. The column itself stays as it is.
 | **all numbers** | Every number in a text, up to 8 |
 
 In the sample, choose **XY** for **string3**, which makes **string3 x** and **string3 y**. Use them like any other
-detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TIME**. Then add a **4th Axis** box, choose
+detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TIME**. Then add a **4th Axis** tool, choose
 **time_stamp time** there, and press **Play** to see the rows appear one after the other.
 
-- Every row is read, wherever the box is in the graph.
-- The new details go when you choose **as it is**, or take out the box.
+- Every row is read, wherever the tool is in the graph.
+- The new details go when you choose **as it is**, or take out the tool.
 - Point at the names of the new details to see their lowest and highest values.
-- For two things from the same column, add another **Table** box.
+- For two things from the same column, add another **Table** tool.
 - Numbers can be anywhere in the text: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` only count as colors.
-- If **XY** gives points on Earth, **on a globe** in the **Layout** box works too.
+- If **XY** gives points on Earth, **on a globe** in the **Layout** tool works too.
 - Dates can look like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits. Times with a time zone
   are turned into UTC. For `3/4/2020`, the month comes first, unless other dates in the column only make sense the other
   way around.
@@ -776,7 +779,7 @@ detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TI
 
 **File > Examples > Solar System** opens it: the Sun, its
 planets and dwarf planets, their moons, and about 3,400 asteroids and other small bodies. Each
-is linked to what it orbits, by a **Link by ID or Name** box that reads the column **orbits**. The numbers are from NASA/JPL, by way of
+is linked to what it orbits, by a **Link by ID or Name** tool that reads the column **orbits**. The numbers are from NASA/JPL, by way of
 [Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/examples/solar-system/README.md).
 
 Bodies are in the directions where they were on 9 June 2026. **Distances aren't to scale**, or the planets
@@ -787,7 +790,7 @@ four of them have no known place on their orbit in this data.
 Things to try:
 
 - Find `Jupiter` in the **Table** and select it, to see its moons around it.
-- Add a **Filter** where **kind** is `moon`, or a **Dependencies** box, which finds that moons need
+- Add a **Filter** where **kind** is `moon`, or a **Dependencies** tool, which finds that moons need
   planets and planets need the Sun.
 - In **Layout**, choose **along axes** and put **distance (AU)** along x and **inclination** along y. Check **log** for the distance.
   The belts and the gaps between them appear.

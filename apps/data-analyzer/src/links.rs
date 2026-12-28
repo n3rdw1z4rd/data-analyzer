@@ -1,5 +1,5 @@
-//! Which links a network has: only those that boxes of the node graph make. The file's own
-//! are kept apart, for the box that shows them.
+//! Which links a network has: only those that tools of the node graph make. The file's own
+//! are kept apart, for the tool that shows them.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -19,9 +19,9 @@ use crate::dataset::{Dataset, Looks};
 use crate::pins::{Pins, Spot};
 use crate::versions::Versions;
 
-/// The only sign in a project of boxes that make links, which older ones don't have.
+/// The only sign in a project of tools that make links, which older ones don't have.
 pub const HAS_LINKS: &str = "node graph has links";
-/// The same for boxes that read a history.
+/// The same for tools that read a history.
 pub const HAS_HISTORY: &str = "node graph has history";
 /// How far apart times may be, in seconds, and what to call that.
 pub const GAPS: [(f64, &str); 9] = [
@@ -154,7 +154,7 @@ impl Dataset {
 
     /// Whether these are the links that are shown.
     pub fn is_linked_by(&self, makings: &[Making]) -> bool {
-        // Those with a direction come first, whichever order the boxes are in.
+        // Those with a direction come first, whichever order the tools are in.
         let is_there = |m: &Making| self.parts.iter().any(|p| p.making == *m);
         self.parts.len() == makings.len() && makings.iter().all(is_there)
     }
@@ -203,7 +203,7 @@ impl Dataset {
         Some(true)
     }
 
-    /// Say which links are from which box. With versions, that's about all of them.
+    /// Say which links are from which tool. With versions, that's about all of them.
     pub(super) fn set_parts(&mut self, parts: Vec<Part>) {
         self.part_spans = match self.versions {
             Some(_) => parts.iter().map(|p| p.links.clone()).collect(),
@@ -213,7 +213,7 @@ impl Dataset {
         self.count_parts();
     }
 
-    /// Find out which links each box has in the version being looked at.
+    /// Find out which links each tool has in the version being looked at.
     pub(super) fn count_parts(&mut self) {
         let Some(v) = &self.versions else { return };
         let mut at = 0;
@@ -226,7 +226,7 @@ impl Dataset {
     }
 
     /// The network and its history as they're saved: with the file's own links, whatever
-    /// boxes make of them. Copying takes a moment, so that's for another thread.
+    /// tools make of them. Copying takes a moment, so that's for another thread.
     pub fn as_saved(
         &self,
     ) -> impl FnOnce() -> (Arc<Network>, Option<Arc<History>>) + Send + 'static {
@@ -261,9 +261,9 @@ impl Dataset {
         }
     }
 
-    /// Make the links that the boxes in `view` ask for. Older projects, and files that
-    /// were just opened, get boxes for the links they have.
-    pub(super) fn link_by_boxes(&mut self) {
+    /// Make the links that the tools in `view` ask for. Older projects, and files that
+    /// were just opened, get tools for the links they have.
+    pub(super) fn link_by_tools(&mut self) {
         if !self.view.contains_key(HAS_LINKS) {
             self.add_linkers();
         }
@@ -293,7 +293,7 @@ impl Dataset {
         }
     }
 
-    /// Put boxes for the links that are there into `view`.
+    /// Put tools for the links that are there into `view`.
     fn add_linkers(&mut self) {
         // Nobody has looked at it yet.
         let is_new = self.view.is_empty();
@@ -323,22 +323,22 @@ impl Dataset {
         };
         self.view.insert(HAS_LINKS.into(), "true".into());
         if !own.is_empty() || same.is_some() {
-            self.edit_boxes(|filter| add_to(filter, own, same));
+            self.edit_tools(|filter| add_to(filter, own, same));
         }
     }
 
-    /// Put a box for the history that was read into `view`, which nobody asked for in older
+    /// Put a tool for the history that was read into `view`, which nobody asked for in older
     /// projects.
     fn add_history(&mut self) {
         self.view.insert(HAS_HISTORY.into(), "true".into());
         let system = self.files.as_ref().and_then(|f| f.system());
         if let Some(system) = system.map(String::from) {
-            self.edit_boxes(|filter| filter.insert_first(Step::History(system)));
+            self.edit_tools(|filter| filter.insert_first(Step::History(system)));
         }
     }
 
-    /// Change the boxes in `view`, or the usual ones if it has none.
-    fn edit_boxes(&mut self, edit: impl FnOnce(&mut Filter)) {
+    /// Change the tools in `view`, or the usual ones if it has none.
+    fn edit_tools(&mut self, edit: impl FnOnce(&mut Filter)) {
         let filter = self.view.get("node graph").and_then(|t| older::read(t));
         let filter = filter.filter(|f| f.check().is_ok());
         let is_new = filter.is_none();
@@ -370,11 +370,11 @@ impl Dataset {
     }
 }
 
-/// Add boxes for a file's own links, in this order, and for those that a rule made.
+/// Add tools for a file's own links, in this order, and for those that a rule made.
 fn add_to(filter: &mut Filter, own: Vec<Linker>, same: Option<Same>) {
     if let Some(same) = same {
-        // The box that made them, if it's still there.
-        let linker = filter.boxes.iter_mut().find_map(|b| match &mut b.step {
+        // The tool that made them, if it's still there.
+        let linker = filter.tools.iter_mut().find_map(|b| match &mut b.step {
             Step::Link(Linker::Same(old)) => Some(old),
             _ => None,
         });

@@ -39,7 +39,7 @@ Left out until something needs them: DuckDB (see [Large tables](#large-tables)),
 | Crate | Version | Note |
 |---|---|---|
 | eframe, egui, egui_extras | 0.38.1 | |
-| egui-snarl | 0.14 | Boxes and wires for the node graph; upgrade it with egui |
+| egui-snarl | 0.14 | Tools and wires for the node graph; upgrade it with egui |
 | wgpu | 30 | 31 is out, but eframe 0.38.1 requires 30; move them together |
 | egui_tiles / egui_table / egui_plot | 0.19 / 0.12 / 0.39 | all target egui 0.38 |
 | glam | 0.34 | vector maths |
@@ -272,40 +272,40 @@ Real data often has no links. Finding them comes before analyzing them.
 4. **Done:** menus. The left panel had grown too long, so it shows one tool at a time, and
    every command is in one list that menus and shortcuts share. A menu bar drawn by macOS
    can use the same list once there's a packaged app.
-5. A node graph for filtering: boxes that each pass on some of the nodes, to fade or hide
+5. A node graph for filtering: tools that each pass on some of the nodes, to fade or hide
    the rest, or to color them.
-   - **Done:** the boxes. One filter that searches names and then follows links takes 15 ms
+   - **Done:** the tools. One filter that searches names and then follows links takes 15 ms
      for 100,000 nodes and 500,000 links, on the build machine, before drawing.
    - **Done:** choosing a folder, a community, a circle or what a node needs is one of those
-     boxes, so there's one filter instead of two.
-   - Nearly everything about the data moves in there: tools, colors and arranging become boxes, so a
-     tool works on whatever is wired into it, and a project keeps how it got its results.
+     tools, so there's one filter instead of two.
+   - Nearly everything about the data moves in there: analyses, colors and arranging become tools, so an
+     analysis works on whatever is wired into it, and a project keeps how it got its results.
      - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
        legend that chooses the colors, and names only for nodes that can be seen.
-     - **Done:** the legend and the timeline are in the **Appearance** and **4th Axis** boxes.
-     - **Done:** files and folders are in the **Folder** box, and the Work Panel with the node graph goes at any
+     - **Done:** the legend and the timeline are in the **Appearance** and **4th Axis** tools.
+     - **Done:** files and folders are in the **Folder** tool, and the Work Panel with the node graph goes at any
        side of the window.
-     - **Done:** the Network tab is gone. What's open is in the **Data** box, where everything begins.
-       A right-click puts a box into a wire or after another.
-     - **Done:** every link comes from a box, and a node's card says which box made each.
-     - **Done:** an **Appearance** box gives the nodes that come in a color and size, and a **Filter** can keep what's
+     - **Done:** the Network tab is gone. What's open is in the **Data** tool, where everything begins.
+       A right-click puts a tool into a wire or after another.
+     - **Done:** every link comes from a tool, and a node's card says which tool made each.
+     - **Done:** an **Appearance** tool gives the nodes that come in a color and size, and a **Filter** can keep what's
        selected or pinned.
-     - **Done:** a **Table** box lists every column, and turns text into x and y, colors, times and more.
+     - **Done:** a **Table** tool lists every column, and turns text into x and y, colors, times and more.
      - Next: the same for **Layout**, so that one group can go by links and another along axes, in one view.
      - Then comes [the first release](#the-first-release-010).
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
        filtered by.
-     - **Done:** boxes for arranging, axes and time, and looks, instead of the bar and a menu.
-     - **Done:** boxes for the tools, which work on what's wired into them.
+     - **Done:** tools for arranging, axes and time, and looks, instead of the bar and a menu.
+     - **Done:** tools for the analyses, which work on what's wired into them.
      - **Done:** the panel on the left has only files and folders. Settings, samples and help are small
        windows, and everything that can be hidden has the same × in its corner.
      - **Done:** several nodes can be selected together, in the 3D view and the table.
-   - Plugins: boxes that people write themselves, after the built-in ones, so that both use the
+   - Plugins: tools that people write themselves, after the built-in ones, so that both use the
      same interface. A plugin takes in nodes and passes on nodes, or new details for them. Lua
      first: it's small, comes with the app, and can be kept from files and the network, which
      matters when a project comes from somebody else. Perhaps Python later, for NumPy and
      pandas, using whatever is installed.
-6. **Done:** searching inside files, like `grep`, as a box. The lines found are listed beside the graph.
+6. **Done:** searching inside files, like `grep`, as a tool. The lines found are listed beside the graph.
    Measured on 2026-12-27, on the build machine:
    - Eight searches in ripgrep and in Django found the same lines in the same files as `git grep`. The only
      exceptions were in four images, fonts and compressed files, which the app leaves out by their endings.
@@ -316,7 +316,7 @@ Real data often has no links. Finding them comes before analyzing them.
 
 ## The first release, 0.1.0
 
-What's left before it, after several **Layout** boxes:
+What's left before it, after several **Layout** tools:
 
 1. Check whether others use the name **Steve**, or else **Mulapin**: apps, packages, websites and trademarks.
 2. Give the app that name everywhere: the window, menus, icons, packages, docs, and the folder with its settings. What was saved under the
@@ -327,25 +327,25 @@ What's left before it, after several **Layout** boxes:
 
 ## Before milestone 6: the node graph in charge
 
-If you see it, a box put it there. Until now the graph has mostly been a filter over a network that
+If you see it, a tool put it there. Until now the graph has mostly been a filter over a network that
 was there already. Instead, nodes, links and details travel along the wires, and the 3D view, the
 cards and the table show what reaches **Result**.
 
 1. **Done:** large tables, since those are what will travel. See below.
-2. **Done:** the data gives only its rows. Every link comes from a box, several of which can work
-   side by side, and a node's card says which box made a link. Tools and filters still see all links, not only those made
+2. **Done:** the data gives only its rows. Every link comes from a tool, several of which can work
+   side by side, and a node's card says which tool made a link. Analyses and filters still see all links, not only those made
    before them in the graph.
-3. **Done:** the table shows the name first, then the data's own columns, then what boxes worked out, marked with
-   the box. A dot in each row has the color that the graph gives its node.
+3. **Done:** the table shows the name first, then the data's own columns, then what tools worked out, marked with
+   the tool. A dot in each row has the color that the graph gives its node.
 4. **Done:** a folder opens as it is on the disk. **Git** or another history, and languages such as **Rust** and
-   **TypeScript**, are boxes of their own: a history adds who changed what and when, and a language adds
-   imports. Plugins should be able to add such boxes too. That needs an interface, which comes with
+   **TypeScript**, are tools of their own: a history adds who changed what and when, and a language adds
+   imports. Plugins should be able to add such tools too. That needs an interface, which comes with
    plugins.
 5. **Done:** new sample data to open with instead of the random network: rows of numbers and text without
-   links, with 42 as the default seed. The solar system is under **File > Examples**. A box makes its links
+   links, with 42 as the default seed. The solar system is under **File > Examples**. A tool makes its links
    from the `orbits` column.
-   - **Done:** boxes that read numbers and times out of text, like x and y from `Point(12.5, -3)`.
-6. A whole database, with a box for each table and links from its foreign keys. Then boxes that fetch
+   - **Done:** tools that read numbers and times out of text, like x and y from `Point(12.5, -3)`.
+6. A whole database, with a tool for each table and links from its foreign keys. Then tools that fetch
    from web APIs.
 
 ### Large tables
@@ -366,14 +366,14 @@ still the candidate for SQL, and for data that doesn't fit in memory.
 
 ## Milestone 6: for data analysts
 
-After the boxes, because most of this is boxes too.
+After the node graph, because most of this is tools in it too.
 
 1. **Everyday formats:** Excel and SQLite are **done**. Next are JSON lists, Parquet and Arrow.
 2. **Statistics packages:** data files from SAS, SPSS and Stata, with the labels they give to
    values. Not running SAS programs: that would mean rebuilding a language.
-3. **Preparing data:** join tables, group, total, pivot, and fix types and gaps. Each is a box, so a
+3. **Preparing data:** join tables, group, total, pivot, and fix types and gaps. Each is a tool, so a
    project keeps every step from the file to the picture.
-4. **Queries:** a box with SQL for whatever is wired into it. DuckDB is a candidate, if the size it
+4. **Queries:** a tool with SQL for whatever is wired into it. DuckDB is a candidate, if the size it
    adds is worth it.
 5. **Statistics and charts:** summaries, distributions, correlations and regression, checked
    against references, in a tab that follows the 3D view and the other way around.
@@ -385,7 +385,7 @@ After the boxes, because most of this is boxes too.
 2. Then WebSockets, Kafka and MQTT.
 
 New nodes have to appear without moving the others much, old ones have to leave so that memory
-doesn't run out, and analyses have to keep up without starting over. The 4th Axis box can hold a
+doesn't run out, and analyses have to keep up without starting over. The 4th Axis tool can hold a
 stream still and go back in it.
 
 ## Milestones

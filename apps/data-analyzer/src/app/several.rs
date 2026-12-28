@@ -6,7 +6,7 @@ use da_core::Network;
 use eframe::egui;
 use glam::{Vec2, Vec3};
 
-use super::boxes::Pick;
+use super::tools::Pick;
 use super::words::with_commas;
 use super::{App, panel};
 use crate::dataset::Arrangement;
@@ -19,6 +19,18 @@ const MAX_DETAIL: usize = 40;
 const MAX_LISTED: usize = 300;
 /// Pinning more than this at once is probably a mistake.
 pub(super) const MAX_PINS: usize = 50;
+
+/// Where the button for selecting is, from the left edge, and its size.
+const BESIDE_CUBE: f32 = 118.0;
+const SELECT: egui::Vec2 = egui::vec2(76.0, 22.0);
+
+/// A rectangle being dragged around nodes.
+#[derive(Clone, Copy)]
+pub(super) struct Area {
+    from: egui::Pos2,
+    /// Whether nodes that were selected before stay so.
+    is_adding: bool,
+}
 
 /// Two or more nodes that are selected together, or none.
 #[derive(Debug, Default, PartialEq)]
@@ -145,43 +157,67 @@ impl App {
     /// Look at the selection once the keys for adding to it are let go. Moving before
     /// that would pull the picture away from under the pointer.
     pub(super) fn look_when_ready(&mut self, ctx: &egui::Context) {
-        let is_adding = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
-        if self.look_later && !is_adding && self.boxing.is_none() {
+        let is_adding = ctx.input(|i| i.modifiers.command || i.modifiers.ctrl || i.modifiers.shift);
+        if self.look_later && !is_adding && self.area.is_none() {
             self.look_later = false;
             self.look_at_selection();
         }
     }
 
-    /// Drag a box around nodes with Command held (Control elsewhere) to add them.
-    /// Returns whether that's going on, and the view should keep still.
-    pub(super) fn drag_box(&mut self, r: &egui::Response, rect: egui::Rect) -> bool {
-        let (command, pressed, now) = r.ctx.input(|i| {
+    /// Drag a rectangle around nodes to select them: always while **Select** is on, or
+    /// with Command or Control held to add them. Returns whether that's going on, and
+    /// the view should keep still.
+    pub(super) fn drag_area(&mut self, r: &egui::Response, rect: egui::Rect) -> bool {
+        let (keys, pressed, now) = r.ctx.input(|i| {
             let p = &i.pointer;
-            (i.modifiers.command, p.press_origin(), p.latest_pos())
+            (i.modifiers, p.press_origin(), p.latest_pos())
         });
-        if command && r.drag_started_by(egui::PointerButton::Primary) {
-            self.boxing = pressed;
+        // On a Mac, `command` is only the Command key, and a click with Control held can
+        // arrive as one with the right button.
+        let is_adding = keys.command || keys.ctrl;
+        let is_started = r.drag_started_by(egui::PointerButton::Primary)
+            || (keys.ctrl && r.drag_started_by(egui::PointerButton::Secondary));
+        if is_started && (is_adding || self.selecting) {
+            let is_adding = is_adding || keys.shift;
+            self.area = pressed.map(|from| Area { from, is_adding });
         }
-        let (Some(from), Some(to)) = (self.boxing, now) else {
-            return self.boxing.is_some();
+        let (Some(area), Some(to)) = (self.area, now) else {
+            return self.area.is_some();
         };
         if !r.dragged() {
-            self.boxing = None;
-            let found = self.nodes_in(egui::Rect::from_two_pos(from, to), rect);
-            // Unlike with a click, those that are in already stay.
-            let is_new = found.iter().any(|&n| !self.is_chosen(n));
-            if is_new {
+            self.area = None;
+            let found = self.nodes_in(egui::Rect::from_two_pos(area.from, to), rect);
+            if !area.is_adding {
+                self.choose_nodes(found);
+                self.look_later = true;
+            } else if found.iter().any(|&n| !self.is_chosen(n)) {
+                // Unlike with a click, those that are in already stay.
                 self.choose_more(&found);
             }
         }
         true
     }
 
-    /// The box being dragged.
-    pub(super) fn draw_box(&self, painter: &egui::Painter) {
+    /// The button beside the cube that makes dragging select nodes.
+    pub(super) fn select_button(&mut self, ui: &mut egui::Ui, view: egui::Rect) {
+        let corner = view.left_bottom() + egui::vec2(BESIDE_CUBE, -SELECT.y - 10.0);
+        if !view.contains_rect(egui::Rect::from_min_size(corner, SELECT)) {
+            return;
+        }
+        let button = egui::Button::selectable(self.selecting, "Select").frame_when_inactive(true);
+        let button = ui.place(egui::Rect::from_min_size(corner, SELECT), button);
+        let hint = "Drag around nodes to select them, with Shift to add more (S). \
+                    Click again to go back to turning the view.";
+        if button.on_hover_text(hint).clicked() {
+            self.selecting = !self.selecting;
+        }
+    }
+
+    /// The rectangle being dragged.
+    pub(super) fn draw_area(&self, painter: &egui::Painter) {
         let pointer = painter.ctx().input(|i| i.pointer.latest_pos());
-        if let (Some(from), Some(to)) = (self.boxing, pointer) {
-            let area = egui::Rect::from_two_pos(from, to);
+        if let (Some(area), Some(to)) = (self.area, pointer) {
+            let area = egui::Rect::from_two_pos(area.from, to);
             let line = egui::Stroke::new(1.0, egui::Color32::WHITE);
             painter.rect(
                 area,
@@ -205,7 +241,7 @@ impl App {
         let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
         let is_in = |n: &u32| {
             let place = d.place(*n);
-            // There's no telling that the far side of the globe is in the box too.
+            // There's no telling that the far side of the globe is in the rectangle too.
             if is_globe && place.dot(eye) < place.length_squared() {
                 return false;
             }
@@ -313,7 +349,7 @@ impl App {
                 ("What needs them", Toward::NeededBy),
             ] {
                 let pick = Pick::Near(toward);
-                let is_on = self.boxes.is_picked(&pick);
+                let is_on = self.tools.is_picked(&pick);
                 let label = ui.selectable_label(is_on, word).on_hover_text(hint);
                 if label.clicked() {
                     only = Some(pick);
@@ -321,7 +357,7 @@ impl App {
             }
         });
         if let Some(pick) = only {
-            self.boxes.pick(&pick);
+            self.tools.pick(&pick);
         }
     }
 

@@ -12,15 +12,15 @@ use super::panel;
 use super::words::with_commas;
 use crate::repository::FileInfo;
 
-/// How large the list of folders is in its box.
+/// How large the list of folders is in its tool.
 const LIST: egui::Vec2 = egui::vec2(330.0, 190.0);
 /// Commits listed for a file.
 const MAX_COMMITS: usize = 200;
 /// Folders that get their name in the 3D view.
 const MAX_FOLDERS: usize = 30;
 
-/// What the box with folders shows.
-pub(super) struct FolderBox {
+/// What the tool with folders shows.
+pub(super) struct FolderTool {
     /// Where it's all from.
     about: String,
     /// How many files of each folder aren't filtered out.
@@ -30,7 +30,7 @@ pub(super) struct FolderBox {
 }
 
 impl Controls<'_> {
-    /// Move the list this is in, if the mouse is over it. Boxes would move otherwise.
+    /// Move the list this is in, if the mouse is over it. Tools would move otherwise.
     pub fn scroll_list(&self, ui: &egui::Ui) {
         if ui.rect_contains_pointer(ui.clip_rect()) {
             ui.scroll_with_delta(self.scrolled);
@@ -61,7 +61,7 @@ impl Controls<'_> {
         let list = egui::ScrollArea::both()
             .id_salt("folders")
             .max_height(LIST.y)
-            // Or it would shrink, as boxes have no height to begin with.
+            // Or it would shrink, as tools have no height to begin with.
             .min_scrolled_height(LIST.y)
             .max_width(LIST.x)
             .auto_shrink(false)
@@ -83,8 +83,8 @@ impl Controls<'_> {
 }
 
 impl App {
-    /// What the box with folders shows, if there are any.
-    pub(super) fn folder_box(&mut self) -> Option<FolderBox> {
+    /// What the tool with folders shows, if there are any.
+    pub(super) fn folder_tool(&mut self) -> Option<FolderTool> {
         self.find_hidden_pairs();
         let d = self.dataset.as_ref()?;
         let files = d.files.as_ref()?;
@@ -94,7 +94,7 @@ impl App {
             Some(system) => format!("{system}, {} commits", with_commas(commits as u64)),
         };
         let pairs = self.hidden_pairs.as_ref().map(|h| h.1.len());
-        Some(FolderBox {
+        Some(FolderTool {
             about,
             passing: files.count_in_folders(|n| !d.absent[n as usize] && self.stands_out(n)),
             pairs: pairs.filter(|_| commits > 0),
@@ -154,7 +154,7 @@ impl App {
         let names = &d.network.names;
         let now = versions.now;
         let (mut go, mut with) = (None, self.commits_with);
-        // Those are links, and links come from boxes.
+        // Those are links, and links come from tools.
         let is_linked = |file: u32| {
             d.parts.iter().any(|p| match &p.making.linker {
                 Linker::Imports => true,

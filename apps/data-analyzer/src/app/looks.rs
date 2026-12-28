@@ -1,7 +1,7 @@
-//! How everything is arranged and looks. Colors and sizes are kept in their boxes, which are
-//! about the nodes that come in. The rest are settings that boxes in the node graph
-//! show and change. The app keeps the settings; the boxes are where they're edited.
-//! That way a tool can change them too, and the boxes always say what's going on.
+//! How everything is arranged and looks. Colors and sizes are kept in their tools, which are
+//! about the nodes that come in. The rest are settings that tools in the node graph
+//! show and change. The app keeps the settings; the tools are where they're edited.
+//! That way an analysis can change them too, and the tools always say what's going on.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,20 +13,20 @@ use egui_snarl::NodeId;
 
 use super::App;
 use super::analyses::{Choices, Listed, Summary};
-use super::boxes::Pick;
 use super::details;
-use super::files::FolderBox;
+use super::files::FolderTool;
 use super::legend::Entry;
 use super::searching::Searching;
+use super::tools::Pick;
 use super::words::with_commas;
 use crate::color::COLORS;
 use crate::dataset::{Along, Arrangement, Dataset, Source};
 use crate::dataset::{LEAST_SIZE, MOST_SIZE};
 use crate::timeline::Timeline;
 
-/// What a box is called that leaves colors or sizes alone.
+/// What a tool is called that leaves colors or sizes alone.
 const AS_IS: &str = "leave as is";
-const AS_IS_HINT: &str = "Keeps what a box before it decided";
+const AS_IS_HINT: &str = "Keeps what a tool before it decided";
 
 /// Settings that are the same for every node. Columns go by name, because their numbers change
 /// when results are added or taken out.
@@ -41,16 +41,16 @@ pub(super) struct Looks {
     hide_unlinked: bool,
 }
 
-/// Something a box asked for that isn't a setting.
+/// Something a tool asked for that isn't a setting.
 #[derive(Clone, Debug)]
 pub(super) enum Wish {
     /// Layers, which have to be found first.
     FindLayers,
-    /// Use a tool.
+    /// Use an analysis.
     Run(Analysis),
-    /// Stop the tool that's at work.
+    /// Stop the analysis that's at work.
     Stop,
-    /// Show everything a box found, beside the graph.
+    /// Show everything a tool found, beside the graph.
     List(Listed),
     /// Load earlier versions of the file, or the history of a folder.
     LoadHistory,
@@ -74,40 +74,40 @@ pub(super) enum Wish {
     Pick(Pick),
 }
 
-/// The boxes' controls, and what was changed with them.
+/// The tools' controls, and what was changed with them.
 pub(super) struct Controls<'a> {
     pub dataset: &'a Dataset,
     /// Links are being made.
     pub linking: bool,
-    /// The history that a box asks for couldn't be read.
+    /// The history that a tool asks for couldn't be read.
     pub refused: bool,
     pub looks: Looks,
     pub wish: Option<Wish>,
     /// The folders to choose from, if there are any.
-    pub folders: Option<FolderBox>,
+    pub folders: Option<FolderTool>,
     /// How far to scroll them.
     pub scrolled: egui::Vec2,
-    /// Where they were drawn, among the boxes.
+    /// Where they were drawn, among the tools.
     pub lists: Vec<egui::Rect>,
-    /// What the colors of each box mean, and which boxes show all of theirs.
+    /// What the colors of each tool mean, and which tools show all of theirs.
     pub legends: HashMap<NodeId, Vec<Entry>>,
     pub legends_open: HashSet<NodeId>,
     /// The moment being looked at.
     pub timeline: Option<Timeline>,
-    /// The tools' settings, and what they have to say.
+    /// The analyses' settings, and what they have to say.
     pub choices: Choices,
     pub summaries: HashMap<Analysis, Summary>,
     /// What was found inside files.
     pub searching: &'a Searching,
-    /// Begin typing in the first box for that.
+    /// Begin typing in the first tool for that.
     pub focus_search: bool,
-    /// Whether a tool can start.
+    /// Whether an analysis can start.
     pub can_run: bool,
     /// Nothing can change while a file is read or written.
     pub busy: bool,
 }
 
-/// Ways to arrange nodes, as the box lists them.
+/// Ways to arrange nodes, as the tool lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
     Links,
@@ -367,7 +367,7 @@ impl App {
         columns.iter().position(|c| c.name == name)
     }
 
-    /// Do what a box asked for.
+    /// Do what a tool asked for.
     pub(super) fn grant(&mut self, ctx: &egui::Context, wish: Wish) {
         match wish {
             Wish::FindLayers => {
@@ -393,7 +393,7 @@ impl App {
             Wish::CompareWith(base) => self.compare_with(base),
             Wish::ChooseSource => self.choose_source(),
             Wish::GoTo(node) => self.go_to(node),
-            Wish::Pick(pick) => self.boxes.pick(&pick),
+            Wish::Pick(pick) => self.tools.pick(&pick),
         }
     }
 }
@@ -490,7 +490,7 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
         Along::Links => "from links".into(),
         Along::Column { column, part, .. } => title(column, part),
     };
-    // Going by the column alone, since the scale has its own check box.
+    // Going by the column alone, since the scale has its own check tool.
     let is_chosen = |c: usize, p: Part| matches!(*choice, Along::Column { column, part, .. } if (column, part) == (c, p));
     let mut picked = None;
     egui::ComboBox::new(("axis", i), name)

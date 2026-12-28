@@ -38,7 +38,7 @@ impl App {
         self.picked_at = None;
         self.stale = true;
         // Colors and sizes may be others now.
-        self.update_boxes();
+        self.update_tools();
         self.scan();
     }
 

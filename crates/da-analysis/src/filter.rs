@@ -1,5 +1,5 @@
-//! Filters made of boxes joined by wires. Each box takes a set of nodes and passes on
-//! another; boxes at the end say what happens to the nodes that got there.
+//! Filters made of tools joined by wires. Each tool takes a set of nodes and passes on
+//! another; tools at the end say what happens to the nodes that got there.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -11,27 +11,29 @@ use crate::extract::Convert;
 use crate::layers::{Dependencies, Toward};
 use crate::linking::{Linker, Making};
 
-/// More boxes than this aren't read from a file.
-const MOST_BOXES: usize = 500;
+/// More tools than this aren't read from a file.
+const MOST_TOOLES: usize = 500;
 /// Nor are more wires.
 const MOST_WIRES: usize = 5_000;
-/// How much room the usual boxes for settings take in a row.
+/// How much room the usual tools for settings take in a row.
 const SETTINGS_ROOM: f32 = 610.0;
-/// How much a box that makes links takes.
+/// How much a tool that makes links takes.
 const LINKER_ROOM: f32 = 385.0;
 
-/// Boxes and the wires between them. Where several wires lead into one input, it gets
+/// Tools and the wires between them. Where several wires lead into one input, it gets
 /// the nodes from any of them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Filter {
-    /// The boxes, in no particular order.
-    pub boxes: Vec<Placed>,
-    /// The wires, from one box into another.
+    /// The tools, in no particular order.
+    /// Project files call them boxes, as the app once did.
+    #[serde(rename = "boxes")]
+    pub tools: Vec<Placed>,
+    /// The wires, from one tool into another.
     pub wires: Vec<Wire>,
 }
 
-/// A box, and where it's drawn.
+/// A tool, and where it's drawn.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placed {
     /// The place of its corner.
@@ -46,25 +48,25 @@ pub struct Placed {
 }
 
 impl Placed {
-    /// A box that leaves colors alone.
+    /// A tool that leaves colors alone.
     pub fn new(at: [f32; 2], step: Step) -> Self {
         let color = None;
         Self { at, color, step }
     }
 }
 
-/// A wire. Boxes are numbered by their place in [`Filter::boxes`].
+/// A wire. Tools are numbered by their place in [`Filter::tools`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wire {
-    /// The box it comes from.
+    /// The tool it comes from.
     pub from: usize,
-    /// The box it leads to.
+    /// The tool it leads to.
     pub to: usize,
-    /// Which of that box's inputs, from 0.
+    /// Which of that tool's inputs, from 0.
     pub input: usize,
 }
 
-/// What a box does.
+/// What a tool does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Step {
     /// What's open. All nodes come out.
@@ -152,7 +154,7 @@ impl Appearance {
         *self == Self::default()
     }
 
-    /// For the first box of its kind, with none before it to go by.
+    /// For the first tool of its kind, with none before it to go by.
     pub fn first() -> Self {
         Self {
             color: ColorBy::Nothing,
@@ -164,7 +166,7 @@ impl Appearance {
 /// What decides the colors of nodes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColorBy {
-    /// They stay as a box before it made them.
+    /// They stay as a tool before it made them.
     #[default]
     Same,
     /// All are gray.
@@ -180,7 +182,7 @@ pub enum ColorBy {
 /// What decides the sizes of nodes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum SizeBy {
-    /// They stay as a box before it made them.
+    /// They stay as a tool before it made them.
     #[default]
     Same,
     /// How many links they have.
@@ -202,7 +204,7 @@ pub struct Where {
     pub value: String,
     /// Keep the nodes that fail instead.
     pub not: bool,
-    /// More tests in the same box. Those that these have in turn don't count.
+    /// More tests in the same tool. Those that these have in turn don't count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<Where>,
     /// With more tests: passing one of them is enough.
@@ -380,7 +382,7 @@ impl Step {
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
-    /// them a color. Filters only filter: a box after them says how nodes look.
+    /// them a color. Filters only filter: a tool after them says how nodes look.
     pub fn can_color(&self) -> bool {
         let has_own = matches!(self, Self::Data | Self::Where(_) | Self::Show(_));
         !has_own && !self.is_passing()
@@ -433,7 +435,7 @@ impl Filter {
     pub fn new() -> Self {
         let place = |x, step| Placed::new([x, 0.0], step);
         Self {
-            boxes: vec![
+            tools: vec![
                 place(0.0, Step::Data),
                 place(260.0, Step::Show(Show::FadeRest)),
             ],
@@ -445,7 +447,7 @@ impl Filter {
         }
     }
 
-    /// The usual one to begin with: it filters nothing yet either, but has boxes for
+    /// The usual one to begin with: it filters nothing yet either, but has tools for
     /// how nodes are arranged and look.
     pub fn usual() -> Self {
         let mut filter = Self::new();
@@ -453,27 +455,27 @@ impl Filter {
         filter
     }
 
-    /// Put boxes for settings right after the start, unless some are there. For
-    /// filters from before there were such boxes, too.
+    /// Put tools for settings right after the start, unless some are there. For
+    /// filters from before there were such tools, too.
     pub fn add_settings(&mut self) {
         let is_start = |b: &Placed| b.step == Step::Data;
-        let Some(start) = self.boxes.iter().position(is_start) else {
+        let Some(start) = self.tools.iter().position(is_start) else {
             return;
         };
-        if self.boxes.iter().any(|b| b.step.is_settings()) {
+        if self.tools.iter().any(|b| b.step.is_settings()) {
             return;
         }
-        let [x, y] = self.boxes[start].at;
-        for (i, b) in self.boxes.iter_mut().enumerate() {
+        let [x, y] = self.tools[start].at;
+        for (i, b) in self.tools.iter_mut().enumerate() {
             if i != start && b.at[0] >= x {
                 b.at[0] += SETTINGS_ROOM;
             }
         }
-        let arrange = self.boxes.len();
+        let arrange = self.tools.len();
         let look = Step::Appearance(Appearance::first());
         for (step, right) in [(Step::Layout, 240.0), (look, 480.0)] {
             let at = [x + right, y];
-            self.boxes.push(Placed::new(at, step));
+            self.tools.push(Placed::new(at, step));
         }
         for wire in self.wires.iter_mut().filter(|w| w.from == start) {
             wire.from = arrange + 1;
@@ -484,18 +486,18 @@ impl Filter {
         }
     }
 
-    /// Put a box right after everything begins, before anything is left out.
+    /// Put a tool right after everything begins, before anything is left out.
     pub fn insert_first(&mut self, step: Step) {
         let is_start = |b: &Placed| b.step == Step::Data;
-        let Some(start) = self.boxes.iter().position(is_start) else {
+        let Some(start) = self.tools.iter().position(is_start) else {
             return;
         };
-        let [x, y] = self.boxes[start].at;
-        for b in self.boxes.iter_mut().filter(|b| b.at[0] > x) {
+        let [x, y] = self.tools[start].at;
+        for b in self.tools.iter_mut().filter(|b| b.at[0] > x) {
             b.at[0] += LINKER_ROOM;
         }
-        let new = self.boxes.len();
-        self.boxes.push(Placed::new([x + 240.0, y], step));
+        let new = self.tools.len();
+        self.tools.push(Placed::new([x + 240.0, y], step));
         // It takes over every wire that everything left by.
         for wire in &mut self.wires {
             if wire.from == start {
@@ -509,28 +511,28 @@ impl Filter {
         });
     }
 
-    /// The systems whose history is asked for, by boxes that something comes in to.
+    /// The systems whose history is asked for, by tools that something comes in to.
     pub fn histories(&self) -> Vec<&str> {
-        let is_start = |i: &usize| self.boxes[*i].step == Step::Data;
+        let is_start = |i: &usize| self.tools[*i].step == Step::Data;
         let is_in_use = |i: usize| self.before(i).iter().any(is_start);
-        let boxes = self.boxes.iter().enumerate();
-        let histories = boxes.filter_map(|(i, b)| match &b.step {
+        let tools = self.tools.iter().enumerate();
+        let histories = tools.filter_map(|(i, b)| match &b.step {
             Step::History(system) if is_in_use(i) => Some(system.as_str()),
             _ => None,
         });
         histories.collect()
     }
 
-    /// Which boxes make links, and between which nodes, or why one can't. Boxes are
-    /// numbered by their place in [`Filter::boxes`]. `is_found` tells columns that a tool
+    /// Which tools make links, and between which nodes, or why one can't. Tools are
+    /// numbered by their place in [`Filter::tools`]. `is_found` tells columns that an analysis
     /// added.
     pub fn makings(
         &self,
         world: &World,
         is_found: impl Fn(&str) -> bool,
     ) -> Vec<(usize, Result<Making, String>)> {
-        let boxes = self.boxes.iter().enumerate();
-        let linkers = boxes.filter_map(|(i, b)| match &b.step {
+        let tools = self.tools.iter().enumerate();
+        let linkers = tools.filter_map(|(i, b)| match &b.step {
             Step::Link(linker) => Some((i, linker)),
             _ => None,
         });
@@ -571,7 +573,7 @@ impl Filter {
         linkers.into_iter().map(one).collect()
     }
 
-    /// Every box that leads to this one, directly or through others.
+    /// Every tool that leads to this one, directly or through others.
     fn before(&self, at: usize) -> Vec<usize> {
         let mut found = Vec::new();
         let mut open = vec![at];
@@ -586,11 +588,11 @@ impl Filter {
         found
     }
 
-    /// Whether every node gets to a box, whatever the nodes are.
+    /// Whether every node gets to a tool, whatever the nodes are.
     fn gets_everything(&self, at: usize) -> bool {
         let wires: Vec<&Wire> = self.wires.iter().filter(|w| w.to == at).collect();
         wires.is_empty()
-            || wires.iter().any(|w| match &self.boxes[w.from].step {
+            || wires.iter().any(|w| match &self.tools[w.from].step {
                 Step::Data => true,
                 step => step.is_passing() && self.gets_everything(w.from),
             })
@@ -603,9 +605,9 @@ impl Filter {
         is_found: &impl Fn(&str) -> bool,
     ) -> Result<(), &'static str> {
         for i in self.before(at) {
-            match &self.boxes[i].step {
+            match &self.tools[i].step {
                 Step::Near(_) | Step::Grow(_) => {
-                    return Err("A box before it goes by links. Put this one first.");
+                    return Err("A tool before it goes by links. Put this one first.");
                 }
                 Step::Where(all) => {
                     for test in all.tests() {
@@ -630,10 +632,10 @@ impl Filter {
         Ok(())
     }
 
-    /// Whether another wire from one box to another would go around in a circle.
+    /// Whether another wire from one tool to another would go around in a circle.
     pub fn would_loop(&self, from: usize, to: usize) -> bool {
         // It would if there's a way from `to` to `from` already.
-        let mut seen = vec![false; self.boxes.len()];
+        let mut seen = vec![false; self.tools.len()];
         let mut open = vec![to];
         while let Some(at) = open.pop() {
             if at == from {
@@ -648,21 +650,21 @@ impl Filter {
 
     /// Check one that came from a file, since anything can be in there.
     pub fn check(&self) -> Result<(), &'static str> {
-        if self.boxes.len() > MOST_BOXES {
-            return Err("it has too many boxes");
+        if self.tools.len() > MOST_TOOLES {
+            return Err("it has too many tools");
         }
         if self.wires.len() > MOST_WIRES {
             return Err("it has too many wires");
         }
-        if !self.boxes.iter().flat_map(|b| b.at).all(f32::is_finite) {
-            return Err("a box is nowhere");
+        if !self.tools.iter().flat_map(|b| b.at).all(f32::is_finite) {
+            return Err("a tool is nowhere");
         }
         let mut so_far = Self {
-            boxes: self.boxes.clone(),
+            tools: self.tools.clone(),
             wires: Vec::new(),
         };
         for wire in &self.wires {
-            let ends = (self.boxes.get(wire.from), self.boxes.get(wire.to));
+            let ends = (self.tools.get(wire.from), self.tools.get(wire.to));
             let (Some(from), Some(to)) = ends else {
                 return Err("a wire leads nowhere");
             };
@@ -680,23 +682,23 @@ impl Filter {
         Ok(())
     }
 
-    /// What comes out of each output of each box. Boxes at the end have what got there.
+    /// What comes out of each output of each tool. Tools at the end have what got there.
     /// Wires mustn't go around in a circle.
     pub fn evaluate(&self, world: &World) -> Vec<Outcome> {
-        let mut done: Vec<Option<Outcome>> = vec![None; self.boxes.len()];
-        for i in 0..self.boxes.len() {
+        let mut done: Vec<Option<Outcome>> = vec![None; self.tools.len()];
+        for i in 0..self.tools.len() {
             self.work_out(i, world, &mut done);
         }
         // Rust: `flatten` drops the `None`s, and by now there aren't any.
         done.into_iter().flatten().collect()
     }
 
-    /// Work out one box, after those it depends on.
+    /// Work out one tool, after those it depends on.
     fn work_out(&self, i: usize, world: &World, done: &mut Vec<Option<Outcome>>) {
         if done[i].is_some() {
             return;
         }
-        let step = &self.boxes[i].step;
+        let step = &self.tools[i].step;
         let mut inputs: [Option<Vec<bool>>; 2] = [None, None];
         for (input, slot) in inputs.iter_mut().enumerate() {
             let mut is_waiting = false;
@@ -710,24 +712,24 @@ impl Filter {
                     (Some(Ok(nodes)), Some(all)) => {
                         all.iter_mut().zip(nodes).for_each(|(a, b)| *a |= b);
                     }
-                    // The box it comes from says what's wrong.
+                    // The tool it comes from says what's wrong.
                     _ => is_waiting = true,
                 }
             }
             // Others that lead here can do without it.
             if is_waiting && slot.is_none() {
-                done[i] = Some(Err("Waiting for the box before it".into()));
+                done[i] = Some(Err("Waiting for the tool before it".into()));
                 return;
             }
         }
         done[i] = Some(step.apply(world, inputs));
     }
 
-    /// How many boxes come before each, at most.
+    /// How many tools come before each, at most.
     pub fn depths(&self) -> Vec<usize> {
-        let mut depths = vec![0; self.boxes.len()];
-        // Each round gets at least one more box right, and wires never go around.
-        for _ in 0..self.boxes.len() {
+        let mut depths = vec![0; self.tools.len()];
+        // Each round gets at least one more tool right, and wires never go around.
+        for _ in 0..self.tools.len() {
             let mut is_done = true;
             for wire in &self.wires {
                 if depths[wire.to] <= depths[wire.from] {
@@ -742,14 +744,14 @@ impl Filter {
         depths
     }
 
-    /// Every box that decides how nodes look, and which nodes, given what came out of each
-    /// box. Later ones go over earlier ones:
+    /// Every tool that decides how nodes look, and which nodes, given what came out of each
+    /// tool. Later ones go over earlier ones:
     ///
-    /// - A box goes over those that lead to it.
+    /// - A tool goes over those that lead to it.
     /// - Of two that are side by side, the one with fewer nodes goes over the other. That's
     ///   the more particular one. With as many, it's the lower one.
     ///
-    /// Boxes are numbered by their place in [`Filter::boxes`].
+    /// Tools are numbered by their place in [`Filter::tools`].
     pub fn looks<'a>(&self, outcomes: &'a [Outcome]) -> Vec<(usize, Appearance, &'a [bool])> {
         let look = |b: &Placed| {
             let color = match &b.step {
@@ -760,8 +762,8 @@ impl Filter {
             let (color, size) = (ColorBy::Custom(color), SizeBy::Same);
             Some(Appearance { color, size })
         };
-        let boxes = self.boxes.iter().enumerate();
-        let mut left: Vec<_> = boxes
+        let tools = self.tools.iter().enumerate();
+        let mut left: Vec<_> = tools
             .filter_map(|(i, b)| {
                 let look = look(b).filter(|look| !look.is_same())?;
                 let nodes = &outcomes[i].as_ref().ok()?[..];
@@ -781,7 +783,7 @@ impl Filter {
             let last = (0..left.len()).filter(|&at| is_last(left[at].0));
             let last = last.min_by(|&a, &b| {
                 let (a, b) = (left[a].0, left[b].0);
-                let height = |i: usize| self.boxes[i].at[1];
+                let height = |i: usize| self.tools[i].at[1];
                 let by_count = counts[&a].cmp(&counts[&b]);
                 by_count
                     .then(height(b).total_cmp(&height(a)))
@@ -795,7 +797,7 @@ impl Filter {
         order
     }
 
-    /// Which nodes stay in the picture, given what came out of each box.
+    /// Which nodes stay in the picture, given what came out of each tool.
     pub fn effect(&self, outcomes: &[Outcome]) -> Effect {
         let mut effect = Effect::default();
         let both = |all: &mut Vec<bool>, nodes: &[bool]| {
@@ -805,7 +807,7 @@ impl Filter {
                 all.iter_mut().zip(nodes).for_each(|(a, b)| *a &= b);
             }
         };
-        for (placed, outcome) in self.boxes.iter().zip(outcomes) {
+        for (placed, outcome) in self.tools.iter().zip(outcomes) {
             match (&placed.step, outcome) {
                 (Step::Show(Show::FadeRest), Ok(nodes)) => both(&mut effect.bright, nodes),
                 (Step::Show(Show::HideRest), Ok(nodes)) => both(&mut effect.shown, nodes),
@@ -913,7 +915,7 @@ impl Step {
 }
 
 impl Where {
-    /// All tests in the box, beginning with its own.
+    /// All tests in the tool, beginning with its own.
     pub fn tests(&self) -> impl Iterator<Item = &Self> {
         std::iter::once(self).chain(&self.more)
     }
@@ -1223,11 +1225,11 @@ mod tests {
             reversed: false,
             answers: &HashMap::new(),
         };
-        // From the start, by some step, to a box that makes links.
+        // From the start, by some step, to a tool that makes links.
         let within = |step| {
             let start = Step::Data;
             let filter = Filter {
-                boxes: vec![place(start), place(step), place(link())],
+                tools: vec![place(start), place(step), place(link())],
                 wires: vec![wire(0, 1), wire(1, 2)],
             };
             let makings = filter.makings(&world, |name| name == "found");
@@ -1248,7 +1250,7 @@ mod tests {
 
         // Without a wire, it does nothing.
         let mut filter = Filter::usual();
-        filter.boxes.push(place(link()));
+        filter.tools.push(place(link()));
         assert!(filter.makings(&world, |_| false)[0].1.is_err());
 
         // The one put in last comes first, and everything goes through both.
@@ -1262,7 +1264,7 @@ mod tests {
         assert_eq!(made, [Linker::File, Linker::Imports]);
         // It counts for as long as something comes in.
         assert_eq!(filter.histories(), ["Git"]);
-        let git = filter.boxes.len() - 1;
+        let git = filter.tools.len() - 1;
         filter.wires.retain(|w| w.to != git);
         assert!(filter.histories().is_empty());
     }
@@ -1293,7 +1295,7 @@ mod tests {
         assert!(run("b", false).is_err());
     }
 
-    /// The nodes that come out at the end of a row of boxes.
+    /// The nodes that come out at the end of a row of tools.
     fn run(steps: &[Step], world: &World) -> Result<Vec<usize>, String> {
         let place = |step: &Step| Placed::new([0.0; 2], step.clone());
         let wire = |i: usize| Wire {
@@ -1302,7 +1304,7 @@ mod tests {
             input: 0,
         };
         let filter = Filter {
-            boxes: steps.iter().map(place).collect(),
+            tools: steps.iter().map(place).collect(),
             wires: (1..steps.len()).map(wire).collect(),
         };
         filter.check().unwrap();
@@ -1390,7 +1392,7 @@ mod tests {
         assert_eq!(run(Test::Within, "SRC"), Ok(vec![0, 1, 3]));
         assert_eq!(run(Test::Is, "src/ui"), Ok(vec![1]));
 
-        // The box for folders does the same, and lets everything through without one.
+        // The tool for folders does the same, and lets everything through without one.
         network.columns[0].name = "folder".into();
         let world = self::world(&network);
         let run = |path: &str| self::run(&[Step::Folder(path.into())], &world);
@@ -1506,7 +1508,7 @@ mod tests {
         };
         let wire = |from, to, input| Wire { from, to, input };
         Filter {
-            boxes: vec![
+            tools: vec![
                 place(Step::Show(show)),
                 place(named("src/lib")),
                 place(Step::Grow(Grow {
@@ -1522,7 +1524,7 @@ mod tests {
     }
 
     #[test]
-    fn a_box_can_have_several_tests() {
+    fn a_tool_can_have_several_tests() {
         let network = network();
         let world = world(&network);
         let test = |test, value: &str, not| Where {
@@ -1610,13 +1612,13 @@ mod tests {
         })
     }
 
-    /// The order in which boxes give their colors, for these wires.
+    /// The order in which tools give their colors, for these wires.
     fn order(steps: &[Step], wires: &[(usize, usize)]) -> Vec<usize> {
         let network = network();
         let place = |step: &Step| Placed::new([0.0; 2], step.clone());
         let wires = wires.iter().map(|&(from, to)| Wire { from, to, input: 0 });
         let filter = Filter {
-            boxes: steps.iter().map(place).collect(),
+            tools: steps.iter().map(place).collect(),
             wires: wires.collect(),
         };
         assert_eq!(filter.check(), Ok(()));
@@ -1625,9 +1627,9 @@ mod tests {
     }
 
     #[test]
-    fn the_more_particular_box_decides_the_color() {
+    fn the_more_particular_tool_decides_the_color() {
         let all = colored(1);
-        // Side by side, wherever they are in the list and however many boxes come before.
+        // Side by side, wherever they are in the list and however many tools come before.
         let steps = [
             Step::Data,
             colored(3),
@@ -1662,7 +1664,7 @@ mod tests {
         assert_eq!(order(&[Step::Data, colored(3), same], &[(0, 2)]), []);
         // With as many nodes, the lower one does.
         let mut filter = Filter::new();
-        filter.boxes.extend([
+        filter.tools.extend([
             Placed::new([0.0, 50.0], all.clone()),
             Placed::new([0.0, 10.0], all),
         ]);
@@ -1680,17 +1682,17 @@ mod tests {
     }
 
     #[test]
-    fn other_boxes_give_colors_too() {
+    fn other_tools_give_colors_too() {
         let network = network();
         let mut filter = Filter::usual();
         filter.insert_first(Step::Folder("x".into()));
-        filter.boxes.iter_mut().for_each(|b| b.color = Some([9; 3]));
-        filter.boxes[1].step = Step::Show(Show::Color([7; 3]));
+        filter.tools.iter_mut().for_each(|b| b.color = Some([9; 3]));
+        filter.tools[1].step = Step::Show(Show::Color([7; 3]));
         // As if every node came through.
-        let outcomes = vec![Ok(vec![true; network.names.len()]); filter.boxes.len()];
+        let outcomes = vec![Ok(vec![true; network.names.len()]); filter.tools.len()];
         let looks = filter.looks(&outcomes);
         let colors: Vec<&ColorBy> = looks.iter().map(|l| &l.1.color).collect();
-        // Those that pass everything on can't have one, apart from the box for that.
+        // Those that pass everything on can't have one, apart from the tool for that.
         let (folder, result) = (ColorBy::Custom([9; 3]), ColorBy::Custom([7; 3]));
         assert_eq!(colors, [&folder, &ColorBy::Nothing, &result]);
     }
@@ -1713,14 +1715,14 @@ mod tests {
 
         for (how, nodes) in [(Combine::Both, 1), (Combine::Either, 3)] {
             let mut filter = example(Show::FadeRest);
-            filter.boxes[4].step = Step::Combine(how);
+            filter.tools[4].step = Step::Combine(how);
             let count = effect(&filter).bright.iter().filter(|b| **b).count();
             assert_eq!(count, nodes, "{how:?}");
         }
 
-        // A box that can't work changes nothing, rather than hiding everyone.
+        // A tool that can't work changes nothing, rather than hiding everyone.
         let mut broken = example(Show::HideRest);
-        broken.boxes[1].step = Step::Where(column("gone", Test::Is, "x"));
+        broken.tools[1].step = Step::Where(column("gone", Test::Is, "x"));
         assert!(effect(&broken).is_nothing(world.absent));
         assert!(effect(&Filter::new()).is_nothing(world.absent));
         assert!(effect(&Filter::default()).is_nothing(world.absent));
@@ -1741,7 +1743,7 @@ mod tests {
         let mut startless = old.clone();
         startless.add_settings();
         assert_eq!(startless, old);
-        old.boxes.push(Placed::new([0.0; 2], Step::Data));
+        old.tools.push(Placed::new([0.0; 2], Step::Data));
         old.wires.push(Wire {
             from: 5,
             to: 1,
@@ -1752,7 +1754,7 @@ mod tests {
         assert_eq!(new.check(), Ok(()));
         let effect = |f: &Filter| f.effect(&f.evaluate(&world));
         assert_eq!(effect(&new), effect(&old));
-        assert_eq!(new.boxes.len(), old.boxes.len() + 2);
+        assert_eq!(new.tools.len(), old.tools.len() + 2);
         let again = new.clone();
         new.add_settings();
         assert_eq!(new, again);
@@ -1771,7 +1773,7 @@ mod tests {
             Step::Show(Show::FadeRest),
         ];
         let filter = Filter {
-            boxes: steps.map(place).to_vec(),
+            tools: steps.map(place).to_vec(),
             wires: vec![wire(0, 1), wire(0, 2), wire(1, 3), wire(2, 3)],
         };
         assert_eq!(filter.check(), Ok(()));
@@ -1806,7 +1808,7 @@ mod tests {
             assert!(filter.check().is_err(), "{bad:?}");
         }
         let mut nowhere = good;
-        nowhere.boxes[0].at[1] = f32::NAN;
+        nowhere.tools[0].at[1] = f32::NAN;
         assert!(nowhere.check().is_err());
     }
 

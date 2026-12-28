@@ -7,9 +7,9 @@ use da_core::Graph;
 use eframe::egui;
 
 use super::analyses::Nodes;
-use super::boxes::Pick;
 use super::finding::{Kind, Task, What};
 use super::looks::layers_along;
+use super::tools::Pick;
 use super::words::with_commas;
 use super::{App, panel};
 use crate::dependencies::{Layering, links_among, title};
@@ -73,7 +73,7 @@ impl App {
             }
         }
         let task = Task {
-            kind: Kind::Tool(Analysis::Dependencies),
+            kind: Kind::Analysis(Analysis::Dependencies),
             steps: all(&d.network.graph, all_links, reversed).steps(),
             within,
             by_itself,
@@ -123,7 +123,7 @@ impl App {
         let names = |cycle: &[u32]| cycle.iter().map(|&n| name(n).to_string()).collect();
         let circle = |cycle: &[u32]| Pick::Circle(names(cycle));
         // Checked for every line in every frame, so without copying any names.
-        let picked = self.boxes.picked_circle();
+        let picked = self.tools.picked_circle();
         let is_shown = |cycle: &[u32]| {
             let same = |names: &[String]| cycle.iter().map(|&n| name(n)).eq(names);
             picked.is_some_and(same)
@@ -172,7 +172,7 @@ impl App {
 
         match clicked {
             Some(Click::GoTo(node)) => self.go_to(node),
-            Some(Click::Cycle(i)) => self.boxes.pick(&circle(&layering.cycles[i])),
+            Some(Click::Cycle(i)) => self.tools.pick(&circle(&layering.cycles[i])),
             None => {}
         }
         if arrange {
@@ -218,7 +218,7 @@ impl App {
         ui.horizontal(|ui| {
             for (toward, count) in [(Toward::Needs, needs), (Toward::NeededBy, needed_by)] {
                 let pick = Pick::Near(toward);
-                let is_on = self.boxes.is_picked(&pick);
+                let is_on = self.tools.is_picked(&pick);
                 let button = egui::Button::selectable(is_on, title(toward));
                 let hint = "Shows only those. Stays on while you go from node to node.";
                 if ui
@@ -231,7 +231,7 @@ impl App {
             }
         });
         if let Some(pick) = clicked {
-            self.boxes.pick(&pick);
+            self.tools.pick(&pick);
         }
     }
 }

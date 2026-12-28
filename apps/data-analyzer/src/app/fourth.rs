@@ -1,4 +1,4 @@
-//! The box for the fourth axis: going through time, or from version to version.
+//! The tool for the fourth axis: going through time, or from version to version.
 
 use da_core::Values;
 use eframe::egui;
@@ -10,7 +10,7 @@ use crate::dataset::Dataset;
 use crate::timeline::Timeline;
 use crate::versions::Versions;
 
-/// How wide the bars are, and with them the box.
+/// How wide the bars are, and with them the tool.
 const WIDTH: f32 = 420.0;
 /// How high the bars are.
 const HEIGHT: f32 = 48.0;
@@ -45,7 +45,7 @@ impl Controls<'_> {
         }
         let is_text = |values: &Values| matches!(values, Values::Text(_));
         if d.network.columns.iter().all(|c| is_text(&c.values)) {
-            ui.weak("There are no dates or numbers. A Table box reads dates in text.");
+            ui.weak("There are no dates or numbers. A Table tool reads dates in text.");
         }
         self.earlier(ui);
     }

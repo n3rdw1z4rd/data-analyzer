@@ -63,7 +63,7 @@ impl App {
         };
         let among = within.clone();
         let task = Task {
-            kind: Kind::Tool(Analysis::KeyNodes),
+            kind: Kind::Analysis(Analysis::KeyNodes),
             steps: search.steps(),
             within,
             by_itself,

@@ -13,14 +13,14 @@ keep the evidence.
 ![The solar system in 3D: the Sun, planets with their moons, and belts of asteroids in the colors of their groups, above the node graph that arranges and colors them](docs/src/images/solar-system.webp)
 
 Open a table, a database, a folder of source code or a network from another program. Every row,
-file or package becomes a **node** in space. Then build up what you want to know as boxes in a **node graph**,
+file or package becomes a **node** in space. Then build up what you want to know with tools in a **node graph**,
 with wires between them:
 
-- **Boxes decide what you see.** They link nodes that have something in common, filter them, arrange them, color
-  them, and look for communities or odd ones out. If there's a link in the picture, a box made it.
-- **Your data stays as it is.** The table shows your own columns first, and marks those that a box worked out.
+- **Tools decide what you see.** They link nodes that have something in common, filter them, arrange them, color
+  them, and look for communities or odd ones out. If there's a link in the picture, a tool made it.
+- **Your data stays as it is.** The table shows your own columns first, and marks those that a tool worked out.
 - **You can go back to it.** Results are the same each time, and a project saves the
-  boxes together with the data, your pins and your notes.
+  tools together with the data, your pins and your notes.
 
 It runs on Linux, macOS and Windows, on your own computer. It's written in Rust, and draws with the graphics card. It's meant for up to
 about 100,000 nodes and 500,000 links, and opens larger tables. It's early: there's no release yet, so you build it
@@ -113,7 +113,7 @@ CSV, Excel, LibreOffice and SQLite, folders, `Cargo.lock`, and networks as Graph
 
 ### Find connections that aren't in the data
 
-Boxes link rows with the same value, times or coordinates close together, or an id that points to another row.
+Tools link rows with the same value, times or coordinates close together, or an id that points to another row.
 
 - See which orders, reports or accounts share an address, a day or a place.
 - Turn tables without any links into a network you can search for groups.
@@ -131,7 +131,7 @@ Boxes link rows with the same value, times or coordinates close together, or an 
 
 ### Filter, color and arrange with a node graph
 
-Keep, combine or fade nodes by any detail. An **Appearance** box after a filter gives those nodes
+Keep, combine or fade nodes by any detail. An **Appearance** tool after a filter gives those nodes
 their own color and size.
 
 - Compare two parts of the data by coloring each its own way.

@@ -23,7 +23,7 @@ enum Key {
 pub struct Table {
     /// What to look for in names and details. Upper and lower case are the same.
     pub search: String,
-    /// Put the cursor in the search box next frame.
+    /// Put the cursor in the search tool next frame.
     pub focus_search: bool,
     /// Whether each node isn't in the version being looked at, and so isn't listed.
     /// Empty if all are.
@@ -50,7 +50,7 @@ pub struct Table {
 pub struct About {
     /// For pointing at its heading.
     pub text: String,
-    /// The box that made it. `None` if it's in the data.
+    /// The tool that made it. `None` if it's in the data.
     pub maker: Option<&'static str>,
 }
 
@@ -185,7 +185,7 @@ impl Table {
     }
 
     /// Draw it. `selected` nodes are in order. `lead` draws whatever goes before the
-    /// search box.
+    /// search tool.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -232,7 +232,7 @@ impl Table {
         let mut headings = vec![(self.names_title.as_str(), Key::Name)];
         let details = network.columns.iter().enumerate();
         headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
-        // These aren't in the data: they count what boxes made.
+        // These aren't in the data: they count what tools made.
         if network.graph.links().is_empty() {
         } else if self.is_two_way {
             headings.push(("links", Key::Links));
@@ -288,7 +288,7 @@ impl Table {
                                 label = label.on_hover_text(&about.text);
                             }
                             if is_counted {
-                                let about = "Counts the links that boxes in the node graph make";
+                                let about = "Counts the links that tools in the node graph make";
                                 label = label.on_hover_text(about);
                             }
                             if let Some(maker) = maker {

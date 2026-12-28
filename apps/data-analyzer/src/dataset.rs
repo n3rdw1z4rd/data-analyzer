@@ -45,8 +45,8 @@ pub const UNDIRECTED: &str = "undirected links";
 /// The busiest nodes, which get their names shown.
 const LANDMARKS: usize = 40;
 
-/// The usual boxes with room for the axes.
-fn boxes_with_axes() -> Filter {
+/// The usual tools with room for the axes.
+fn tools_with_axes() -> Filter {
     let look = Step::Appearance(Appearance::first());
     let steps = [
         (0.0, Step::Data),
@@ -61,13 +61,13 @@ fn boxes_with_axes() -> Filter {
     });
     Filter {
         wires: wires.collect(),
-        boxes: steps.map(|(x, step)| Placed::new([x, 0.0], step)).into(),
+        tools: steps.map(|(x, step)| Placed::new([x, 0.0], step)).into(),
     }
 }
 
 /// A node graph as a project would have it.
 fn as_view(filter: &Filter) -> BTreeMap<String, String> {
-    let text = toml::to_string(filter).expect("plain boxes can be written down");
+    let text = toml::to_string(filter).expect("plain tools can be written down");
     let yes = || "true".to_string();
     let view = [
         ("node graph", text),
@@ -264,7 +264,7 @@ pub struct Dataset {
     pub own: Arc<Own>,
     /// The same for a network with versions.
     pub own_versions: Arc<Vec<LinkSpan>>,
-    /// Which links are from which box. Those with a direction come first.
+    /// Which links are from which tool. Those with a direction come first.
     pub parts: Vec<LinkPart>,
     /// The same for all links of all versions, if there are some.
     pub(super) part_spans: Vec<std::ops::Range<usize>>,
@@ -288,7 +288,7 @@ pub struct Dataset {
     pub keys: Option<KeyNodes>,
     /// What's worth keeping, with notes.
     pub pins: Pins,
-    /// The numbers and times that boxes read out of text.
+    /// The numbers and times that tools read out of text.
     pub extracted: Extracted,
     /// It's from an earlier session, and something in it isn't saved yet.
     pub rescued: bool,
@@ -347,7 +347,7 @@ impl Dataset {
                 let made = planted.generate()?;
                 let positions = made.positions.clone();
                 let mut dataset = Self::new("Random Network".into(), made.into(), positions);
-                dataset.link_by_boxes();
+                dataset.link_by_tools();
                 Ok(dataset)
             }
             Source::File(path) if path.extension().is_some_and(|e| e == PROJECT) => {
@@ -424,7 +424,7 @@ impl Dataset {
         self.restore_point_columns();
         // Everything after this can go by the links.
         self.view = view;
-        self.link_by_boxes();
+        self.link_by_tools();
         let view = std::mem::take(&mut self.view);
         match view.get("arrangement").map(String::as_str) {
             // The file doesn't say who's hidden, but the columns do.
@@ -487,7 +487,7 @@ impl Dataset {
         Ok(dataset)
     }
 
-    /// Made-up rows. Three of their numbers decide where they are, and a box says so.
+    /// Made-up rows. Three of their numbers decide where they are, and a tool says so.
     fn sample(sample: &Sample) -> Result<Self, String> {
         let network = sample.generate()?;
         let positions = vec![[0.0; 4]; network.names.len()];
@@ -495,7 +495,7 @@ impl Dataset {
         let along = ["float1", "float2", "float3"]
             .map(|name| dataset.read_along(&format!("column||even|{name}")));
         dataset.place_on_axes(along, dataset.places.clone());
-        dataset.view = as_view(&boxes_with_axes());
+        dataset.view = as_view(&tools_with_axes());
         for (name, value) in [("names are", "id"), ("color by", "string1")] {
             dataset.view.insert(name.into(), value.into());
         }
@@ -507,14 +507,14 @@ impl Dataset {
         let network = da_io::read_rows(SOLAR_SYSTEM, b',')?.network;
         let positions = vec![[0.0; 4]; network.names.len()];
         let mut dataset = Self::new("Solar System".into(), network, positions);
-        // The box that makes the links, right after the start.
+        // The tool that makes the links, right after the start.
         let mut filter = Filter::usual();
         filter.insert_first(Step::Link(Linker::PointsTo(PointsTo {
             from: "orbits".into(),
             to: String::new(),
         })));
         dataset.view = as_view(&filter);
-        dataset.link_by_boxes();
+        dataset.link_by_tools();
         dataset.place_on_orbits();
         // Lines from the Sun to every asteroid would hide everything else. Links are as
         // strong as each other, so the file's first ones are kept: planets and moons.
@@ -550,7 +550,7 @@ impl Dataset {
             ..Self::new(title_of(path), import.network, positions)
         };
         dataset.set_undirected(!import.is_directed);
-        dataset.link_by_boxes();
+        dataset.link_by_tools();
         let is_placed = dataset.place_on_globe();
         dataset.needs_layout = !is_placed && links > 0;
         if !is_placed && links == 0 {
@@ -568,7 +568,7 @@ impl Dataset {
         }
     }
 
-    /// Read the files in a folder. A box can ask for their history, which is only read right
+    /// Read the files in a folder. A tool can ask for their history, which is only read right
     /// away if there's nothing else.
     fn folder(path: &Path) -> Result<Self, String> {
         let is_bare = da_repo::control(path).is_some_and(|c| c.is_bare);
@@ -650,11 +650,11 @@ impl Dataset {
         dataset.problems = problems;
         dataset.set_undirected(!is_directed);
         dataset.set_versions(history, None);
-        // Before the links, since files get other boxes for those.
+        // Before the links, since files get other tools for those.
         if let Some(repository) = repository {
             dataset.set_files(repository);
         }
-        dataset.link_by_boxes();
+        dataset.link_by_tools();
         let has_links = !dataset.network_for_places().graph.links().is_empty();
         let is_placed = dataset.place_on_globe();
         dataset.needs_layout = !is_placed && has_links;
@@ -803,7 +803,7 @@ impl Dataset {
         versions.map_or(&self.network, |v| &v.whole).clone()
     }
 
-    /// The colors that a box asks for. `None` if it leaves them alone, or goes by something
+    /// The colors that a tool asks for. `None` if it leaves them alone, or goes by something
     /// that isn't there.
     pub fn coloring_by(&self, by: &ColorBy) -> Option<Coloring> {
         match by {
@@ -1011,7 +1011,7 @@ impl Dataset {
         true
     }
 
-    /// If a box read places on Earth from text, use those again. Files don't say which
+    /// If a tool read places on Earth from text, use those again. Files don't say which
     /// columns they are.
     fn restore_point_columns(&mut self) {
         if self.coordinates.is_some() {
@@ -1416,7 +1416,7 @@ mod tests {
     }
 
     #[test]
-    fn a_random_network_has_a_box_for_its_links() {
+    fn a_random_network_has_a_tool_for_its_links() {
         let d = sample(500, 2_000, 10);
         assert!(
             d.view["node graph"].contains("Link = \"File\""),
@@ -1614,7 +1614,7 @@ mod tests {
         // Without a value it's small, but there.
         let unknown = sizes.iter().position(Option::is_none).unwrap();
         assert_eq!(d.radii[unknown], 0.12);
-        // Another box makes some of them larger, whatever came before.
+        // Another tool makes some of them larger, whatever came before.
         let some = (0..d.radii.len()).map(|n| n != largest).collect();
         d.sizes.push((SizeBy::Custom(4.0), some));
         d.resize();
@@ -1679,7 +1679,7 @@ mod tests {
     }
 
     #[test]
-    fn links_come_back_with_the_boxes_that_make_them() {
+    fn links_come_back_with_the_tools_that_make_them() {
         let mut d = towns();
         assert!(d.draw_links.is_empty() && d.parts.is_empty());
         let places = d.positions.clone();
@@ -1692,20 +1692,20 @@ mod tests {
         let made = d.want_links(vec![Making::everyone(same_kind())]).make();
         assert_eq!(d.take_links(made), Some(false));
 
-        // The file has none of its own, and without the box there are none.
+        // The file has none of its own, and without the tool there are none.
         assert!(d.as_saved()().0.graph.links().is_empty());
         let mut filter = Filter::usual();
-        let without = saved_and_opened(&d, &as_view(&filter), "no-box");
+        let without = saved_and_opened(&d, &as_view(&filter), "no-tool");
         assert!(without.draw_links.is_empty() && without.places == d.places);
         filter.insert_first(Step::Link(same_kind()));
-        let with = saved_and_opened(&d, &as_view(&filter), "box");
+        let with = saved_and_opened(&d, &as_view(&filter), "tool");
         assert_eq!(with.network.graph.links(), d.network.graph.links());
         assert_eq!(with.places, d.places);
         assert_eq!(with.parts, d.parts);
     }
 
     #[test]
-    fn older_projects_get_boxes_for_their_links() {
+    fn older_projects_get_tools_for_their_links() {
         // The first link was in the file, and a rule made the others.
         let mut d = towns();
         d.own = Arc::new(Own {
@@ -1730,7 +1730,7 @@ mod tests {
         assert_eq!(linkers, [&Linker::File, &same_kind()]);
         assert_eq!((again.own.links.len(), again.directed_links()), (1, 1));
 
-        // The box that made them stays where it was, and gets what it went by.
+        // The tool that made them stays where it was, and gets what it went by.
         let old = "[[boxes]]\nat = [0.0, 0.0]\nstep.Start = \"Everything\"\n\
                    [[boxes]]\nat = [240.0, 0.0]\nstep.Analyze = \"Connect\"\n\
                    [[boxes]]\nat = [500.0, 0.0]\nstep.Show = \"FadeRest\"\n\
@@ -1744,7 +1744,7 @@ mod tests {
         let again = saved_and_opened(&d, &view(&old), "connect");
         assert_eq!(again.draw_links.len(), 4);
         let filter: Filter = toml::from_str(&again.view["node graph"]).unwrap();
-        let steps = filter.boxes.iter().map(|b| &b.step);
+        let steps = filter.tools.iter().map(|b| &b.step);
         let count = steps.filter(|s| matches!(s, Step::Link(_))).count();
         assert_eq!(count, 2);
 
@@ -1969,7 +1969,7 @@ mod tests {
     }
 
     #[test]
-    fn a_box_brings_in_the_history_of_a_folder() {
+    fn a_tool_brings_in_the_history_of_a_folder() {
         let folder = std::env::temp_dir().join(format!("da-again-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
@@ -1983,7 +1983,7 @@ mod tests {
         commit(&folder, "Two");
         write("new.txt", "");
 
-        // To begin with it's what's on the disk, with a box for each language.
+        // To begin with it's what's on the disk, with a tool for each language.
         let d = Dataset::load(&Source::File(folder.clone())).unwrap();
         let has = |d: &Dataset, name: &str| d.network.columns.iter().any(|c| c.name == name);
         let files = d.files.as_ref().unwrap();
@@ -1991,7 +1991,7 @@ mod tests {
         assert!(files.system().is_none() && has(&d, "last saved") && !has(&d, "commits"));
         let steps = |d: &Dataset| -> Vec<Step> {
             let filter: Filter = toml::from_str(&d.view["node graph"]).unwrap();
-            filter.boxes.into_iter().map(|b| b.step).collect()
+            filter.tools.into_iter().map(|b| b.step).collect()
         };
         let code = |name: &str| Step::Link(Linker::Code(name.into()));
         let git = Step::History("Git".into());
@@ -2003,7 +2003,7 @@ mod tests {
             [git.clone(), code("Python"), code("TypeScript")]
         );
 
-        // With the history it's what Git knows, and the boxes stay as they were.
+        // With the history it's what Git knows, and the tools stay as they were.
         let again = |d: &Dataset, with_history, arrangement: &str| {
             let mut view = d.view.clone();
             view.insert("arrangement".into(), arrangement.into());
@@ -2034,7 +2034,7 @@ mod tests {
         assert_eq!(back.node_count(), 5);
         assert!(back.files.as_ref().unwrap().system().is_none());
 
-        // Projects from before there was such a box get one for the history they have.
+        // Projects from before there was such a tool get one for the history they have.
         let earlier = BTreeMap::from([(crate::links::HAS_LINKS.into(), "true".into())]);
         let project = saved_and_opened(&old, &earlier, "history");
         assert!(steps(&project).contains(&git));

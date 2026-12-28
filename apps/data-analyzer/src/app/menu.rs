@@ -378,7 +378,7 @@ impl App {
                 }
             }
             C::SearchFiles => {
-                self.boxes.start_search();
+                self.tools.start_search();
                 self.show_tab(Tab::Graph);
             }
             C::ClearSelection => self.clear_selection(),

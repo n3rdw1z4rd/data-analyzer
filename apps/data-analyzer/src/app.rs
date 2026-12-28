@@ -2,15 +2,15 @@
 //!
 //! - `arrange`: where nodes go, and when they show.
 //! - `bars`: how things look, and what's going on.
-//! - `boxes`: the node graph, which filters nodes.
+//! - `tools`: the node graph, which filters nodes.
 //! - `cube`: the cube in the 3D view, to look from another side.
 //! - `files`: a repository's files, their folders and commits.
 //! - `matching`: connecting nodes with similar details.
 //! - `menu`: the menus, and every command in them.
 //! - `navigate`: where the camera looks.
-//! - `panel`: what's in some of the tools, and the selected node.
-//! - `linkers`: boxes that make links.
-//! - `start`: the box that everything begins with.
+//! - `panel`: what's in some of the analyses, and the selected node.
+//! - `linkers`: tools that make links.
+//! - `start`: the tool that everything begins with.
 //! - `view`: the 3D view.
 //! - `work`: the Work Panel, with the node graph and the table.
 
@@ -18,7 +18,6 @@ mod analyses;
 mod arrange;
 mod bars;
 
-mod boxes;
 mod card;
 mod communities;
 mod compare;
@@ -45,6 +44,7 @@ mod searching;
 mod several;
 mod source;
 mod tidy;
+mod tools;
 mod unsaved;
 pub mod values;
 mod versions;
@@ -108,7 +108,7 @@ pub struct App {
 
     dataset: Option<Dataset>,
     table: Option<Table>,
-    /// The colors that boxes give to nodes.
+    /// The colors that tools give to nodes.
     paint: Paint,
     /// The column used as time, if one is.
     timeline: Option<Timeline>,
@@ -116,13 +116,13 @@ pub struct App {
     matching: matching::Matching,
     /// Links for everyone, being worked out.
     linking: linkers::Linking,
-    /// The folder couldn't be read with or without its history, as boxes ask for.
+    /// The folder couldn't be read with or without its history, as tools ask for.
     history_refused: bool,
     /// An analysis going on in the background.
     finding: finding::Finding,
-    /// The tools in the node graph, and which nodes each works on.
+    /// The analyses in the node graph, and which nodes each works on.
     analyses: analyses::Analyses,
-    /// The files, for boxes that look inside them.
+    /// The files, for tools that look inside them.
     searching: searching::Searching,
     /// How fine the communities to look for are.
     communities_detail: f64,
@@ -169,8 +169,8 @@ pub struct App {
     /// Which nodes nothing covers, and where their names are.
     sight: view::Sight,
     work: work::Work,
-    boxes: boxes::Boxes,
-    /// The boxes whose legend shows every color, not only the main ones.
+    tools: tools::Tools,
+    /// The tools whose legend shows every color, not only the main ones.
     legends_open: HashSet<egui_snarl::NodeId>,
     card: card::Card,
     /// The small window that's open.
@@ -195,8 +195,10 @@ pub struct App {
     several: several::Several,
     /// Look at the selection once no more is being added to it.
     look_later: bool,
-    /// Where dragging a box around nodes began, while that's going on.
-    boxing: Option<egui::Pos2>,
+    /// Where dragging a rectangle around nodes began, while that's going on.
+    area: Option<several::Area>,
+    /// Whether dragging in the 3D view selects nodes instead of turning it.
+    selecting: bool,
     /// The selected folder, if one is selected instead of a node.
     container: Option<Container>,
     hovered: Option<u32>,
@@ -299,7 +301,7 @@ impl App {
             show_names: true,
             sight: view::Sight::default(),
             work: work::Work::load(!bench),
-            boxes: boxes::Boxes::default(),
+            tools: tools::Tools::default(),
             legends_open: HashSet::new(),
             card: card::Card::default(),
             window: None,
@@ -315,7 +317,8 @@ impl App {
             selected: None,
             several: several::Several::default(),
             look_later: false,
-            boxing: None,
+            area: None,
+            selecting: false,
             container: None,
             hovered_folder: None,
             hovered: None,
@@ -482,7 +485,7 @@ impl App {
                 put("selected folder", d.folders()[c.folder].path.clone());
             }
             d.pins.save(&d.network, d.folders(), &mut put);
-            self.boxes.save(&mut put);
+            self.tools.save(&mut put);
             if let Some(v) = &d.versions {
                 put("version", v.now.to_string());
                 if let Some(c) = &v.compared {
@@ -652,7 +655,7 @@ impl App {
 
     /// Replace what's in the window with another network.
     fn show(&mut self, ctx: &egui::Context, dataset: Dataset) -> Result<(), String> {
-        // Until the boxes are worked out, before anything is drawn.
+        // Until the tools are worked out, before anything is drawn.
         self.paint = Paint::default();
         let mut table = Table::new(&dataset.network, !dataset.has_direction());
         table.absent.clone_from(&dataset.absent);
@@ -686,7 +689,7 @@ impl App {
         self.selected = None;
         self.several = several::Several::default();
         self.look_later = false;
-        self.boxing = None;
+        self.area = None;
         self.container = None;
         self.hovered = None;
         self.hovered_folder = None;
@@ -696,15 +699,15 @@ impl App {
         let view = dataset.view.clone();
         self.matching = matching::Matching::new(&dataset);
         if !dataset.is_again {
-            self.boxes = boxes::Boxes::restore(&view);
+            self.tools = tools::Tools::restore(&view);
             self.legends_open.clear();
             self.dress(&dataset);
             self.history_refused = false;
             if dataset.files.is_some() {
-                self.boxes.have_folders(&view);
+                self.tools.have_folders(&view);
             }
         }
-        self.boxes.offers = dataset.files.as_ref().map_or(Vec::new(), |f| f.offers());
+        self.tools.offers = dataset.files.as_ref().map_or(Vec::new(), |f| f.offers());
         self.linking = linkers::Linking::default();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
@@ -716,9 +719,9 @@ impl App {
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         if dataset.several_versions().is_some() {
             // That's where to go through them.
-            self.boxes.add_fourth_axis();
-            self.boxes.make_room(&da_analysis::filter::Step::FourthAxis);
-            self.boxes.settle();
+            self.tools.add_fourth_axis();
+            self.tools.make_room(&da_analysis::filter::Step::FourthAxis);
+            self.tools.settle();
         }
         let is_again = dataset.is_again;
         self.dataset = Some(dataset);
@@ -730,7 +733,7 @@ impl App {
         Ok(())
     }
 
-    /// Have boxes say how nodes look, for data and projects that don't have such boxes.
+    /// Have tools say how nodes look, for data and projects that don't have such tools.
     fn dress(&mut self, dataset: &Dataset) {
         let view = &dataset.view;
         let named = |setting: &str| {
@@ -740,7 +743,7 @@ impl App {
         };
         let by_name = named("color by").map(ColorBy::Column);
         let is_compared = dataset.compared().is_some();
-        if view.contains_key(boxes::HAS_APPEARANCE) {
+        if view.contains_key(tools::HAS_APPEARANCE) {
             self.color_before = by_name.filter(|_| is_compared);
             return;
         }
@@ -758,7 +761,7 @@ impl App {
             false => color,
         };
         let size = named("size by").map_or(SizeBy::Links, SizeBy::Column);
-        self.boxes.dress(color, size);
+        self.tools.dress(color, size);
     }
 
     /// Give the nodes their colors again, after a search or another choice of
@@ -999,7 +1002,7 @@ impl eframe::App for App {
 
         self.update_searches(&ctx);
         self.update_values(&ctx);
-        self.update_boxes();
+        self.update_tools();
         self.refresh_history(&ctx);
         self.refresh_links(&ctx);
         self.refresh_analyses(&ctx);

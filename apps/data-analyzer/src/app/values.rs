@@ -1,5 +1,5 @@
-//! Boxes that turn columns into something else, such as text into x and y. Those become
-//! details like any other, for as long as the box is there.
+//! Tools that turn columns into something else, such as text into x and y. Those become
+//! details like any other, for as long as the tool is there.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -17,10 +17,10 @@ use super::matching::Matching;
 use crate::columns;
 use crate::dataset::{Along, Arrangement, Dataset};
 
-/// Where a project says which columns are from such boxes.
+/// Where a project says which columns are from such tools.
 fn key(how: Convert) -> String {
     match how {
-        // From when each had a box of its own.
+        // From when each had a tool of its own.
         Convert::Numbers => "numbers from text".into(),
         Convert::Time => "times from text".into(),
         how => format!("converted to {}", how.title()),
@@ -37,7 +37,7 @@ const LONGEST: usize = 24;
 /// For everything that was converted, and the column it's from: the new columns.
 pub type Extracted = BTreeMap<(Convert, String), Vec<String>>;
 
-/// The columns that a project's boxes made. Only those that are still there.
+/// The columns that a project's tools made. Only those that are still there.
 pub fn restore(d: &Dataset, view: &BTreeMap<String, String>) -> Extracted {
     let is_there = |name: &String| d.network.columns.iter().any(|c| c.name == *name);
     let mut all = Extracted::new();
@@ -54,7 +54,7 @@ pub fn restore(d: &Dataset, view: &BTreeMap<String, String>) -> Extracted {
     all
 }
 
-/// Write down which columns are from such boxes.
+/// Write down which columns are from such tools.
 pub fn save(all: &Extracted, put: &mut impl FnMut(&str, String)) {
     for how in Convert::ALL {
         let these = all.iter().filter(|((r, _), _)| *r == how);
@@ -105,7 +105,7 @@ impl Dataset {
             .columns
             .retain(|c| !names.contains(&c.name));
         let to = |place: usize| moved[place];
-        // What the tools found is in columns of its own, which all stay.
+        // What the analyses found is in columns of its own, which all stay.
         let shift = |place: &mut usize| *place = moved[*place].unwrap_or(*place);
         if let Some(groups) = &mut self.groups {
             shift(&mut groups.column);
@@ -143,14 +143,14 @@ impl Dataset {
 }
 
 impl App {
-    /// Read what boxes ask for, and take out what none asks for anymore.
+    /// Read what tools ask for, and take out what none asks for anymore.
     pub(super) fn update_values(&mut self, ctx: &egui::Context) {
         // Something that's still being worked out would bring back the old columns.
         if !self.can_find() || self.bench.is_some() {
             return;
         }
         let Some(d) = &mut self.dataset else { return };
-        let wanted = self.boxes.conversions();
+        let wanted = self.tools.conversions();
         let is_new = |text: &&(Convert, String)| !d.extracted.contains_key(*text);
         // Which columns there are is up to each version's file.
         let can_add = d.versions.is_none();
@@ -188,7 +188,7 @@ impl App {
         for (how, name) in &new {
             d.extract(*how, name);
         }
-        // Something like x can be from another box now, or be back with a z.
+        // Something like x can be from another tool now, or be back with a z.
         for (axis, before) in written.iter().enumerate() {
             if along[axis] != Along::Flat && d.along[axis] == Along::Flat {
                 d.along[axis] = d.read_along(before);
@@ -229,14 +229,14 @@ impl Controls<'_> {
             ui.weak("Not in a network with versions");
             return;
         }
-        // Those of the data itself, not what boxes added.
+        // Those of the data itself, not what tools added.
         let columns = d.network.columns.iter();
         let columns: Vec<&Column> = columns.filter(|c| d.made_by(&c.name).is_none()).collect();
         let tall = (columns.len() as f32 * ROW).clamp(ROW, MOST_TALL);
         let list = egui::ScrollArea::vertical()
             .id_salt("columns")
             .max_height(tall)
-            // Or it would shrink, as boxes have no height to begin with.
+            // Or it would shrink, as tools have no height to begin with.
             .min_scrolled_height(tall)
             .auto_shrink([true, false])
             .show(ui, |ui| {
@@ -333,7 +333,7 @@ mod tests {
     use crate::dataset::Source;
 
     #[test]
-    fn numbers_come_and_go_with_their_box() {
+    fn numbers_come_and_go_with_their_tool() {
         let sample = Sample {
             rows: 100,
             ..Sample::default()

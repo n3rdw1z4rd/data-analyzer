@@ -108,7 +108,7 @@ impl Matching {
         self.choices.iter().filter(|c| c.checked.is_some())
     }
 
-    /// What's checked, for a box that links all nodes like that.
+    /// What's checked, for a tool that links all nodes like that.
     fn rule(&self) -> Same {
         let detail = |c: &Choice| Detail {
             column: match c.field.source {
@@ -294,7 +294,7 @@ impl App {
         self.stale = true;
     }
 
-    /// Everything known about the selected node, each detail with a check box to
+    /// Everything known about the selected node, each detail with a check tool to
     /// connect it to others.
     pub(super) fn details(&mut self, ui: &mut egui::Ui, node: u32) {
         let Some(d) = &self.dataset else { return };
@@ -408,36 +408,36 @@ impl App {
         self.matching.all != before
     }
 
-    /// The button for a box that links everyone by what's checked.
+    /// The button for a tool that links everyone by what's checked.
     fn link_all(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         let same = self.matching.rule();
-        let from_tool = |detail: &Detail| {
+        let from_analysis = |detail: &Detail| {
             let name = detail.column.as_ref();
             name.is_some_and(|name| d.maker(name).is_some())
         };
         let can = if d.versions.is_some() {
             Err("Not in a network with versions")
-        } else if same.details.iter().any(from_tool) {
+        } else if same.details.iter().any(from_analysis) {
             Err("What a tool found depends on links, so links can't go by it")
         } else {
             Ok(())
         };
         let step = Step::Link(Linker::Same(same));
-        let is_there = self.boxes.has_step(&step);
+        let is_there = self.tools.has_step(&step);
         let title = if is_there {
             "Every node is linked like this"
         } else {
             "Link every node like this"
         };
         let button = ui.add_enabled(can.is_ok() && !is_there, egui::Button::new(title));
-        let hint = "Adds a Link by Similarity box to the node graph, with what's checked here";
+        let hint = "Adds a Link by Similarity tool to the node graph, with what's checked here";
         let button = button.on_hover_text(hint);
         if button
-            .on_disabled_hover_text(can.err().unwrap_or("A box does that already"))
+            .on_disabled_hover_text(can.err().unwrap_or("A tool does that already"))
             .clicked()
         {
-            self.boxes.add_first(step);
+            self.tools.add_first(step);
         }
     }
 

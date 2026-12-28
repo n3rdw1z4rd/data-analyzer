@@ -1,4 +1,4 @@
-//! Boxes that make links, each in its own way, and showing the links they make.
+//! Tools that make links, each in its own way, and showing the links they make.
 
 use da_analysis::alike::{Field, MILE, Source, Unit};
 use da_analysis::linking::{Detail, Linker, Making, PointsTo, Same, can_point};
@@ -13,7 +13,7 @@ use crate::jobs::{Job, on_spare_cores};
 use crate::links::{GAPS, Made};
 use crate::repository::FileInfo;
 
-/// The links that boxes ask for.
+/// The links that tools ask for.
 #[derive(Default)]
 pub(super) struct Linking {
     /// What they ask for now. `None` until that's known.
@@ -30,7 +30,7 @@ impl Linking {
     }
 }
 
-/// What a box that makes links is called.
+/// What a tool that makes links is called.
 pub(super) fn title(linker: &Linker) -> &'static str {
     match linker {
         Linker::File => "Links from File",
@@ -103,7 +103,7 @@ fn in_words(detail: &Detail) -> String {
 /// Whether a kind makes sense for what's open, or why not.
 fn suits(linker: &Linker, d: &Dataset) -> Result<(), &'static str> {
     let (can, or) = match linker {
-        Linker::File => (d.files.is_none(), "Files are linked by other boxes"),
+        Linker::File => (d.files.is_none(), "Files are linked by other tools"),
         Linker::Imports => (d.files.is_some(), "Only for a repository or folder"),
         Linker::Code(name) => {
             let is_there = |f: &FileInfo| f.languages.iter().any(|known| known == name);
@@ -113,7 +113,7 @@ fn suits(linker: &Linker, d: &Dataset) -> Result<(), &'static str> {
         Linker::Together => {
             let files = d.files.as_ref();
             let has_commits = files.is_some_and(|f| !f.repository.commits.is_empty());
-            (has_commits, "It needs a history from a box like Git")
+            (has_commits, "It needs a history from a tool like Git")
         }
         Linker::PointsTo(_) | Linker::Same(_) => {
             (d.versions.is_none(), "Not in a network with versions")
@@ -130,12 +130,13 @@ fn name_of(d: &Dataset, field: &Field) -> Option<String> {
     }
 }
 
-/// The details that nodes can be linked by. What tools found isn't among them, because
+/// The details that nodes can be linked by. What analyses found isn't among them, because
 /// that depends on links.
 fn choices(d: &Dataset) -> Vec<(Option<String>, Field)> {
     let all = d.fields.iter().map(|f| (name_of(d, f), *f));
-    let is_from_tool = |name: &Option<String>| name.as_ref().is_some_and(|n| d.maker(n).is_some());
-    all.filter(|(name, _)| !is_from_tool(name)).collect()
+    let is_from_analysis =
+        |name: &Option<String>| name.as_ref().is_some_and(|n| d.maker(n).is_some());
+    all.filter(|(name, _)| !is_from_analysis(name)).collect()
 }
 
 impl Controls<'_> {
@@ -168,10 +169,10 @@ impl Controls<'_> {
         ui.label(count_of(part.links.len(), "link"));
         if part.skipped > 0 && d.files.is_some() {
             // How many there are changes from version to version.
-            ui.weak("The rest are from other boxes");
+            ui.weak("The rest are from other tools");
         } else if part.skipped > 0 {
             let more = with_commas(part.skipped as u64);
-            ui.weak(format!("{more} more linked by other boxes"));
+            ui.weak(format!("{more} more linked by other tools"));
         }
         if part.lost > 0 {
             let lost = count_of(part.lost, "row");
@@ -198,7 +199,7 @@ fn points_to(ui: &mut egui::Ui, d: &Dataset, points: &mut PointsTo) {
                         }
                     }
                     for column in columns.iter().filter(|c| can_point(&c.values)) {
-                        // Links can't depend on what tools found, which depends on links.
+                        // Links can't depend on what analyses found, which depends on links.
                         if d.maker(&column.name).is_some() {
                             continue;
                         }
@@ -307,7 +308,7 @@ pub(super) fn nearness(ui: &mut egui::Ui, i: usize, unit: Unit, within: &mut f64
 }
 
 impl App {
-    /// Whether boxes ask for other links than those that are shown.
+    /// Whether tools ask for other links than those that are shown.
     pub(super) fn needs_links(&self) -> bool {
         let wanted = self.linking.wanted.as_ref();
         let d = self.dataset.as_ref();
@@ -316,7 +317,7 @@ impl App {
             .is_some_and(|(wanted, d)| !d.is_linked_by(wanted))
     }
 
-    /// Start making links if boxes ask for others.
+    /// Start making links if tools ask for others.
     pub(super) fn refresh_links(&mut self, ctx: &egui::Context) {
         // Every step of dragging a number would start again.
         let can = !self.busy() && !self.linking.is_busy() && !ctx.egui_is_using_pointer();
@@ -406,7 +407,7 @@ impl App {
             }
             _ => {}
         }
-        self.update_boxes();
+        self.update_tools();
         self.gather_again();
         self.connect();
     }

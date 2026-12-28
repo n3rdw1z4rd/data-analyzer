@@ -123,7 +123,7 @@ impl App {
             self.arrange_by_links(ctx);
             return;
         }
-        self.boxes.make_room(&Step::Layout);
+        self.tools.make_room(&Step::Layout);
         let Some(d) = &mut self.dataset else { return };
         let was_flat = d.along[2] == Along::Flat;
         let is_flat = along[2] == Along::Flat;
@@ -188,7 +188,7 @@ impl App {
     pub(super) fn set_time(&mut self, column: Option<usize>) {
         let Some(d) = &self.dataset else { return };
         self.timeline = column.and_then(|c| Timeline::new(c, &d.network.columns.get(c)?.values));
-        self.boxes.make_room(&Step::FourthAxis);
+        self.tools.make_room(&Step::FourthAxis);
         self.recolor();
     }
 

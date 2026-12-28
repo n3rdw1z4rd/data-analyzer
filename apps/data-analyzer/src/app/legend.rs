@@ -1,4 +1,4 @@
-//! What the colors mean, in the box that decides them.
+//! What the colors mean, in the tool that decides them.
 
 use std::collections::HashMap;
 
@@ -21,7 +21,7 @@ const WIDTH: f32 = 310.0;
 pub(super) type Entry = (String, [u8; 3]);
 
 impl App {
-    /// What each color stands for, for each box that decides some. Those of which a filter
+    /// What each color stands for, for each tool that decides some. Those of which a filter
     /// leaves nothing are faded and come last.
     pub(super) fn legends(&self) -> HashMap<NodeId, Vec<Entry>> {
         let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
@@ -44,12 +44,12 @@ impl App {
                 *is_left = true;
             }
         }
-        let layers = self.boxes.painted.iter().zip(&self.paint.layers).zip(found);
+        let layers = self.tools.painted.iter().zip(&self.paint.layers).zip(found);
         let legends = layers.map(|((&id, coloring), found)| (id, self.legend(coloring, found)));
         legends.collect()
     }
 
-    /// The legend of one box.
+    /// The legend of one tool.
     fn legend(&self, coloring: &Coloring, found: Found) -> Vec<Entry> {
         let mut left: Vec<Entry> = Vec::new();
         let mut faded = Vec::new();
@@ -60,7 +60,7 @@ impl App {
         let names = coloring.groups.iter().map(String::as_str);
         let names = names.chain(coloring.others.then_some(rest));
         for (i, name) in names.enumerate() {
-            // With versions, others may have it. Leaving it out would make boxes change
+            // With versions, others may have it. Leaving it out would make tools change
             // their size all the time.
             let is_kept = found.is_there[i] || self.dataset.as_ref().is_some_and(has_versions);
             match found.is_left[i] {
@@ -78,7 +78,7 @@ fn has_versions(d: &Dataset) -> bool {
     d.versions.is_some()
 }
 
-/// Which colors of a box there are among its nodes.
+/// Which colors of a tool there are among its nodes.
 struct Found {
     is_there: Vec<bool>,
     /// Those that a filter leaves something of.
@@ -97,7 +97,7 @@ impl Found {
 }
 
 impl Controls<'_> {
-    /// What the colors of a box mean. Shows the main ones until it's opened.
+    /// What the colors of a tool mean. Shows the main ones until it's opened.
     pub fn legend(&mut self, ui: &mut egui::Ui, node: NodeId) {
         let Some(legend) = self.legends.get(&node).filter(|l| !l.is_empty()) else {
             return;

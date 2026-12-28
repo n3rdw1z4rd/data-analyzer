@@ -249,10 +249,10 @@ impl App {
         ui.weak("·");
         if ui
             .small_button(now)
-            .on_hover_text("Show the 4th Axis box")
+            .on_hover_text("Show the 4th Axis tool")
             .clicked()
         {
-            self.boxes.add_fourth_axis();
+            self.tools.add_fourth_axis();
             self.show_tab(Tab::Graph);
         }
     }

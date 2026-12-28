@@ -39,11 +39,11 @@ impl App {
         self.finding.stop();
         d.compare_with(base);
         if was.is_none() {
-            let color = &mut self.boxes.first_look().color;
+            let color = &mut self.tools.first_look().color;
             self.color_before = Some(std::mem::replace(color, ColorBy::Change));
         } else if base.is_none() {
             let before = self.color_before.take();
-            let color = &mut self.boxes.first_look().color;
+            let color = &mut self.tools.first_look().color;
             if *color == ColorBy::Change {
                 *color = before.unwrap_or(ColorBy::Nothing);
             }

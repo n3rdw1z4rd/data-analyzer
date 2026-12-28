@@ -67,7 +67,7 @@ pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
     varied.or(groups.first().copied())
 }
 
-/// Which color each node gets from one box, and what the colors mean.
+/// Which color each node gets from one tool, and what the colors mean.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Coloring {
     /// The column it's based on, if any.
@@ -199,12 +199,12 @@ impl Coloring {
     }
 }
 
-/// The colors of all nodes, as the boxes for their appearance decide them.
+/// The colors of all nodes, as the tools for their appearance decide them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paint {
-    /// What each box that decides colors does.
+    /// What each tool that decides colors does.
     pub layers: Vec<Coloring>,
-    /// Which of those decides about each node, or one past the end. Later boxes go over
+    /// Which of those decides about each node, or one past the end. Later tools go over
     /// earlier ones.
     layer: Vec<u16>,
 }
@@ -228,18 +228,18 @@ impl Paint {
         (layer < self.layers.len()).then_some(layer)
     }
 
-    /// A node's color. It's gray if no box decides about it.
+    /// A node's color. It's gray if no tool decides about it.
     pub fn of(&self, node: u32) -> [u8; 3] {
         self.layer_of(node)
             .map_or(OTHER, |layer| self.layers[layer].of(node))
     }
 
-    /// Whether a box shows what's different between two versions.
+    /// Whether a tool shows what's different between two versions.
     pub fn is_by_change(&self) -> bool {
         self.layers.iter().any(|layer| layer.by_change)
     }
 
-    /// The colors for the values of a column, if a box goes by that.
+    /// The colors for the values of a column, if a tool goes by that.
     pub fn by_column(&self, column: usize) -> Option<&Coloring> {
         self.layers.iter().find(|l| l.column == Some(column))
     }
@@ -342,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn later_boxes_paint_over_earlier_ones() {
+    fn later_tools_paint_over_earlier_ones() {
         let network = network(&["a", "b", "a"]);
         let red = Coloring::plain(&network, [255, 0, 0]);
         let by_kind = Coloring::new(&network, Some(0));
@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(
             Paint::default().of(2),
             OTHER,
-            "before any box was worked out"
+            "before any tool was worked out"
         );
     }
 

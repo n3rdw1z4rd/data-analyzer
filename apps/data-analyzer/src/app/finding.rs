@@ -13,8 +13,8 @@ use eframe::egui;
 
 use super::App;
 use super::analyses::Nodes;
-use super::boxes::Pick;
 use super::matching::Matching;
+use super::tools::Pick;
 use crate::comparison::Regrouped;
 use crate::dataset::{Along, Arrangement};
 use crate::dependencies::Layering;
@@ -35,8 +35,8 @@ pub(super) enum What {
 /// Which analysis it is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
-    /// One with a box in the node graph.
-    Tool(Analysis),
+    /// One with a tool in the node graph.
+    Analysis(Analysis),
     /// Who moved to another community between two versions.
     Moves,
 }
@@ -111,9 +111,9 @@ impl Finding {
         is_this
     }
 
-    /// How far a tool is, from 0 to 1, if it's at work.
+    /// How far an analysis is, from 0 to 1, if it's at work.
     pub fn progress_of(&self, analysis: Analysis) -> Option<f32> {
-        let is_it = |r: &&Running| r.task.kind == Kind::Tool(analysis);
+        let is_it = |r: &&Running| r.task.kind == Kind::Analysis(analysis);
         self.running.as_ref().filter(is_it).map(Running::share)
     }
 
@@ -126,10 +126,10 @@ impl Finding {
         let mut stop = false;
         ui.horizontal(|ui| {
             let text = match running.task.kind {
-                Kind::Tool(Analysis::Communities) => "Finding communities",
-                Kind::Tool(Analysis::KeyNodes) => "Finding key nodes",
-                Kind::Tool(Analysis::Dependencies) => "Finding layers",
-                Kind::Tool(Analysis::Odd) => "Finding odd ones",
+                Kind::Analysis(Analysis::Communities) => "Finding communities",
+                Kind::Analysis(Analysis::KeyNodes) => "Finding key nodes",
+                Kind::Analysis(Analysis::Dependencies) => "Finding layers",
+                Kind::Analysis(Analysis::Odd) => "Finding odd ones",
                 Kind::Moves => "Comparing",
             };
             ui.add(egui::ProgressBar::new(done).text(text).desired_width(180.0));
@@ -142,7 +142,7 @@ impl Finding {
 impl App {
     /// Stop what's going on, and don't start it again by itself.
     pub(super) fn stop_analysis(&mut self) {
-        if let Some(Kind::Tool(analysis)) = self.finding.running.as_ref().map(|r| r.task.kind) {
+        if let Some(Kind::Analysis(analysis)) = self.finding.running.as_ref().map(|r| r.task.kind) {
             self.analyses.leave_alone(analysis);
         }
         self.analyses.wants_layers = false;
@@ -227,7 +227,7 @@ impl App {
         self.finding.running = None;
         match (result, kind) {
             (Ok(Some(found)), _) => {
-                if let Kind::Tool(analysis) = kind {
+                if let Kind::Analysis(analysis) = kind {
                     self.analyses.took(analysis, time);
                     self.analyses.made_for.insert(analysis, within);
                 }
@@ -236,7 +236,7 @@ impl App {
             (Ok(None), _) => {}
             (Err(e), kind) => {
                 // It would only fail again.
-                if let Kind::Tool(analysis) = kind {
+                if let Kind::Analysis(analysis) = kind {
                     self.analyses.leave_alone(analysis);
                 }
                 self.error = Some(e);
@@ -262,10 +262,10 @@ impl App {
                 let columns = vec![groups.column, groups.certainty];
                 // The one shown isn't among these.
                 let column = &d.network.columns[groups.column].name;
-                self.boxes
+                self.tools
                     .unpick(&Pick::Community(column.clone(), String::new()));
                 if !by_itself {
-                    self.boxes.first_look().color = ColorBy::Column(column.clone());
+                    self.tools.first_look().color = ColorBy::Column(column.clone());
                 }
                 // What stood out from the old ones may not from these.
                 if let Some(odd) = d.oddities.as_mut().filter(|o| o.by == groups.column) {
@@ -278,7 +278,7 @@ impl App {
                 let columns = keys.columns.to_vec();
                 if !by_itself {
                     let column = &d.network.columns[keys.column(Measure::Paths)];
-                    self.boxes.first_look().size = SizeBy::Column(column.name.clone());
+                    self.tools.first_look().size = SizeBy::Column(column.name.clone());
                 }
                 d.keys = Some(keys);
                 columns
@@ -286,12 +286,12 @@ impl App {
             What::Layers(layering) => {
                 let columns = layering.columns.to_vec();
                 // Circles may be others now.
-                self.boxes.unpick(&Pick::Circle(Vec::new()));
+                self.tools.unpick(&Pick::Circle(Vec::new()));
                 // In one big circle everyone is needed by nearly everyone, so all nodes
                 // would be huge.
                 if !by_itself && !layering.is_mostly_circular() {
                     let column = &d.network.columns[layering.columns[2]];
-                    self.boxes.first_look().size = SizeBy::Column(column.name.clone());
+                    self.tools.first_look().size = SizeBy::Column(column.name.clone());
                 }
                 d.layering = Some(layering);
                 columns
@@ -306,7 +306,7 @@ impl App {
                     c.regrouped = Some(moves);
                 }
                 self.compare_list = super::compare::List::Moved;
-                self.boxes.first_look().color = ColorBy::Change;
+                self.tools.first_look().color = ColorBy::Change;
                 Vec::new()
             }
         };

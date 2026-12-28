@@ -70,7 +70,14 @@ fn controls(ui: &mut egui::Ui) {
             format!("{command}-click"),
             "add to the selection, or take out",
         ),
-        (format!("{command}-drag"), "add all nodes in a box"),
+        (
+            "S, or Select beside the cube".into(),
+            "drag around nodes to select them",
+        ),
+        (
+            format!("{command}-drag"),
+            "add nodes by dragging around them",
+        ),
         (
             "Shift-click in the table".into(),
             "select every row up to there",

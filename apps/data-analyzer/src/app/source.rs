@@ -1,4 +1,4 @@
-//! The box that everything begins with: what's open, and how it was read.
+//! The tool that everything begins with: what's open, and how it was read.
 
 use da_io::{Rows, TableChoice};
 use eframe::egui;
@@ -9,7 +9,7 @@ use super::panel;
 use crate::dataset::{Arrangement, Source};
 use crate::pins::Spot;
 
-/// How wide the box is, so that a long title doesn't stretch it.
+/// How wide the tool is, so that a long title doesn't stretch it.
 const WIDTH: f32 = 210.0;
 
 impl Controls<'_> {
