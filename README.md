@@ -20,7 +20,8 @@ with wires between them:
   them, and look for communities or odd ones out. If there's a link in the picture, a tool made it.
 - **Your data stays as it is.** The table shows your own columns first, and marks those that a tool worked out.
 - **You can go back to it.** Results are the same each time, and a project saves the
-  tools together with the data, your pins and your notes.
+  tools together with the data, your pins and your notes. A node graph can also be saved by itself, to use it with
+  other data.
 
 It runs on Linux, macOS and Windows, on your own computer. It's written in Rust, and draws with the graphics card. It's meant for up to
 about 100,000 nodes and 500,000 links, and opens larger tables. It's early: there's no release yet, so you build it

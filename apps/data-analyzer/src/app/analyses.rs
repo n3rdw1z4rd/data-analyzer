@@ -267,8 +267,10 @@ impl App {
 
     /// Start what was asked for, or what's out of date and quick.
     pub(super) fn refresh_analyses(&mut self, ctx: &egui::Context) {
-        let Some(d) = &self.dataset else { return };
         if !self.can_find() || self.bench.is_some() {
+            return;
+        }
+        if self.step_opening(ctx) {
             return;
         }
         if let Some(analysis) = self.analyses.next.take() {
@@ -277,6 +279,7 @@ impl App {
             }
             return;
         }
+        let Some(d) = &self.dataset else { return };
         // Wait until things settle: every step of playing or dragging would start one.
         let is_playing = d.versions.as_ref().is_some_and(|v| v.playing)
             || self.timeline.as_ref().is_some_and(|t| t.playing);
@@ -312,6 +315,16 @@ impl App {
                 }
             }
             Analysis::Dependencies => self.find_layers(ctx, within, by_itself),
+        }
+    }
+
+    /// Start an analysis for a node graph that was opened, if it suits this data. The graph
+    /// says how things look then.
+    pub(super) fn analyze_if_possible(&mut self, ctx: &egui::Context, analysis: Analysis) {
+        let has_groups = self.odd_groups().is_some();
+        let suits = |d| suits(analysis, d, has_groups).is_ok();
+        if self.dataset.as_ref().is_some_and(suits) {
+            self.analyze(ctx, analysis, true);
         }
     }
 

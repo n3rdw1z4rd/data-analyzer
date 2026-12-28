@@ -188,6 +188,19 @@ impl Arrangement {
             Self::Orbits => "orbits",
         }
     }
+
+    /// The reverse of [`Self::word`].
+    pub fn from_word(word: &str) -> Option<Self> {
+        let all = [
+            Self::Links,
+            Self::Globe,
+            Self::Axes,
+            Self::Scattered,
+            Self::Folders,
+            Self::Orbits,
+        ];
+        all.into_iter().find(|a| a.word() == word)
+    }
 }
 
 /// How large a node is by its links.

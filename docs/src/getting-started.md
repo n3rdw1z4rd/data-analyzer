@@ -597,6 +597,19 @@ a folder's card, chooses that folder in the **Folder** tool.
 A tool that can't work says why, and passes nothing on. A result with no other wires then does nothing. The graph works along with
 the table's search, and follows you through versions. It's saved with the project.
 
+### Use a node graph again
+
+**File > Save Node Graph…** writes the tools, their wires and their settings to a small file, without your data. The
+values you typed into tools are in it, and so are names of nodes you picked with **Only these**.
+
+**File > Open Node Graph…** uses such a file with whatever is open. You can also drop it on the window.
+
+- **What it finds is new.** Links, communities, layers and so on are worked out for this data, for every analysis
+  that had been run when the graph was saved.
+- **Columns go by name.** A tool that needs one this data doesn't have says so, and you can choose another.
+  Missing ones for colors, sizes, axes and time are listed at the bottom of the window.
+- **Undo** brings back the graph you had.
+
 ## Choose what decides positions
 
 In the node graph, choose **along axes** in the **Layout** tool. Each of x, y and z can then be:

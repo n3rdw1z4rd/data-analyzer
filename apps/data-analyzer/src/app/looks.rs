@@ -3,7 +3,7 @@
 //! show and change. The app keeps the settings; the tools are where they're edited.
 //! That way an analysis can change them too, and the tools always say what's going on.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use da_analysis::axes::Part;
 use da_analysis::filter::{Analysis, Appearance, ColorBy, SizeBy};
@@ -39,6 +39,75 @@ pub(super) struct Looks {
     pub time: Option<String>,
     percent: f32,
     hide_unlinked: bool,
+}
+
+/// What x, y and z are called where settings are written down.
+const AXES: [&str; 3] = ["axis x", "axis y", "axis z"];
+
+impl Looks {
+    /// Write them down by the names that projects use.
+    pub fn save(&self, put: &mut impl FnMut(&str, String)) {
+        put("arrangement", self.arrangement.word().into());
+        for (name, along) in AXES.iter().zip(&self.along) {
+            put(name, along.clone());
+        }
+        put("spread", self.spread.to_string());
+        put("links percent", self.percent.to_string());
+        put("hide unlinked", self.hide_unlinked.to_string());
+        if let Some(time) = &self.time {
+            put("time", time.clone());
+        }
+    }
+
+    /// The settings that were written down. For any that are missing or senseless, it's
+    /// those in `now`.
+    pub fn read(settings: &BTreeMap<String, String>, now: Self) -> Self {
+        let get = |name: &str| settings.get(name);
+        let is_on = |name: &str, now: bool| get(name).map_or(now, |v| v == "true");
+        let percent = get("links percent").and_then(|v| v.parse().ok());
+        let percent = percent.filter(|v: &f32| v.is_finite());
+        let [x, y, z] = now.along;
+        let axis = |i: usize, now: String| get(AXES[i]).cloned().unwrap_or(now);
+        Self {
+            arrangement: get("arrangement")
+                .and_then(|word| Arrangement::from_word(word))
+                .unwrap_or(now.arrangement),
+            along: [axis(0, x), axis(1, y), axis(2, z)],
+            spread: is_on("spread", now.spread),
+            time: get("time").cloned(),
+            percent: percent.map_or(now.percent, |v| v.clamp(0.0, 100.0)),
+            hide_unlinked: is_on("hide unlinked", now.hide_unlinked),
+        }
+    }
+
+    /// The columns that decide places and time.
+    pub fn columns(&self) -> Vec<String> {
+        let is_used = self.arrangement == Arrangement::Axes;
+        let axes = self.along.iter().filter(|_| is_used);
+        // As `Dataset::write_along` puts it.
+        let axes = axes.filter_map(|text| text.strip_prefix("column|")?.splitn(3, '|').nth(2));
+        axes.map(String::from).chain(self.time.clone()).collect()
+    }
+
+    /// Without places that this data has nothing for: nodes stay where they are then.
+    pub fn that_fit(mut self, d: &Dataset) -> Self {
+        let place = match self.arrangement {
+            Arrangement::Links => Some(Place::Links),
+            Arrangement::Folders => Some(Place::Folders),
+            Arrangement::Globe => Some(Place::Globe),
+            Arrangement::Orbits => Some(Place::Orbits),
+            Arrangement::Axes | Arrangement::Scattered => None,
+        };
+        let along = [0, 1, 2].map(|i| d.read_along(&self.along[i]));
+        let is_nowhere = self.arrangement == Arrangement::Axes
+            && (along == [Along::Flat; 3]
+                || along.contains(&Along::Links) && d.draw_links.is_empty());
+        if is_nowhere || place.is_some_and(|p| p.suits(d).is_err()) {
+            self.arrangement = d.arrangement;
+            self.along = d.along.map(|a| d.write_along(a));
+        }
+        self
+    }
 }
 
 /// Something a tool asked for that isn't a setting.
@@ -362,7 +431,7 @@ impl App {
         }
     }
 
-    fn column_named(&self, name: &str) -> Option<usize> {
+    pub(super) fn column_named(&self, name: &str) -> Option<usize> {
         let columns = &self.dataset.as_ref()?.network.columns;
         columns.iter().position(|c| c.name == name)
     }

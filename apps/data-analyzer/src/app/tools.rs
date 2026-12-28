@@ -390,7 +390,7 @@ impl Tools {
     }
 
     /// The tools with their colors, and which is which.
-    fn filter(&self) -> (Filter, Vec<NodeId>) {
+    pub fn filter(&self) -> (Filter, Vec<NodeId>) {
         let (mut filter, ids) = to_filter(&self.snarl);
         for (b, id) in filter.tools.iter_mut().zip(&ids) {
             b.color = self.colors.get(id).copied();
@@ -420,6 +420,43 @@ impl Tools {
             put(HAS_FOLDERS, "true".into());
             put(BY_HAND, self.by_hand.to_string());
         }
+    }
+
+    /// The tools for a file of their own. Where they are only counts if someone put them
+    /// there.
+    pub fn to_share(&self, put: &mut impl FnMut(&str, String)) -> Filter {
+        let (mut filter, _) = self.filter();
+        if !self.by_hand {
+            filter.tools.iter_mut().for_each(|b| b.at = [0.0; 2]);
+        }
+        put(BY_HAND, self.by_hand.to_string());
+        filter
+    }
+
+    /// Tools from such a file.
+    pub fn shared(filter: Filter, settings: &BTreeMap<String, String>) -> Self {
+        let mut tools = Self::new(filter, true);
+        tools.by_hand = settings.get(BY_HAND).is_some_and(|v| v == "true");
+        tools
+    }
+
+    /// Use other tools instead. Undoing that brings these back, with the settings `looks`.
+    pub fn replace(&mut self, new: Self, looks: Option<Looks>) {
+        self.last = self.filter().0;
+        self.last_looks = looks;
+        self.keep_for_undo();
+        *self = Self {
+            undo: std::mem::take(&mut self.undo),
+            offers: std::mem::take(&mut self.offers),
+            canvas: self.canvas,
+            to_screen: self.to_screen,
+            ..new
+        };
+    }
+
+    /// Whether it's known what comes out of each tool.
+    pub fn are_worked_out(&self) -> bool {
+        self.from.is_some()
     }
 
     /// The filters right before the result, last one first, and where that is. Only
@@ -1043,7 +1080,8 @@ fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
 impl App {
     /// Work out the tools again if anything they depend on changed.
     pub(super) fn update_tools(&mut self) {
-        let looks = self.looks();
+        // While a graph is being opened, they change by themselves.
+        let looks = self.looks().filter(|_| self.graph_opening.is_none());
         let (all_selected, all_pinned) = (self.selected_nodes(), self.pinned_nodes());
         let (Some(d), Some(table)) = (&mut self.dataset, &mut self.table) else {
             return;
@@ -1455,6 +1493,8 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         if let Some(before) = go_back {
+            self.graph_opening = None;
+            self.message = None;
             // They may be about numbers from a tool that's back.
             self.update_values(&ctx);
             self.apply_looks(&ctx, &before, true);
@@ -2982,6 +3022,18 @@ mod tests {
         assert_eq!(wires(&tools).len(), 2);
         tools.undo();
         assert_eq!(to_filter(&tools.snarl).0, Filter::new());
+    }
+
+    #[test]
+    fn another_graph_can_be_taken_back() {
+        let mut tools = plain();
+        tools.add(only(Field::Selected));
+        let before = tools.filter().0;
+        let other = Filter::usual();
+        tools.replace(Tools::shared(other.clone(), &BTreeMap::new()), None);
+        assert!(same_logic(&tools.filter().0, &other));
+        tools.undo();
+        assert!(same_logic(&tools.filter().0, &before));
     }
 
     #[test]

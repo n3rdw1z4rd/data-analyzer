@@ -23,6 +23,9 @@ pub(super) enum Command {
     LoadHistory,
     Save,
     SaveAs,
+    /// Use a node graph from a file with the data that's open.
+    OpenGraph,
+    SaveGraph,
     Quit,
     Find,
     SearchFiles,
@@ -81,6 +84,9 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Save),
             Do(C::SaveAs),
             Line,
+            Do(C::OpenGraph),
+            Do(C::SaveGraph),
+            Line,
             Do(C::Show(Window::Sample)),
             Examples,
             Line,
@@ -129,6 +135,8 @@ impl Command {
             C::LoadHistory => "Load Its History",
             C::Save => "Save",
             C::SaveAs => "Save As…",
+            C::OpenGraph => "Open Node Graph…",
+            C::SaveGraph => "Save Node Graph…",
             C::Quit => "Quit",
             C::Find => "Find",
             C::SearchFiles => "Search Inside Files",
@@ -353,7 +361,7 @@ impl App {
             C::CopyPins => need(!d.pins.list().is_empty(), "There are no pins")?,
             _ => {}
         }
-        let changes = [C::LoadHistory, C::Save, C::SaveAs];
+        let changes = [C::LoadHistory, C::Save, C::SaveAs, C::OpenGraph];
         need(
             !changes.contains(&command) || !self.busy(),
             "Wait until the file is open or saved",
@@ -368,6 +376,8 @@ impl App {
             C::LoadHistory => self.load_history(ctx),
             C::Save => self.save(ctx, false),
             C::SaveAs => self.save(ctx, true),
+            C::OpenGraph => self.choose_graph(),
+            C::SaveGraph => self.save_graph(),
             // Keeps the session first.
             C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             C::Tab(tab) => self.show_tab(tab),

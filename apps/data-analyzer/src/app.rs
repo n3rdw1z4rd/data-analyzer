@@ -9,6 +9,7 @@
 //! - `menu`: the menus, and every command in them.
 //! - `navigate`: where the camera looks.
 //! - `panel`: what's in some of the analyses, and the selected node.
+//! - `graphs`: node graphs in files of their own.
 //! - `linkers`: tools that make links.
 //! - `start`: the tool that everything begins with.
 //! - `view`: the 3D view.
@@ -27,6 +28,7 @@ mod details;
 mod files;
 mod finding;
 mod fourth;
+mod graphs;
 mod histories;
 mod keys;
 mod layers;
@@ -170,6 +172,8 @@ pub struct App {
     sight: view::Sight,
     work: work::Work,
     tools: tools::Tools,
+    /// A node graph from a file, until all it asks for is there.
+    graph_opening: Option<graphs::Opening>,
     /// The tools whose legend shows every color, not only the main ones.
     legends_open: HashSet<egui_snarl::NodeId>,
     card: card::Card,
@@ -300,6 +304,7 @@ impl App {
             sight: view::Sight::default(),
             work: work::Work::load(!bench),
             tools: tools::Tools::default(),
+            graph_opening: None,
             legends_open: HashSet::new(),
             card: card::Card::default(),
             window: None,
@@ -397,6 +402,9 @@ impl App {
     fn open(&mut self, ctx: &egui::Context, mut paths: Vec<PathBuf>) {
         match paths.len() {
             0 => {}
+            1 if paths[0].extension().is_some_and(|e| e == graphs::GRAPH) => {
+                self.open_graph(&paths[0]);
+            }
             1 => self.load(ctx, Source::File(paths.remove(0))),
             _ => self.load(ctx, Source::Versions(paths)),
         }
@@ -697,6 +705,7 @@ impl App {
         self.matching = matching::Matching::new(&dataset);
         if !dataset.is_again {
             self.tools = tools::Tools::restore(&view);
+            self.graph_opening = None;
             self.legends_open.clear();
             self.dress(&dataset);
             self.history_refused = false;

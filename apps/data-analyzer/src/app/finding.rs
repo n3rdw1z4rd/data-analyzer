@@ -146,6 +146,9 @@ impl App {
             self.analyses.leave_alone(analysis);
         }
         self.analyses.wants_layers = false;
+        if let Some(opening) = &mut self.graph_opening {
+            opening.stop();
+        }
         self.finding.stop();
     }
 
