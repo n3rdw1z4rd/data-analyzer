@@ -382,10 +382,15 @@ impl Step {
     }
 
     /// Whether other nodes can come out than went in. Only then does it make sense to give
-    /// them a color. Filters only filter: a tool after them says how nodes look.
+    /// them a color.
     pub fn can_color(&self) -> bool {
-        let has_own = matches!(self, Self::Data | Self::Where(_) | Self::Show(_));
-        !has_own && !self.is_passing()
+        match self {
+            // Even if there's nothing to look for yet, so that the choice is always there.
+            Self::Where(_) | Self::Folder(_) => true,
+            // Results have a color of their own.
+            Self::Data | Self::Show(_) => false,
+            step => !step.is_passing(),
+        }
     }
 
     /// Whether anything comes out. Any number of wires can leave from there.
@@ -1686,6 +1691,7 @@ mod tests {
         let network = network();
         let mut filter = Filter::usual();
         filter.insert_first(Step::Folder("x".into()));
+        filter.insert_first(begins("src/"));
         filter.tools.iter_mut().for_each(|b| b.color = Some([9; 3]));
         filter.tools[1].step = Step::Show(Show::Color([7; 3]));
         // As if every node came through.
@@ -1694,7 +1700,7 @@ mod tests {
         let colors: Vec<&ColorBy> = looks.iter().map(|l| &l.1.color).collect();
         // Those that pass everything on can't have one, apart from the tool for that.
         let (folder, result) = (ColorBy::Custom([9; 3]), ColorBy::Custom([7; 3]));
-        assert_eq!(colors, [&folder, &ColorBy::Nothing, &result]);
+        assert_eq!(colors, [&folder, &folder, &ColorBy::Nothing, &result]);
     }
 
     #[test]

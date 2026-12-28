@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use da_analysis::extract::Convert;
-use da_analysis::filter::{Appearance, ColorBy, Field, Filter, Step, Where};
+use da_analysis::filter::{Appearance, Field, Filter, Step, Where};
 use da_analysis::linking::{Linker, Same};
 use toml::{Table, Value};
 
@@ -55,26 +55,11 @@ fn update(b: &mut Value) -> Option<()> {
         step
     };
     b.insert("step".into(), new);
-
-    // Filters had a ring for their color, as other tools still do. Later they had a look,
-    // which gets a tool of its own below.
-    let test = b.get_mut("step").and_then(|s| s.get_mut("Where"));
-    if test.is_some() {
-        let color = b.remove("color").or(b.remove("colour"));
-        let color: Option<[u8; 3]> = color.and_then(|c| c.try_into().ok());
-        let test = b.get_mut("step").and_then(|s| s.get_mut("Where"));
-        if let (Some(color), Some(Value::Table(test))) = (color, test) {
-            let look = Appearance {
-                color: ColorBy::Custom(color),
-                ..Appearance::default()
-            };
-            test.insert("look".into(), Value::try_from(look).ok()?);
-        }
-    }
     Some(())
 }
 
-/// For a while, filters said how the nodes look that pass. Now a tool after them does.
+/// For a while, filters also said what decides how the nodes look that pass. Now a tool
+/// after them does, and filters only have one color, as others do.
 fn split_looks(tools: &mut Vec<Value>, wires: &mut Vec<Value>) -> Option<()> {
     for i in 0..tools.len() {
         let test = tools[i].get_mut("step").and_then(|s| s.get_mut("Where"));
@@ -218,7 +203,7 @@ fn split_starts(tools: &mut Vec<Value>, wires: &mut Vec<Value>) -> Option<()> {
 
 #[cfg(test)]
 mod tests {
-    use da_analysis::filter::{Show, SizeBy};
+    use da_analysis::filter::{ColorBy, Show, SizeBy};
 
     use super::*;
 
@@ -256,12 +241,10 @@ mod tests {
         let steps: Vec<&Step> = filter.tools.iter().map(|b| &b.step).collect();
         let selected = only(Field::Selected);
         let pinned = only(Field::Pinned);
-        let look = colored([1, 2, 3]);
         let end = Step::Show(Show::FadeRest);
-        assert_eq!(steps, [&selected, &end, &Step::Data, &pinned, &look]);
-        assert!(filter.tools.iter().all(|b| b.color.is_none()));
-        let expected = [(4, 1), (2, 1), (3, 1), (2, 0), (2, 3), (0, 4)];
-        assert_eq!(wires(&filter), expected);
+        assert_eq!(steps, [&selected, &end, &Step::Data, &pinned]);
+        assert_eq!(filter.tools[0].color, Some([1, 2, 3]));
+        assert_eq!(wires(&filter), [(0, 1), (2, 1), (3, 1), (2, 0), (2, 3)]);
         // Written as it is now, it stays the same.
         assert_eq!(read(&toml::to_string(&filter).unwrap()), Some(filter));
 
@@ -286,13 +269,13 @@ mod tests {
         // The selection only had a color, and the pins only a wire.
         assert_eq!(steps[3], &only(Field::Selected));
         assert_eq!(steps[4], &only(Field::Pinned));
-        assert_eq!(steps[5..], [&colored([7; 3]), &colored([0, 9, 9])]);
-        let expected = [(0, 1), (4, 2), (0, 3), (0, 4), (2, 5), (3, 6)];
-        assert_eq!(wires(&filter), expected);
+        let colors: Vec<_> = filter.tools[2..].iter().map(|b| b.color).collect();
+        assert_eq!(colors, [Some([7; 3]), Some([0, 9, 9]), None]);
+        assert_eq!(wires(&filter), [(0, 1), (4, 2), (0, 3), (0, 4)]);
         let Step::Where(test) = steps[2] else {
             panic!("it's a filter")
         };
-        assert_eq!((&test.value[..], filter.tools[2].color), ("a", None));
+        assert_eq!(test.value, "a");
     }
 
     #[test]

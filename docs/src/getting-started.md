@@ -520,7 +520,7 @@ If several tools give a node a color or a size, one of them decides:
    also among a thousand others with another.
 3. **With as many nodes,** the lower tool in the graph does.
 
-Other tools that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
+**Filter** and other tools that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
 the nodes the tool passes on. The same rules go for those.
 
 - **Nodes left out further on** still fade or disappear.
