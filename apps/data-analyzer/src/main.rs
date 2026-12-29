@@ -19,6 +19,7 @@ mod jobs;
 mod key_nodes;
 mod links;
 mod oddities;
+mod palette;
 mod pins;
 mod recent;
 mod repository;

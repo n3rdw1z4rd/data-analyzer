@@ -1,13 +1,14 @@
 //! Colors nodes by one of their details.
 
 use crate::comparison::Compared;
+use crate::palette;
 use da_core::compare::Fate;
 use std::collections::HashMap;
 
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui;
 
-/// The commonest values get a color each; the rest share gray. Those after the
+/// The first groups get these colors, and [`palette`] makes more. Those after the
 /// eighth were picked one by one, each as far as possible from all before it, the
 /// grays, white and the background (by distance in the OKLab color space).
 pub const COLORS: [[u8; 3]; 24] = [
@@ -79,7 +80,7 @@ pub struct Coloring {
     /// Whether some nodes are gray because their value isn't in `groups`.
     pub others: bool,
     /// Each node's place in `groups`, or one past the end.
-    group: Vec<u8>,
+    group: Vec<u16>,
     /// Each node's color, if the column itself has colors.
     own: Vec<[u8; 3]>,
 }
@@ -109,9 +110,9 @@ impl Coloring {
             };
         }
         let mut common = values.commonest();
-        common.truncate(COLORS.len());
-        let place: HashMap<&str, u8> = common.iter().map(|c| c.0).zip(0..).collect();
-        let other = common.len() as u8;
+        common.truncate(palette::MOST);
+        let place: HashMap<&str, u16> = common.iter().map(|c| c.0).zip(0..).collect();
+        let other = common.len() as u16;
         let group = values.map(|v| place.get(v).copied().unwrap_or(other));
         Self {
             column,
@@ -141,9 +142,9 @@ impl Coloring {
             Fate::Appeared => 0,
             Fate::Gone => 1,
             Fate::Updated => 2,
-            Fate::Same | Fate::Absent => CHANGES.len() as u8,
+            Fate::Same | Fate::Absent => CHANGES.len() as u16,
         };
-        let mut group: Vec<u8> = fates.map(place).collect();
+        let mut group: Vec<u16> = fates.map(place).collect();
         if let Some(r) = &compared.regrouped {
             r.moves
                 .moved
@@ -173,8 +174,8 @@ impl Coloring {
         let Some(Values::Text(values)) = self.column.map(|c| &network.columns[c].values) else {
             return;
         };
-        let place: HashMap<&str, u8> = self.groups.iter().map(String::as_str).zip(0..).collect();
-        let other = self.groups.len() as u8;
+        let place: HashMap<&str, u16> = self.groups.iter().map(String::as_str).zip(0..).collect();
+        let other = self.groups.len() as u16;
         self.group = values.map(|v| place.get(v).copied().unwrap_or(other));
     }
 
@@ -192,7 +193,7 @@ impl Coloring {
     /// The color of one of `groups`; past the end is gray.
     pub fn of_group(&self, group: usize) -> [u8; 3] {
         if group < self.groups.len() {
-            COLORS[group]
+            palette::color(group)
         } else {
             OTHER
         }
@@ -310,12 +311,13 @@ mod tests {
 
     #[test]
     fn too_many_values_share_gray() {
-        let values: Vec<String> = (0..30).map(|i| format!("{i:02}")).collect();
+        let values: Vec<String> = (0..palette::MOST + 5).map(|i| format!("{i:04}")).collect();
         let values: Vec<&str> = values.iter().map(String::as_str).collect();
         let c = Coloring::new(&network(&values), Some(0));
-        assert_eq!(c.groups.len(), COLORS.len());
+        assert_eq!(c.groups.len(), palette::MOST);
         assert_eq!(c.of(23), COLORS[23]);
-        assert_eq!(c.of(29), OTHER);
+        assert_eq!(c.of(300), palette::color(300));
+        assert_eq!(c.of(palette::MOST as u32), OTHER);
     }
 
     #[test]

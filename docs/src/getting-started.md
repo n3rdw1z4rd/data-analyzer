@@ -510,7 +510,7 @@ make them all look the same. A network opens with one that gets every node.
 - **leave as is** keeps what a tool before it decided. New tools begin with that.
 - **Communities** and the like change the **Appearance** tool that gets every node, and add one if there is none.
 
-It also tells what the colors mean. It shows the main ones until you click **more**. While you
+It also tells what the colors mean. It shows the main ones until you click **more**, and then up to 60. While you
 filter, those with nothing left are faded and come last.
 
 If several tools give a node a color or a size, one of them decides:
@@ -740,8 +740,9 @@ The card says how many links they have, between them and to others, and what the
 
 - **Panels** scroll sideways as well as down: swipe with two fingers, or hold Shift and scroll.
   Drag the edge of a panel to resize it, or the edge of a table heading to widen its column.
-- **Color** is the detail chosen as **Color by** in an **Appearance** tool. Its 24 commonest values get a
-  color each; the rest are gray.
+- **Color** is the detail chosen as **Color by** in an **Appearance** tool. Its 1,000 commonest values get a
+  color each; the rest are gray. The colors are random but always the same, and similar ones are kept away from each other
+  in the list. With hundreds of them some do look alike, so point at a node to be sure.
 - **Position** means whatever the axes say. From links, it has no meaning of its own: only
   being near or far does, roughly.
 - **Size** grows with a node's number of links, unless **Size by** says otherwise.

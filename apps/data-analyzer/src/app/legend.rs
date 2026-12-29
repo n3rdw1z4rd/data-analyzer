@@ -12,6 +12,8 @@ use crate::dataset::Dataset;
 
 /// Colors in the legend before it's opened.
 const FEW_COLORS: usize = 6;
+/// And once it is. A tool with hundreds would be too tall to use.
+const MANY_COLORS: usize = 60;
 /// Longer names are cut off in the legend.
 const MAX_LEGEND: usize = 24;
 /// How wide the names may go before the next line.
@@ -105,7 +107,7 @@ impl Controls<'_> {
         ui.set_max_width(WIDTH);
         let is_open = self.legends_open.contains(&node);
         let shown = match is_open {
-            true => legend.len(),
+            true => MANY_COLORS,
             false => FEW_COLORS,
         };
         ui.horizontal_wrapped(|ui| {
@@ -115,6 +117,10 @@ impl Controls<'_> {
                     short.push('…');
                 }
                 ui.label(entry(ui, *color, &short)).on_hover_text(name);
+            }
+            let left_out = legend.len().saturating_sub(shown);
+            if is_open && left_out > 0 {
+                ui.weak(format!("and {left_out} more"));
             }
         });
         let more = legend.len().saturating_sub(FEW_COLORS);
