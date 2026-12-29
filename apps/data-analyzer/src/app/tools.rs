@@ -97,6 +97,8 @@ pub(super) struct Tools {
     snarl: Snarl<Step>,
     /// The colors that tools give to the nodes they pass on.
     colors: HashMap<NodeId, [u8; 3]>,
+    /// The tools that are drawn without their widest part.
+    narrow: HashSet<NodeId>,
     /// Whether they have any effect.
     pub on: bool,
     /// How many nodes come out of each tool, or what's wrong with it.
@@ -278,6 +280,7 @@ impl Tools {
         let snarl = to_snarl(&filter);
         Self {
             colors: colors_in(&snarl, &filter),
+            narrow: narrow_in(&snarl, &filter),
             snarl,
             on,
             outcomes: HashMap::new(),
@@ -394,6 +397,7 @@ impl Tools {
         let (mut filter, ids) = to_filter(&self.snarl);
         for (b, id) in filter.tools.iter_mut().zip(&ids) {
             b.color = self.colors.get(id).copied();
+            b.narrow = self.narrow.contains(id);
         }
         (filter, ids)
     }
@@ -770,6 +774,7 @@ impl Tools {
         self.fit |= filter.tools.len() != self.last.tools.len();
         self.snarl = to_snarl(&filter);
         self.colors = colors_in(&self.snarl, &filter);
+        self.narrow = narrow_in(&self.snarl, &filter);
         self.wire_clicked = None;
         // Numbers of tools may stand for others now.
         self.sizes.clear();
@@ -1008,6 +1013,7 @@ impl Tools {
         self.snarl.remove_node(node);
         // Its number may go to another tool.
         self.colors.remove(&node);
+        self.narrow.remove(&node);
         self.sizes.remove(&node);
     }
 
@@ -1050,6 +1056,13 @@ fn to_snarl(filter: &Filter) -> Snarl<Step> {
 }
 
 /// The tools as the analysis knows them, and which each one is on screen.
+/// The tools that are drawn narrow, once they're in `snarl`.
+fn narrow_in(snarl: &Snarl<Step>, filter: &Filter) -> HashSet<NodeId> {
+    let ids = snarl.nodes_ids_data().map(|(id, _)| id);
+    let all = ids.zip(&filter.tools);
+    all.filter(|(_, b)| b.narrow).map(|(id, _)| id).collect()
+}
+
 /// The colors that tools have, once they're in `snarl`.
 fn colors_in(snarl: &Snarl<Step>, filter: &Filter) -> HashMap<NodeId, [u8; 3]> {
     let ids = snarl.node_ids().map(|(id, _)| id);
@@ -1406,6 +1419,7 @@ impl App {
             outcomes: &tools.outcomes,
             passed: &tools.passed,
             colors: &mut tools.colors,
+            narrow: &mut tools.narrow,
             to_screen: &mut tools.to_screen,
             shift,
             fit: fits.then(|| fitting(tools.canvas, &tools.snarl, &tools.fitted)),
@@ -1459,7 +1473,10 @@ impl App {
         // Until tools were drawn once, how large they are is a guess.
         let outgrown = tools.sizes.iter().any(|(id, size)| {
             let room = tools.fitted.get(id);
-            room.is_none_or(|room| (*size - *room).max_elem() > SLACK)
+            // Made narrow to save room, so the others move closer.
+            let gives_room =
+                |room: &egui::Vec2| tools.narrow.contains(id) && room.x - size.x > SLACK;
+            room.is_none_or(|room| (*size - *room).max_elem() > SLACK || gives_room(room))
         });
         tools.fit |= outgrown && (fits || !tools.by_hand);
         tools.fit |= has_grown || self.legends_open != were_open;
@@ -1804,6 +1821,7 @@ struct Viewer<'a> {
     outcomes: &'a HashMap<NodeId, Result<usize, String>>,
     passed: &'a HashMap<NodeId, Vec<bool>>,
     colors: &'a mut HashMap<NodeId, [u8; 3]>,
+    narrow: &'a mut HashSet<NodeId>,
     to_screen: &'a mut TSTransform,
     /// How far the panel moved.
     shift: egui::Vec2,
@@ -1868,6 +1886,15 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     ..Where::default()
                 });
                 self.has_grown = true;
+            }
+        }
+        if let Step::Table(_) = snarl[node] {
+            let (sign, hint) = match self.narrow.contains(&node) {
+                true => ("»", "Show the new columns"),
+                false => ("«", "Hide the new columns, to save room"),
+            };
+            if ui.small_button(sign).on_hover_text(hint).clicked() && !self.narrow.remove(&node) {
+                self.narrow.insert(node);
             }
         }
         if ui.small_button("×").on_hover_text("Delete it").clicked() {
@@ -1959,7 +1986,10 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 Step::Analyze(analysis) => self.controls.analysis(ui, *analysis),
                 Step::Link(linker) => self.controls.linker(ui, linker),
                 Step::History(system) => self.controls.history(ui, system),
-                Step::Table(columns) => self.controls.table(ui, columns),
+                Step::Table(columns) => {
+                    self.controls
+                        .table(ui, columns, self.narrow.contains(&node))
+                }
                 Step::Show(show) => {
                     show_result(ui, show);
                     if !matches!(show, Show::Color(_)) {
@@ -2077,6 +2107,9 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 let copy = snarl.insert_node(at, step);
                 if let Some(&color) = self.colors.get(&node) {
                     self.colors.insert(copy, color);
+                }
+                if self.narrow.contains(&node) {
+                    self.narrow.insert(copy);
                 }
             }
             ui.close();
@@ -3022,6 +3055,19 @@ mod tests {
         assert_eq!(wires(&tools).len(), 2);
         tools.undo();
         assert_eq!(to_filter(&tools.snarl).0, Filter::new());
+    }
+
+    #[test]
+    fn a_narrow_tool_stays_narrow() {
+        let mut tools = plain();
+        let node = tools.add(Step::Table(BTreeMap::new()));
+        tools.narrow.insert(node);
+        let filter = tools.filter().0;
+        let text = toml::to_string(&filter).unwrap();
+        assert_eq!(text.matches("narrow").count(), 1, "{text}");
+        let again = Tools::new(older::read(&text).unwrap(), true);
+        assert_eq!(again.filter().0, filter);
+        assert_eq!(again.narrow.len(), 1);
     }
 
     #[test]

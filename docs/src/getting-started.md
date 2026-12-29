@@ -635,6 +635,19 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
 - **pull apart** moves nodes at the same spot slightly, so you can see how many there
   are. Uncheck it for exact places.
 
+### Make room between nodes
+
+When everything sits on top of each other, stretch it out: hold Shift and scroll in the 3D view. Nodes stay as large
+as they are and only their distances change, which isn't the same as zooming in. What's in the middle of the view stays there.
+
+The **Layout** tool has the same as numbers, from ×0.05 to ×200: one for each axis, or a single one when nodes aren't placed
+along axes. Drag a number, or click it and type. ×1 is the usual size.
+
+- **lock scales** keeps x, y and z equal. It's checked to begin with.
+- Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer, which lights up while you
+  hold Shift.
+- Projects keep the scales, and so does a node graph saved by itself. **Undo** takes a change back.
+
 ## Move through time
 
 x, y and z say where nodes are. The fourth axis is one to move along, such as time. Add a **4th Axis**
@@ -657,6 +670,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | Click the cube | Look from that side or corner |
 | Right-drag, or Shift-drag | Pan |
 | Scroll or pinch | Zoom |
+| Shift-scroll | [Make room between nodes](#make-room-between-nodes), or bring them closer together |
 | Click a node, its name, or a row in the table | Select it and highlight its links |
 | Click a folder's name | Select the folder and highlight the links that lead out of it |
 | `Cmd`-click (Mac) or `Ctrl`-click any of those | Add it to the selection, or take it out |
@@ -794,6 +808,7 @@ detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TI
 - Every row is read, wherever the tool is in the graph.
 - The new details go when you choose **as it is**, or take out the tool.
 - Point at the names of the new details to see their lowest and highest values.
+- **«** beside the tool's title hides the list of new details, so that the tool takes less room. **»** brings it back.
 - For two things from the same column, add another **Table** tool.
 - Numbers can be anywhere in the text: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` only count as colors.
 - If **XY** gives points on Earth, **on a globe** in the **Layout** tool works too.

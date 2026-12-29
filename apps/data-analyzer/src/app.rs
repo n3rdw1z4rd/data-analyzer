@@ -12,6 +12,7 @@
 //! - `flight`: flying through the network.
 //! - `graphs`: node graphs in files of their own.
 //! - `linkers`: tools that make links.
+//! - `scaling`: stretching everything out.
 //! - `start`: the tool that everything begins with.
 //! - `view`: the 3D view.
 //! - `work`: the Work Panel, with the node graph and the table.
@@ -44,6 +45,7 @@ mod odd;
 pub mod older;
 mod panel;
 mod pins;
+mod scaling;
 mod searching;
 mod several;
 mod source;
@@ -203,6 +205,8 @@ pub struct App {
     several: several::Several,
     /// Look at the selection once no more is being added to it.
     look_later: bool,
+    /// When scrolling last changed the scale, and along which axis.
+    scaled: Option<(Instant, usize)>,
     /// Where dragging a rectangle around nodes began, while that's going on.
     area: Option<egui::Pos2>,
     /// The selected folder, if one is selected instead of a node.
@@ -326,6 +330,7 @@ impl App {
             several: several::Several::default(),
             look_later: false,
             area: None,
+            scaled: None,
             container: None,
             hovered_folder: None,
             hovered: None,
@@ -522,6 +527,7 @@ impl App {
             put(UNDIRECTED, d.own.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
             put("arrangement", d.arrangement.word().into());
+            d.scale.save(&mut put);
             if d.arrangement == Arrangement::Axes {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
                     put(name, d.write_along(along));

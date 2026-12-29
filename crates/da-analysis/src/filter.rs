@@ -43,6 +43,9 @@ pub struct Placed {
     // Rust: `alias` also reads projects from before the app used American spelling.
     #[serde(default, alias = "colour", skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    /// It's drawn without its widest part.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub narrow: bool,
     /// What it does.
     pub step: Step,
 }
@@ -50,8 +53,12 @@ pub struct Placed {
 impl Placed {
     /// A tool that leaves colors alone.
     pub fn new(at: [f32; 2], step: Step) -> Self {
-        let color = None;
-        Self { at, color, step }
+        Self {
+            at,
+            color: None,
+            narrow: false,
+            step,
+        }
     }
 }
 

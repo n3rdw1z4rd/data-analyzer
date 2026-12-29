@@ -114,7 +114,12 @@ impl App {
             let line = painter.add(egui::Shape::Noop);
             // While nodes move, nobody is where the dataset says yet.
             if self.moving.is_none() {
-                self.draw_axes(&painter, rect);
+                // Shift and scrolling would stretch this one.
+                let pointer = response
+                    .hover_pos()
+                    .filter(|_| !response.dragged() && ctx.input(|i| i.modifiers.shift));
+                let lit = pointer.and_then(|p| self.axis_near(p, rect));
+                self.draw_axes(&painter, rect, lit);
                 self.draw_pins(&painter, rect);
                 self.look(&ctx, input);
                 (self.sight.folders, self.sight.names) = self.names(&painter, rect);
@@ -126,6 +131,7 @@ impl App {
                 ctx.set_cursor_icon(egui::CursorIcon::None);
             }
             self.draw_area(&painter);
+            self.draw_scale(&painter);
             let card = self.selection_card(ui, rect);
             if self.make_room(rect, card) {
                 ctx.request_repaint();
@@ -224,9 +230,15 @@ impl App {
                 self.pan(drag, rect.height());
             }
         }
-        if r.hovered() {
-            let (scroll, pinch) = ctx.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            self.zoom((scroll * 0.004).exp() * pinch);
+        if let Some(pointer) = r.hover_pos().filter(|_| r.hovered()) {
+            let (scroll, pinch) = ctx.input(|i| (i.smooth_scroll_delta(), i.zoom_delta()));
+            if shift && scroll != egui::Vec2::ZERO {
+                // With Shift, scrolling counts as sideways.
+                self.scale_by(((scroll.x + scroll.y) * 0.004).exp(), pointer, rect);
+                self.zoom(pinch);
+            } else {
+                self.zoom((scroll.y * 0.004).exp() * pinch);
+            }
         }
         // Not while typing a number into the panel.
         if !ctx.egui_wants_keyboard_input() {

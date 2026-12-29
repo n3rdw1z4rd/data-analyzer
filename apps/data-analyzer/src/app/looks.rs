@@ -22,6 +22,7 @@ use super::words::with_commas;
 use crate::color::COLORS;
 use crate::dataset::{Along, Arrangement, Dataset, Source};
 use crate::dataset::{LEAST_SIZE, MOST_SIZE};
+use crate::scale::{self, Scale};
 use crate::timeline::Timeline;
 
 /// What a tool is called that leaves colors or sizes alone.
@@ -36,6 +37,7 @@ pub(super) struct Looks {
     /// What decides x, y and z, as project files say it.
     along: [String; 3],
     spread: bool,
+    scale: Scale,
     pub time: Option<String>,
     percent: f32,
     hide_unlinked: bool,
@@ -52,6 +54,7 @@ impl Looks {
             put(name, along.clone());
         }
         put("spread", self.spread.to_string());
+        self.scale.save(put);
         put("links percent", self.percent.to_string());
         put("hide unlinked", self.hide_unlinked.to_string());
         if let Some(time) = &self.time {
@@ -74,6 +77,7 @@ impl Looks {
                 .unwrap_or(now.arrangement),
             along: [axis(0, x), axis(1, y), axis(2, z)],
             spread: is_on("spread", now.spread),
+            scale: Scale::read(settings).unwrap_or(now.scale),
             time: get("time").cloned(),
             percent: percent.map_or(now.percent, |v| v.clamp(0.0, 100.0)),
             hide_unlinked: is_on("hide unlinked", now.hide_unlinked),
@@ -329,6 +333,11 @@ impl Controls<'_> {
         }
         if looks.arrangement == Arrangement::Axes {
             ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
+        } else {
+            ui.horizontal(|ui| {
+                ui.label("Scale");
+                scale_value(ui, &mut looks.scale, 0);
+            });
         }
     }
 
@@ -382,6 +391,7 @@ impl App {
             arrangement: d.arrangement,
             along: d.along.map(|along| d.write_along(along)),
             spread: d.spread,
+            scale: d.scale,
             time: self.timeline.as_ref().map(|t| name(t.column)),
             percent: self.links_percent,
             hide_unlinked: d.hides_unlinked(),
@@ -396,6 +406,7 @@ impl App {
         if new.hide_unlinked != now.hide_unlinked {
             self.hide_unlinked(ctx, new.hide_unlinked);
         }
+        self.set_scale(new.scale);
         let Some(d) = &mut self.dataset else { return };
         d.spread = new.spread;
         let axes = |l: &Looks| (l.along.clone(), l.spread);
@@ -537,15 +548,51 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
 fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
     for (i, name) in ["x", "y", "z"].iter().enumerate() {
         let mut along = d.read_along(&looks.along[i]);
-        ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i));
+        ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i, &mut looks.scale));
         looks.along[i] = d.write_along(along);
     }
-    ui.checkbox(&mut looks.spread, "pull apart")
-        .on_hover_text("Moves nodes at the same spot a little away from each other");
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut looks.spread, "pull apart")
+            .on_hover_text("Moves nodes at the same spot a little away from each other");
+        let mut locked = looks.scale.locked;
+        let hint = "Keeps the scales of x, y and z equal. Unlocked, scrolling with Shift in the \
+                    3D view changes the one closest to the pointer.";
+        if ui
+            .checkbox(&mut locked, "lock scales")
+            .on_hover_text(hint)
+            .changed()
+        {
+            looks.scale.lock(locked);
+        }
+    });
+}
+
+/// How far everything is stretched along x, y or z.
+fn scale_value(ui: &mut egui::Ui, scale: &mut Scale, axis: usize) {
+    let mut by = scale.along(axis);
+    // As quick for small numbers as for large ones.
+    let speed = by * 0.01;
+    let value = egui::DragValue::new(&mut by)
+        .range(scale::LEAST..=scale::MOST)
+        .speed(speed)
+        .max_decimals(2)
+        .prefix("×");
+    let hint = "Makes room between nodes, which stay as large as they are. Drag, or click and \
+                type. Or hold Shift and scroll in the 3D view.";
+    if ui.add(value).on_hover_text(hint).changed() {
+        scale.set(axis, by);
+    }
 }
 
 /// A picker for what decides one axis.
-fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i: usize) {
+fn axis_choice(
+    ui: &mut egui::Ui,
+    d: &Dataset,
+    name: &str,
+    choice: &mut Along,
+    i: usize,
+    scale: &mut Scale,
+) {
     let title = |column: usize, part: Part| {
         let name = &d.network.columns[column].name;
         match part {
@@ -611,6 +658,9 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
         });
     if let Some(picked) = picked {
         *choice = picked;
+    }
+    if *choice != Along::Flat {
+        scale_value(ui, scale, i);
     }
     if let Along::Column { column, log, .. } = choice
         && matches!(d.network.columns[*column].values, Values::Number(_))

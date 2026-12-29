@@ -222,8 +222,14 @@ impl App {
 }
 
 impl Controls<'_> {
-    /// Every column, with what to turn it into and what came of that.
-    pub fn table(&mut self, ui: &mut egui::Ui, chosen: &mut BTreeMap<String, Convert>) {
+    /// Every column, with what to turn it into and what came of that. The last is left out
+    /// if it has to be `narrow`.
+    pub fn table(
+        &mut self,
+        ui: &mut egui::Ui,
+        chosen: &mut BTreeMap<String, Convert>,
+        narrow: bool,
+    ) {
         let d = self.dataset;
         if d.versions.is_some() {
             ui.weak("Not in a network with versions");
@@ -243,7 +249,7 @@ impl Controls<'_> {
                 self.scroll_list(ui);
                 egui::Grid::new("columns").num_columns(4).show(ui, |ui| {
                     for column in columns {
-                        self.convert(ui, column, chosen);
+                        self.convert(ui, column, chosen, narrow);
                         ui.end_row();
                     }
                 });
@@ -252,7 +258,13 @@ impl Controls<'_> {
     }
 
     /// One row of that.
-    fn convert(&self, ui: &mut egui::Ui, column: &Column, chosen: &mut BTreeMap<String, Convert>) {
+    fn convert(
+        &self,
+        ui: &mut egui::Ui,
+        column: &Column,
+        chosen: &mut BTreeMap<String, Convert>,
+        narrow: bool,
+    ) {
         let d = self.dataset;
         let name = &column.name;
         ui.label(details::cut(name, LONGEST)).on_hover_text(name);
@@ -279,6 +291,13 @@ impl Controls<'_> {
         match made {
             None => {
                 ui.label("");
+            }
+            Some(made) if narrow => {
+                // What goes wrong still shows, or it'd be a riddle.
+                if made.is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "!")
+                        .on_hover_text("nothing like that in it");
+                }
             }
             Some(made) if made.is_empty() => {
                 let color = ui.visuals().warn_fg_color;

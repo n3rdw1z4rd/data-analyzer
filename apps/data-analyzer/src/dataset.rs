@@ -35,6 +35,7 @@ use crate::oddities::Oddities;
 use crate::pins::Pins;
 use crate::repository::FileInfo;
 use crate::rescue;
+use crate::scale::Scale;
 use crate::sources;
 use crate::versions::Versions;
 
@@ -321,6 +322,8 @@ pub struct Dataset {
     lowest: Vec3,
     /// Pull apart nodes that would share a spot on the axes.
     pub spread: bool,
+    /// How far everything is stretched.
+    pub scale: Scale,
     /// Whether each node has nothing to place it by.
     pub missing: Vec<bool>,
     /// Leave out nodes without links, unless no node has any.
@@ -333,7 +336,7 @@ pub struct Dataset {
     pub needs_layout: bool,
     /// Where nodes are drawn. Hidden ones are in the middle.
     pub positions: Vec<[f32; 4]>,
-    /// The nodes' own places, for when hidden ones show again.
+    /// The nodes' own places, for when hidden ones show again. Without the scale.
     pub places: Vec<[f32; 4]>,
     /// What decides the nodes' sizes, each on some of them. Later ones go over earlier ones.
     pub sizes: Vec<(SizeBy, Vec<bool>)>,
@@ -436,6 +439,7 @@ impl Dataset {
         self.extracted = values::restore(self, &view);
         self.restore_point_columns();
         // Everything after this can go by the links.
+        self.scale = Scale::read(&view).unwrap_or_default();
         self.view = view;
         self.link_by_tools();
         let view = std::mem::take(&mut self.view);
@@ -635,7 +639,11 @@ impl Dataset {
     /// Where a folder's ball is and how large, if files are arranged that way.
     pub fn ball(&self, folder: usize) -> Option<(Vec3, f32)> {
         let folder = self.shown_folders().get(folder)?;
-        Some((folder.center.into(), folder.radius))
+        let stretch = self.stretch();
+        Some((
+            Vec3::from(folder.center) * stretch,
+            folder.radius * stretch.max_element(),
+        ))
     }
 
     /// The folders with their places, if that's how files are arranged.
@@ -903,6 +911,7 @@ impl Dataset {
             },
             lanes: [None, None, None],
             spread: true,
+            scale: Scale::default(),
             missing: vec![false; network.names.len()],
             hide_unlinked: false,
             unlinked: looks.unlinked,
@@ -1174,10 +1183,31 @@ impl Dataset {
         (0.35 * (self.network.names.len() as f32).sqrt()).clamp(15.0, 400.0)
     }
 
+    /// How far places are stretched in each direction.
+    pub fn stretch(&self) -> Vec3 {
+        self.scale.stretch(self.arrangement)
+    }
+
+    /// How far a column's axis goes either side of the middle, as it's drawn.
+    pub fn half_along(&self, axis: usize) -> Option<f32> {
+        Some(self.lanes[axis].as_ref()?.half * self.stretch()[axis])
+    }
+
+    /// The line of a column's axis, as points with `pieces` between them.
+    pub fn axis_line(&self, axis: usize, pieces: i32) -> Option<impl Iterator<Item = Vec3>> {
+        let half = self.half_along(axis)?;
+        let origin = Vec3::from(self.origin());
+        Some((0..=pieces).map(move |k| {
+            let mut place = origin;
+            place[axis] = half * (2.0 * k as f32 / pieces as f32 - 1.0);
+            place
+        }))
+    }
+
     /// Where the axes meet: at zero, or as near to it as they get.
     pub fn origin(&self) -> [f32; 3] {
         std::array::from_fn(|i| match (&self.lanes[i], self.along[i]) {
-            (Some(lane), _) => lane.origin * lane.half,
+            (Some(lane), _) => lane.origin * lane.half * self.stretch()[i],
             (None, Along::Links) => self.lowest[i],
             _ => 0.0,
         })
@@ -1290,11 +1320,19 @@ impl Dataset {
             .count()
     }
 
-    /// Give the nodes new places. Hidden ones go to the middle, out of the way of
-    /// anything that asks where they are.
+    /// Give the nodes new places, which are then stretched to the scale. Hidden ones go to
+    /// the middle, out of the way of anything that asks where they are.
     pub fn move_to(&mut self, positions: Vec<[f32; 4]>) {
         self.places.clone_from(&positions);
         self.positions = positions;
+        let stretch = self.stretch();
+        if stretch != Vec3::ONE {
+            for place in &mut self.positions {
+                for i in 0..3 {
+                    place[i] *= stretch[i];
+                }
+            }
+        }
         let at = |p: &[f32; 4]| Vec3::new(p[0], p[1], p[2]);
         let all = self.positions.iter().zip(&self.hidden);
         let shown = all.filter(|(_, hidden)| !**hidden);
@@ -1351,8 +1389,7 @@ impl Dataset {
             return Vec::new();
         }
         let origin = self.origin();
-        let lanes = self.lanes.iter().enumerate();
-        let lanes = lanes.filter_map(|(i, lane)| Some((i, lane.as_ref()?.half)));
+        let lanes = (0..3).filter_map(|i| Some((i, self.half_along(i)?)));
         let ends = lanes.flat_map(|(i, half)| {
             [-1.1, 1.1].map(|end| {
                 let mut place = origin;
@@ -1382,6 +1419,23 @@ mod tests {
     use da_analysis::linking::Making;
 
     use super::*;
+
+    #[test]
+    fn a_scale_moves_nodes_but_not_their_own_places() {
+        let mut d = Dataset::load(&Source::Sample(Sample::default())).unwrap();
+        let (positions, places) = (d.positions.clone(), d.places.clone());
+        let (origin, ends) = (d.origin(), d.axis_ends());
+        d.scale.lock(false);
+        d.scale.set(1, 3.0);
+        d.move_to(d.places.clone());
+        assert_eq!(d.places, places);
+        let is_stretched = |(a, b): (&[f32; 4], &[f32; 4])| b[..3] == [a[0], a[1] * 3.0, a[2]];
+        assert!(positions.iter().zip(&d.positions).all(is_stretched));
+        // The axes go along, and still meet at the same value.
+        assert_eq!(d.origin()[1], origin[1] * 3.0);
+        let along_y = |ends: &[Vec3]| ends.iter().map(|e| e.y).fold(0.0, f32::max);
+        assert!((along_y(&d.axis_ends()) - 3.0 * along_y(&ends)).abs() < 1e-3);
+    }
 
     #[test]
     fn the_solar_system_hangs_together() {

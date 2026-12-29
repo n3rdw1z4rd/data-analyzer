@@ -182,8 +182,8 @@ impl App {
         let before = self.anchor();
         self.moving = None;
         let Some(d) = &mut self.dataset else { return };
-        self.renderer.move_nodes(&self.gpu.queue, &places);
         d.move_to(places);
+        self.renderer.move_nodes(&self.gpu.queue, &d.positions);
         self.nodes_moved = true;
         self.stale = true;
         self.picked_at = None;

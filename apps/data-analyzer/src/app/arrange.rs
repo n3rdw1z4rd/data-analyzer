@@ -9,6 +9,7 @@ use glam::Vec2;
 use da_analysis::filter::Step;
 
 use super::App;
+use super::scaling::PIECES;
 use crate::dataset::{Along, Arrangement};
 use crate::jobs::LayoutJob;
 use crate::timeline::Timeline;
@@ -192,8 +193,9 @@ impl App {
         self.recolor();
     }
 
-    /// Lines, ticks and titles for the axes, drawn over the picture.
-    pub(super) fn draw_axes(&self, painter: &egui::Painter, rect: egui::Rect) {
+    /// Lines, ticks and titles for the axes, drawn over the picture. `lit` is the one that
+    /// scrolling would stretch.
+    pub(super) fn draw_axes(&self, painter: &egui::Painter, rect: egui::Rect, lit: Option<usize>) {
         let Some(d) = &self.dataset else { return };
         if d.arrangement != Arrangement::Axes {
             return;
@@ -219,6 +221,7 @@ impl App {
             }
         };
         let lanes = || d.lanes.iter().enumerate();
+        let half = |i: usize| d.half_along(i).unwrap_or(0.0);
         let along = |i: usize, value: f32| {
             let mut place = origin;
             place[i] = value;
@@ -227,38 +230,38 @@ impl App {
         // Titles first: they matter most when space is short.
         for (i, lane) in lanes() {
             let Some(lane) = lane else { continue };
-            // In pieces, so the part in front of the eye still shows when the rest
-            // is behind it.
-            let point = |k: i32| on_screen(along(i, lane.half * (k as f32 / 16.0 - 1.0)));
-            for k in 0..32 {
-                if let (Some(a), Some(b)) = (point(k), point(k + 1)) {
-                    painter.line_segment([a, b], line);
+            let half = half(i);
+            let line = match lit == Some(i) {
+                true => egui::Stroke::new(3.0, egui::Color32::WHITE),
+                false => line,
+            };
+            let points = d.axis_line(i, PIECES).into_iter().flatten();
+            let points: Vec<_> = points.map(|p| on_screen(p.into())).collect();
+            for ends in points.windows(2) {
+                if let [Some(a), Some(b)] = ends {
+                    painter.line_segment([*a, *b], line);
                 }
             }
             // At the end that's away from where they all meet.
-            let far = if origin[i] > 0.5 * lane.half {
-                -1.12
-            } else {
-                1.12
-            };
-            if let Some(end) = on_screen(along(i, lane.half * far)) {
+            let far = if origin[i] > 0.5 * half { -1.12 } else { 1.12 };
+            if let Some(end) = on_screen(along(i, half * far)) {
                 write(end, &lane.title, egui::Color32::WHITE);
             }
         }
         for (i, lane) in lanes() {
             let Some(lane) = lane else { continue };
             for (at, text) in &lane.ticks {
-                let on_line = along(i, at * lane.half);
+                let on_line = along(i, at * half(i));
                 // Labels go a little to the side of the line.
                 let mut outside = on_line;
                 for (k, other) in lanes() {
-                    if let (true, Some(other)) = (k != i, other) {
-                        let side = if origin[k] > 0.5 * other.half {
+                    if k != i && other.is_some() {
+                        let side = if origin[k] > 0.5 * half(k) {
                             0.06
                         } else {
                             -0.06
                         };
-                        outside[k] += side * other.half;
+                        outside[k] += side * half(k);
                     }
                 }
                 if let (Some(a), Some(b)) = (on_screen(on_line), on_screen(outside)) {

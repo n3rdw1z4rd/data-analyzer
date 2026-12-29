@@ -65,6 +65,7 @@ fn controls(ui: &mut egui::Ui) {
         ("Drag".into(), "orbit"),
         ("Right-drag or Shift-drag".into(), "pan"),
         ("Scroll or pinch".into(), "zoom"),
+        ("Shift-scroll".into(), "stretch everything out, or an axis"),
         ("Click a node or its name".into(), "select it"),
         (
             format!("{command}-click"),
