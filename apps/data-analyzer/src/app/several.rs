@@ -6,7 +6,7 @@ use da_core::Network;
 use eframe::egui;
 use glam::{Vec2, Vec3};
 
-use super::boxes::Pick;
+use super::tools::Pick;
 use super::words::with_commas;
 use super::{App, panel};
 use crate::dataset::Arrangement;
@@ -112,7 +112,7 @@ impl App {
                 self.container = None;
                 self.scan();
                 // Their rings are part of how nodes look.
-                self.recolour();
+                self.recolor();
             }
         }
     }
@@ -145,42 +145,46 @@ impl App {
     /// Look at the selection once the keys for adding to it are let go. Moving before
     /// that would pull the picture away from under the pointer.
     pub(super) fn look_when_ready(&mut self, ctx: &egui::Context) {
-        let is_adding = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
-        if self.look_later && !is_adding && self.boxing.is_none() {
+        let is_adding = ctx.input(|i| i.modifiers.command || i.modifiers.ctrl || i.modifiers.shift);
+        if self.look_later && !is_adding && self.area.is_none() {
             self.look_later = false;
             self.look_at_selection();
         }
     }
 
-    /// Drag a box around nodes with Command held (Control elsewhere) to add them.
-    /// Returns whether that's going on, and the view should keep still.
-    pub(super) fn drag_box(&mut self, r: &egui::Response, rect: egui::Rect) -> bool {
-        let (command, pressed, now) = r.ctx.input(|i| {
+    /// Drag a rectangle around nodes with Command or Control held to add them. Returns
+    /// whether that's going on, and the view should keep still.
+    pub(super) fn drag_area(&mut self, r: &egui::Response, rect: egui::Rect) -> bool {
+        let (keys, pressed, now) = r.ctx.input(|i| {
             let p = &i.pointer;
-            (i.modifiers.command, p.press_origin(), p.latest_pos())
+            (i.modifiers, p.press_origin(), p.latest_pos())
         });
-        if command && r.drag_started_by(egui::PointerButton::Primary) {
-            self.boxing = pressed;
+        // On a Mac, `command` is only the Command key, and a click with Control held can
+        // arrive as one with the right button.
+        let is_adding = keys.command || keys.ctrl;
+        let is_started = r.drag_started_by(egui::PointerButton::Primary)
+            || (keys.ctrl && r.drag_started_by(egui::PointerButton::Secondary));
+        if is_started && is_adding {
+            self.area = pressed;
         }
-        let (Some(from), Some(to)) = (self.boxing, now) else {
-            return self.boxing.is_some();
+        let (Some(from), Some(to)) = (self.area, now) else {
+            return self.area.is_some();
         };
         if !r.dragged() {
-            self.boxing = None;
+            self.area = None;
             let found = self.nodes_in(egui::Rect::from_two_pos(from, to), rect);
-            // Unlike with a click, those that are in already stay.
-            let is_new = found.iter().any(|&n| !self.is_chosen(n));
-            if is_new {
+            if found.iter().any(|&n| !self.is_chosen(n)) {
+                // Unlike with a click, those that are in already stay.
                 self.choose_more(&found);
             }
         }
         true
     }
 
-    /// The box being dragged.
-    pub(super) fn draw_box(&self, painter: &egui::Painter) {
+    /// The rectangle being dragged.
+    pub(super) fn draw_area(&self, painter: &egui::Painter) {
         let pointer = painter.ctx().input(|i| i.pointer.latest_pos());
-        if let (Some(from), Some(to)) = (self.boxing, pointer) {
+        if let (Some(from), Some(to)) = (self.area, pointer) {
             let area = egui::Rect::from_two_pos(from, to);
             let line = egui::Stroke::new(1.0, egui::Color32::WHITE);
             painter.rect(
@@ -205,7 +209,7 @@ impl App {
         let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
         let is_in = |n: &u32| {
             let place = d.place(*n);
-            // There's no telling that the far side of the globe is in the box too.
+            // There's no telling that the far side of the globe is in the rectangle too.
             if is_globe && place.dot(eye) < place.length_squared() {
                 return false;
             }
@@ -226,9 +230,9 @@ impl App {
         let places: Vec<Vec3> = nodes.map(|&n| d.place(n)).collect();
         let low = places.iter().copied().reduce(Vec3::min)?;
         let high = places.iter().copied().reduce(Vec3::max)?;
-        let centre = (low + high) / 2.0;
-        let far = places.iter().map(|p| p.distance(centre));
-        Some((centre, far.fold(0.0, f32::max)))
+        let center = (low + high) / 2.0;
+        let far = places.iter().map(|p| p.distance(center));
+        Some((center, far.fold(0.0, f32::max)))
     }
 
     /// The most important things about the selected nodes, in a few lines.
@@ -313,7 +317,7 @@ impl App {
                 ("What needs them", Toward::NeededBy),
             ] {
                 let pick = Pick::Near(toward);
-                let is_on = self.boxes.is_picked(&pick);
+                let is_on = self.tools.is_picked(&pick);
                 let label = ui.selectable_label(is_on, word).on_hover_text(hint);
                 if label.clicked() {
                     only = Some(pick);
@@ -321,7 +325,7 @@ impl App {
             }
         });
         if let Some(pick) = only {
-            self.boxes.pick(&pick);
+            self.tools.pick(&pick);
         }
     }
 

@@ -16,7 +16,7 @@ pub(super) const CORNER: f32 = 22.0;
 const MAX_LISTED: usize = 200;
 
 impl App {
-    /// What was recognised in each column.
+    /// What was recognized in each column.
     pub(super) fn about_columns(&self) -> Vec<About> {
         let Some(d) = &self.dataset else {
             return Vec::new();
@@ -79,7 +79,7 @@ impl App {
         }
     }
 
-    /// Everything about the selected node, with links to its neighbours.
+    /// Everything about the selected node, with links to its neighbors.
     pub(super) fn selection_section(&mut self, ui: &mut egui::Ui, node: u32) {
         self.pins_on(ui, Spot::Node(node));
         let Some(d) = &self.dataset else { return };
@@ -124,10 +124,10 @@ impl App {
             if to.is_empty() && back.is_empty() {
                 continue;
             }
-            // Which box they're from.
+            // Which tool they're from.
             ui.add_space(4.0);
             ui.strong(linkers::describe(&part.making.linker))
-                .on_hover_text("The box in the node graph that makes these links");
+                .on_hover_text("The tool in the node graph that makes these links");
             let lists = match part.making.linker.has_direction(d.own.undirected) {
                 true => vec![("Links to", to), ("Linked from", back)],
                 false => vec![("Linked with", [to, back].concat())],
@@ -213,6 +213,7 @@ impl App {
             if ui.button("Generate").clicked() {
                 let source = Source::Sample(self.sample.clone());
                 self.load(&ui.ctx().clone(), source);
+                self.window = None;
             }
         });
     }
@@ -245,7 +246,7 @@ pub(super) fn closing_title(ui: &mut egui::Ui, title: &str, hint: &str) -> bool 
     corner_button(ui, area, hint)
 }
 
-/// The main list of a tool, as tall as there's room for.
+/// The main list of an analysis, as tall as there's room for.
 pub(super) fn tall_list(ui: &mut egui::Ui, id: &str, lines: impl FnOnce(&mut egui::Ui)) {
     // What can be seen of the panel below here, less room for a button.
     let room = ui.clip_rect().bottom() - ui.cursor().top() - 60.0;

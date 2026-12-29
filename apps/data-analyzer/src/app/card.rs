@@ -8,7 +8,7 @@ use super::pins::GOLD;
 use super::several::MAX_PINS;
 use super::words::with_commas;
 use super::{App, panel};
-use crate::colour::swatch;
+use crate::color::swatch;
 use crate::pins::Spot;
 
 /// How wide the card is, small and with everything.
@@ -107,7 +107,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.set_max_width(area.width() - panel::CORNER);
                     if let Some(Spot::Node(node)) = what {
-                        swatch(ui, self.colour_of(node));
+                        swatch(ui, self.color_of(node));
                     }
                     let name = egui::RichText::new(name).strong();
                     ui.add(egui::Label::new(name).wrap());

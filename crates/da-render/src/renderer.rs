@@ -45,10 +45,10 @@ pub struct NodeStyle {
 pub struct ChosenLink {
     /// The nodes it joins.
     pub ends: [u32; 2],
-    /// Red, green, blue and alpha. With an alpha of 0 it takes the colours of its
+    /// Red, green, blue and alpha. With an alpha of 0 it takes the colors of its
     /// ends instead, and stands out.
     pub color: [u8; 4],
-    /// Whether it fades out towards each end, because the node there is faded.
+    /// Whether it fades out toward each end, because the node there is faded.
     pub faded: [bool; 2],
 }
 
@@ -166,8 +166,8 @@ impl ViewUniform {
         let view = Vec2::from(self.viewport);
         let scale = view / PICK_SIZE as f32;
         // The pixel under the pointer, as −1..1 with y up.
-        let centre = (at.floor() + 0.5) / view * Vec2::new(2.0, -2.0) + Vec2::new(-1.0, 1.0);
-        let offset = -centre * scale;
+        let center = (at.floor() + 0.5) / view * Vec2::new(2.0, -2.0) + Vec2::new(-1.0, 1.0);
+        let offset = -center * scale;
         self.crop = [scale.x, scale.y, offset.x, offset.y];
         self
     }

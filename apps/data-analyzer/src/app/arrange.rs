@@ -9,6 +9,7 @@ use glam::Vec2;
 use da_analysis::filter::Step;
 
 use super::App;
+use super::scaling::PIECES;
 use crate::dataset::{Along, Arrangement};
 use crate::jobs::LayoutJob;
 use crate::timeline::Timeline;
@@ -36,7 +37,7 @@ impl App {
         d.along = [Along::Links; 3];
         // Coordinates don't matter now, so neither does a lack of them.
         d.set_missing(vec![false; d.positions.len()]);
-        self.recolour();
+        self.recolor();
     }
 
     /// Put nodes back where they were before links stopped deciding that. If those
@@ -101,7 +102,7 @@ impl App {
         if d.place_on_globe() {
             self.layout = None;
             self.turn = None;
-            self.camera.face(d.centre);
+            self.camera.face(d.center);
             self.start_moving(from);
         }
     }
@@ -123,7 +124,7 @@ impl App {
             self.arrange_by_links(ctx);
             return;
         }
-        self.boxes.make_room(&Step::Layout);
+        self.tools.make_room(&Step::Layout);
         let Some(d) = &mut self.dataset else { return };
         let was_flat = d.along[2] == Along::Flat;
         let is_flat = along[2] == Along::Flat;
@@ -156,7 +157,7 @@ impl App {
         self.hovered = None;
         self.sight.forget();
         self.picked_at = None;
-        self.recolour();
+        self.recolor();
         self.fit();
     }
 
@@ -188,12 +189,13 @@ impl App {
     pub(super) fn set_time(&mut self, column: Option<usize>) {
         let Some(d) = &self.dataset else { return };
         self.timeline = column.and_then(|c| Timeline::new(c, &d.network.columns.get(c)?.values));
-        self.boxes.make_room(&Step::FourthAxis);
-        self.recolour();
+        self.tools.make_room(&Step::FourthAxis);
+        self.recolor();
     }
 
-    /// Lines, ticks and titles for the axes, drawn over the picture.
-    pub(super) fn draw_axes(&self, painter: &egui::Painter, rect: egui::Rect) {
+    /// Lines, ticks and titles for the axes, drawn over the picture. `lit` is the one that
+    /// scrolling would stretch.
+    pub(super) fn draw_axes(&self, painter: &egui::Painter, rect: egui::Rect, lit: Option<usize>) {
         let Some(d) = &self.dataset else { return };
         if d.arrangement != Arrangement::Axes {
             return;
@@ -203,22 +205,23 @@ impl App {
             let (at, _) = self.camera.to_screen(place.into(), size)?;
             Some(rect.min + egui::vec2(at.x, at.y))
         };
-        let grey = egui::Color32::from_gray(200);
+        let gray = egui::Color32::from_gray(200);
         let line = egui::Stroke::new(1.5, egui::Color32::from_gray(150));
         let font = egui::FontId::monospace(11.0);
         let origin = d.origin();
         let mut taken: Vec<egui::Rect> = Vec::new();
-        let mut write = |at: egui::Pos2, text: &str, colour| {
-            let text = painter.layout_no_wrap(text.to_string(), font.clone(), colour);
+        let mut write = |at: egui::Pos2, text: &str, color| {
+            let text = painter.layout_no_wrap(text.to_string(), font.clone(), color);
             let area = egui::Align2::CENTER_CENTER.anchor_size(at, text.size());
             if taken.iter().all(|t| !t.intersects(area)) {
                 let backing = egui::Color32::from_black_alpha(150);
                 painter.rect_filled(area.expand(2.0), 2.0, backing);
-                painter.galley(area.min, text, colour);
+                painter.galley(area.min, text, color);
                 taken.push(area);
             }
         };
         let lanes = || d.lanes.iter().enumerate();
+        let half = |i: usize| d.half_along(i).unwrap_or(0.0);
         let along = |i: usize, value: f32| {
             let mut place = origin;
             place[i] = value;
@@ -227,44 +230,44 @@ impl App {
         // Titles first: they matter most when space is short.
         for (i, lane) in lanes() {
             let Some(lane) = lane else { continue };
-            // In pieces, so the part in front of the eye still shows when the rest
-            // is behind it.
-            let point = |k: i32| on_screen(along(i, lane.half * (k as f32 / 16.0 - 1.0)));
-            for k in 0..32 {
-                if let (Some(a), Some(b)) = (point(k), point(k + 1)) {
-                    painter.line_segment([a, b], line);
+            let half = half(i);
+            let line = match lit == Some(i) {
+                true => egui::Stroke::new(3.0, egui::Color32::WHITE),
+                false => line,
+            };
+            let points = d.axis_line(i, PIECES).into_iter().flatten();
+            let points: Vec<_> = points.map(|p| on_screen(p.into())).collect();
+            for ends in points.windows(2) {
+                if let [Some(a), Some(b)] = ends {
+                    painter.line_segment([*a, *b], line);
                 }
             }
             // At the end that's away from where they all meet.
-            let far = if origin[i] > 0.5 * lane.half {
-                -1.12
-            } else {
-                1.12
-            };
-            if let Some(end) = on_screen(along(i, lane.half * far)) {
+            let far = if origin[i] > 0.5 * half { -1.12 } else { 1.12 };
+            if let Some(end) = on_screen(along(i, half * far)) {
                 write(end, &lane.title, egui::Color32::WHITE);
             }
         }
         for (i, lane) in lanes() {
             let Some(lane) = lane else { continue };
             for (at, text) in &lane.ticks {
-                let on_line = along(i, at * lane.half);
+                let on_line = along(i, at * half(i));
                 // Labels go a little to the side of the line.
                 let mut outside = on_line;
                 for (k, other) in lanes() {
-                    if let (true, Some(other)) = (k != i, other) {
-                        let side = if origin[k] > 0.5 * other.half {
+                    if k != i && other.is_some() {
+                        let side = if origin[k] > 0.5 * half(k) {
                             0.06
                         } else {
                             -0.06
                         };
-                        outside[k] += side * other.half;
+                        outside[k] += side * half(k);
                     }
                 }
                 if let (Some(a), Some(b)) = (on_screen(on_line), on_screen(outside)) {
-                    painter.circle_filled(a, 2.0, grey);
+                    painter.circle_filled(a, 2.0, gray);
                     let short: String = text.chars().take(16).collect();
-                    write(b, &short, grey);
+                    write(b, &short, gray);
                 }
             }
         }

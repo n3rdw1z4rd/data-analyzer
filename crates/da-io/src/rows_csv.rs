@@ -68,7 +68,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
         .filter(|((i, _), _)| Some(*i) != names_from)
         .map(|((_, name), cells)| {
             let mut problems = Problems::default();
-            let values = recognise(&name, "row", &cells, &mut problems);
+            let values = recognize(&name, "row", &cells, &mut problems);
             (Column { name, values }, problems)
         })
         .collect();
@@ -130,7 +130,7 @@ pub(crate) fn is_missing(text: &str) -> bool {
 
 /// Work out what a column holds, and convert it. Empty cells are unknown. `what`
 /// each cell belongs to, such as a row, is for telling about problems.
-pub(crate) fn recognise(name: &str, what: &str, cells: &Texts, problems: &mut Problems) -> Values {
+pub(crate) fn recognize(name: &str, what: &str, cells: &Texts, problems: &mut Problems) -> Values {
     let known = cells.iter().filter(|c| !c.is_empty()).count();
     if let Some(numbers) = convert(cells, known, number) {
         report([name, what], "a number", cells, &numbers, problems);
@@ -283,7 +283,7 @@ when,city,zip,shape,seconds,note,lat\n\
     }
 
     #[test]
-    fn recognises_each_kind_of_column() {
+    fn recognizes_each_kind_of_column() {
         let network = read(SIGHTINGS.as_bytes(), b',').unwrap().network;
         assert_eq!(network.graph.node_count(), 3);
         let when = column(&network, "when");

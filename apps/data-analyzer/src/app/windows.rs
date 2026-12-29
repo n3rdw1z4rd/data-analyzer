@@ -65,17 +65,22 @@ fn controls(ui: &mut egui::Ui) {
         ("Drag".into(), "orbit"),
         ("Right-drag or Shift-drag".into(), "pan"),
         ("Scroll or pinch".into(), "zoom"),
+        ("Shift-scroll".into(), "stretch everything out, or an axis"),
         ("Click a node or its name".into(), "select it"),
         (
             format!("{command}-click"),
             "add to the selection, or take out",
         ),
-        (format!("{command}-drag"), "add all nodes in a box"),
+        (
+            format!("{command}-drag"),
+            "add nodes by dragging around them",
+        ),
         (
             "Shift-click in the table".into(),
             "select every row up to there",
         ),
         ("F".into(), "fit the selection, or everything"),
+        ("Shift+F".into(), "fly, until Esc"),
         ("Esc".into(), "clear the selection"),
         ("Left and right arrow".into(), "go to another version"),
         (

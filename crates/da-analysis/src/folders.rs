@@ -7,7 +7,7 @@ use crate::place::{GOLDEN_ANGLE, in_crowd};
 
 /// Distance between files in one folder.
 const SPACING: f32 = 0.62;
-/// Room between neighbouring folders, as a share of the smaller one's radius.
+/// Room between neighboring folders, as a share of the smaller one's radius.
 const GAP: f32 = 0.12;
 
 /// A folder, as a ball.
@@ -22,7 +22,7 @@ pub struct Folder {
     /// The files right in it.
     pub files: Vec<u32>,
     /// The middle of its ball.
-    pub centre: [f32; 3],
+    pub center: [f32; 3],
     /// How large its ball is.
     pub radius: f32,
 }
@@ -60,12 +60,12 @@ pub fn arrange(paths: &[String]) -> (Vec<Folder>, Vec<[f32; 4]>) {
     }
     let mut at = vec![[0.0; 4]; paths.len()];
     for i in 0..folders.len() {
-        let above = folders[i].parent.map_or([0.0; 3], |p| folders[p].centre);
-        let centre = std::array::from_fn(|k| above[k] + within[i][k]);
-        folders[i].centre = centre;
+        let above = folders[i].parent.map_or([0.0; 3], |p| folders[p].center);
+        let center = std::array::from_fn(|k| above[k] + within[i][k]);
+        folders[i].center = center;
         for (n, &file) in (0u32..).zip(&folders[i].files) {
             let offset = in_crowd(n);
-            let place = |k: usize| centre[k] + loose[i][k] + offset[k] * (SPACING / 0.2);
+            let place = |k: usize| center[k] + loose[i][k] + offset[k] * (SPACING / 0.2);
             at[file as usize] = [place(0), place(1), place(2), 0.0];
         }
     }
@@ -101,7 +101,7 @@ fn sort(paths: &[String]) -> Vec<Folder> {
             parent,
             folders: Vec::new(),
             files,
-            centre: [0.0; 3],
+            center: [0.0; 3],
             radius: 0.0,
         });
     }
@@ -136,7 +136,7 @@ fn pack(radii: &[f32]) -> (Vec<[f32; 3]>, f32) {
         places[i] = best.0;
         placed.push((best.0, radius));
     }
-    // Move the middle of it all to the centre.
+    // Move the middle of it all to the center.
     let volume: f32 = radii.iter().map(|r| r.powi(3)).sum();
     let middle: [f32; 3] = std::array::from_fn(|k| {
         let weighed = places.iter().zip(radii).map(|(p, r)| p[k] * r.powi(3));
@@ -212,7 +212,7 @@ mod tests {
             for &file in &folder.files {
                 let [x, y, z, _] = at[file as usize];
                 assert!(
-                    between([x, y, z], folder.centre) <= folder.radius,
+                    between([x, y, z], folder.center) <= folder.radius,
                     "{}",
                     folder.path
                 );
@@ -225,13 +225,13 @@ mod tests {
             if let Some(parent) = folder.parent {
                 assert!(parent < i);
                 let above = &folders[parent];
-                let farthest = between(folder.centre, above.centre) + folder.radius;
+                let farthest = between(folder.center, above.center) + folder.radius;
                 assert!(farthest <= above.radius * 1.001, "{}", folder.path);
             }
             for (n, &a) in folder.folders.iter().enumerate() {
                 for &b in &folder.folders[..n] {
                     let (a, b) = (&folders[a], &folders[b]);
-                    assert!(between(a.centre, b.centre) > a.radius + b.radius);
+                    assert!(between(a.center, b.center) > a.radius + b.radius);
                 }
             }
         }

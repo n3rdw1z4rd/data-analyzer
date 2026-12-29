@@ -37,8 +37,6 @@ pub(super) enum Dock {
     Right,
 }
 
-/// Room that's always left for the 3D view.
-const LEAST_VIEW: f32 = 150.0;
 /// Narrower than this, buttons go on a line below the tabs.
 const NARROW: f32 = 900.0;
 /// Room for one of the buttons that choose the side.
@@ -170,15 +168,15 @@ impl Work {
         let id = ui.scope_id().with(("dock", dock.word()));
         let button = ui.interact(area, id, egui::Sense::click());
         let is_here = self.dock == dock && !self.fills;
-        let colour = match (is_here, button.hovered()) {
+        let color = match (is_here, button.hovered()) {
             (true, _) => ui.visuals().selection.stroke.color,
             (_, true) => egui::Color32::from_gray(200),
             _ => egui::Color32::from_gray(120),
         };
         let window = egui::Rect::from_center_size(area.center(), egui::vec2(15.0, 12.0));
         let painter = ui.painter();
-        painter.rect_filled(dock.part_of(window, 0.4), 1.0, colour);
-        let line = egui::Stroke::new(1.0, colour);
+        painter.rect_filled(dock.part_of(window, 0.4), 1.0, color);
+        let line = egui::Stroke::new(1.0, color);
         painter.rect_stroke(window, 2.0, line, egui::StrokeKind::Inside);
         let what = format!("Work Panel at the {}", dock.word());
         button.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_here, &what));
@@ -216,25 +214,16 @@ impl App {
             Dock::Bottom => egui::Panel::bottom(name),
             Dock::Right => egui::Panel::right(name),
         };
-        let (length, least, usual): (f32, f32, f32) = match dock.is_beside() {
-            // Room for the tabs.
-            true => (area.width(), 500.0, area.width() / 2.0),
-            // Room for the search, the headings and a row or two.
-            false => (area.height(), 100.0, 230.0),
+        let (length, usual): (f32, f32) = match dock.is_beside() {
+            true => (area.width(), area.width() / 2.0),
+            false => (area.height(), 230.0),
         };
-        let most = (length - LEAST_VIEW).max(100.0);
         panel
             .resizable(true)
             .default_size(usual)
-            .size_range(least.min(most)..=most)
+            .size_range(0.0..=length)
             .show(ui, |ui| {
-                // Panels grow and shrink with what's in them. This one keeps the size it was
-                // given, whatever is in there.
-                let area = ui.available_rect_before_wrap();
-                ui.allocate_rect(area, egui::Sense::hover());
-                let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
-                inside.shrink_clip_rect(area);
-                self.work_contents(&mut inside);
+                any_size(ui, |ui| self.work_contents(ui));
             });
         split_in_half(ui.ctx(), id, dock);
     }
@@ -260,13 +249,23 @@ impl App {
         ui.weak("·");
         if ui
             .small_button(now)
-            .on_hover_text("Show the 4th Axis box")
+            .on_hover_text("Show the 4th Axis tool")
             .clicked()
         {
-            self.boxes.add_fourth_axis();
+            self.tools.add_fourth_axis();
             self.show_tab(Tab::Graph);
         }
     }
+}
+
+/// Panels grow and shrink with what's in them. This way they keep the size they were given,
+/// down to nothing, and cut off what doesn't fit.
+pub(super) fn any_size(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
+    let area = ui.available_rect_before_wrap();
+    ui.allocate_rect(area, egui::Sense::hover());
+    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    inside.shrink_clip_rect(area);
+    contents(&mut inside);
 }
 
 /// Double-clicking the panel's edge puts it halfway across the window.

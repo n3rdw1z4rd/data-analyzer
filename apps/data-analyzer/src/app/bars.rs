@@ -8,6 +8,9 @@ use super::words::with_commas;
 use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::LayoutJob;
 
+/// The version, and the commit it was built from.
+const VERSION: &str = env!("DA_VERSION");
+
 impl App {
     /// What's open, what's going on, and what went wrong.
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
@@ -24,7 +27,9 @@ impl App {
         }
         let mut show_problems = false;
         ui.horizontal_wrapped(|ui| {
+            ui.weak(VERSION).on_hover_text("This app's version");
             if let Some(d) = &self.dataset {
+                ui.weak("·");
                 let count = |n: usize| with_commas(n as u64);
                 let (nodes, links) = (count(d.node_count()), count(d.draw_links.len()));
                 ui.weak(format!("{nodes} nodes, {links} links"));
@@ -45,7 +50,7 @@ impl App {
             if self.unsaved.found && self.saving.is_none() {
                 ui.weak("·");
                 ui.colored_label(ui.visuals().warn_fg_color, "Unsaved changes");
-                let hint = "Saves everything in a project file: colours, filters, pins and the rest";
+                let hint = "Saves everything in a project file: colors, filters, pins and the rest";
                 if ui.small_button("Save").on_hover_text(hint).clicked() {
                     let ctx = ui.ctx().clone();
                     self.save(&ctx, false);
@@ -67,6 +72,7 @@ impl App {
                 self.stop_analysis();
             }
             if let Some(m) = &self.message {
+                ui.weak("·");
                 ui.weak(m);
             }
         });

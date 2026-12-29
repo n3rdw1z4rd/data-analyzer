@@ -14,7 +14,7 @@ use da_repo::Control;
 
 /// Pairs that are listed, at most.
 const MAX_PAIRS: usize = 100;
-/// Languages that get a box each when a folder is opened, at most.
+/// Languages that get a tool each when a folder is opened, at most.
 const MOST_LANGUAGES: usize = 4;
 
 /// Two files that change together although neither imports the other.
@@ -138,7 +138,7 @@ impl FileInfo {
         Some(self.repository.system.as_str()).filter(|system| !system.is_empty())
     }
 
-    /// Boxes that make sense for these files: their history, and each language.
+    /// Tools that make sense for these files: their history, and each language.
     pub fn offers(&self) -> Vec<Step> {
         let history = self.control.map(|c| Step::History(c.system.into()));
         let languages = self.languages.iter();
@@ -146,8 +146,8 @@ impl FileInfo {
         history.into_iter().chain(languages).collect()
     }
 
-    /// Boxes that link the files, to begin with: one for each language that links any, the
-    /// one with most first. Many languages share one box.
+    /// Tools that link the files, to begin with: one for each language that links any, the
+    /// one with most first. Many languages share one tool.
     pub fn linkers(&self, paths: &[String]) -> Vec<Linker> {
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
         for link in &self.repository.imports {
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn each_language_gets_a_box_unless_there_are_many() {
+    fn each_language_gets_a_tool_unless_there_are_many() {
         let paths = ["a.rs", "b.rs", "c.ts", "d.py", "e.go", "f.lua"].map(String::from);
         let link = |from| LinkSpan {
             ends: [from, 1],

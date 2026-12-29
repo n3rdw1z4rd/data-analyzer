@@ -8,11 +8,11 @@ use da_core::Values;
 use eframe::egui;
 
 use super::analyses::Nodes;
-use super::boxes::Pick;
 use super::finding::{Kind, Task, What};
+use super::tools::Pick;
 use super::words::with_commas;
 use super::{App, panel};
-use crate::colour::{FADED, swatch};
+use crate::color::{FADED, swatch};
 use crate::groups::Groups;
 
 /// Most communities listed in the panel.
@@ -27,7 +27,7 @@ impl App {
             ..Search::default()
         };
         let task = Task {
-            kind: Kind::Tool(Analysis::Communities),
+            kind: Kind::Analysis(Analysis::Communities),
             steps: search.steps(),
             within,
             by_itself,
@@ -78,13 +78,13 @@ impl App {
         };
         panel::tall_list(ui, "communities", |ui| {
             for group in groups.list.iter().take(MAX_LISTED) {
-                let is_chosen = self.boxes.is_picked(&pick(&group.name));
+                let is_chosen = self.tools.is_picked(&pick(&group.name));
                 let is_left = left.as_ref().is_none_or(|l| l.contains(&*group.name));
                 ui.horizontal(|ui| {
-                    if self.colouring.column == Some(groups.column) {
-                        let place = self.colouring.groups.iter().position(|g| *g == group.name);
-                        let colour = self.colouring.of_group(place.unwrap_or(usize::MAX));
-                        swatch(ui, if is_left { colour } else { FADED });
+                    if let Some(coloring) = self.paint.by_column(groups.column) {
+                        let place = coloring.groups.iter().position(|g| *g == group.name);
+                        let color = coloring.of_group(place.unwrap_or(usize::MAX));
+                        swatch(ui, if is_left { color } else { FADED });
                     }
                     let size = with_commas(group.size as u64);
                     let sure = (group.certainty * 100.0).floor();
@@ -109,7 +109,7 @@ impl App {
             }
         });
         if let Some(pick) = clicked {
-            self.boxes.pick(&pick);
+            self.tools.pick(&pick);
         }
     }
 }

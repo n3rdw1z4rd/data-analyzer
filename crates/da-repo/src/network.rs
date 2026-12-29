@@ -60,7 +60,7 @@ struct Tracker {
     /// Which file each path is now.
     now: HashMap<String, usize>,
     /// Which file each path was, for those that moved away. Work that began before
-    /// a move can still use the old name afterwards.
+    /// a move can still use the old name afterward.
     before: HashMap<String, usize>,
     files: Vec<Tracked>,
 }
@@ -228,7 +228,7 @@ fn kind_of(path: &str) -> String {
 /// The top folders alone say little where everything's in `src`, so the largest
 /// folder is split until none has too much.
 fn areas(paths: &[String]) -> Vec<String> {
-    // More than there are colours, since many are tiny.
+    // More than there are colors, since many are tiny.
     const MOST: usize = 48;
     let mut areas: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     areas.insert(String::new(), (0..paths.len()).collect());

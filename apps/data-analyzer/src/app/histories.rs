@@ -1,4 +1,4 @@
-//! Boxes that read the history of the open folder, from Git or another system.
+//! Tools that read the history of the open folder, from Git or another system.
 
 use da_analysis::filter::Step;
 use da_repo::SYSTEMS;
@@ -9,7 +9,7 @@ use super::looks::{Controls, Wish};
 use super::words::count_of;
 use crate::dataset::{Again, Dataset, Source};
 
-/// What the box for a system is called.
+/// What the tool for a system is called.
 pub(super) fn title(system: &str) -> &'static str {
     let known = SYSTEMS.iter().find(|name| **name == system);
     known.copied().unwrap_or("History")
@@ -85,17 +85,17 @@ impl Controls<'_> {
 }
 
 impl App {
-    /// Load earlier versions of what's open. For a folder, that takes a box.
+    /// Load earlier versions of what's open. For a folder, that takes a tool.
     pub(super) fn load_history(&mut self, ctx: &egui::Context) {
         let Some(d) = self.dataset.as_ref().filter(|d| can_load(d)) else {
             return;
         };
         if let Some(control) = d.files.as_ref().and_then(|f| f.control) {
             let step = Step::History(control.system.into());
-            if self.boxes.has_step(&step) {
-                self.message = Some(format!("Lead a wire into the {} box", control.system));
+            if self.tools.has_step(&step) {
+                self.message = Some(format!("Lead a wire into the {} tool", control.system));
             } else {
-                self.boxes.add_first(step);
+                self.tools.add_first(step);
             }
         } else if let Some(path) = d.in_git.clone() {
             let choice = d.table_choice();
@@ -103,7 +103,7 @@ impl App {
         }
     }
 
-    /// Read the folder again if boxes ask for its history and it isn't there, or the other
+    /// Read the folder again if tools ask for its history and it isn't there, or the other
     /// way around.
     pub(super) fn refresh_history(&mut self, ctx: &egui::Context) {
         // A wire that's being moved comes loose for a moment.

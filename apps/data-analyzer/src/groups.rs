@@ -1,5 +1,5 @@
 //! Communities that were found, kept as two columns of the network. That way they
-//! can colour nodes, go along an axis, be searched for and be saved like any
+//! can color nodes, go along an axis, be searched for and be saved like any
 //! other detail.
 
 use std::collections::BTreeMap;

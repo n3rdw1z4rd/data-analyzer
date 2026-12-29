@@ -8,8 +8,7 @@ use std::sync::Arc;
 use da_analysis::alike::{self, Field};
 use da_analysis::axes::{Axis, Part};
 use da_analysis::extract;
-use da_analysis::filter::Effect;
-use da_analysis::filter::{Filter, Placed, Show, StartColours, Step, Wire};
+use da_analysis::filter::{Appearance, ColorBy, Effect, Filter, Placed, Show, SizeBy, Step, Wire};
 use da_analysis::folders::{self, Folder};
 use da_analysis::linking::{Linker, Own, Part as LinkPart, PointsTo};
 use da_analysis::orbits;
@@ -24,17 +23,19 @@ use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
 
+use crate::app::older;
 use crate::app::values::{self, Extracted};
-use crate::colour::Colouring;
+use crate::color::Coloring;
 use crate::comparison::Compared;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
-use crate::key_nodes::{KeyNodes, top};
+use crate::key_nodes::KeyNodes;
 use crate::links::{HAS_LINKS, own_part};
 use crate::oddities::Oddities;
 use crate::pins::Pins;
 use crate::repository::FileInfo;
 use crate::rescue;
+use crate::scale::Scale;
 use crate::sources;
 use crate::versions::Versions;
 
@@ -45,29 +46,29 @@ pub const UNDIRECTED: &str = "undirected links";
 /// The busiest nodes, which get their names shown.
 const LANDMARKS: usize = 40;
 
-/// The usual boxes with room for the axes.
-fn boxes_with_axes() -> Filter {
+/// The usual tools with room for the axes.
+fn tools_with_axes() -> Filter {
+    let look = Step::Appearance(Appearance::first());
     let steps = [
-        (0.0, Step::Start(StartColours::default())),
+        (0.0, Step::Data),
         (240.0, Step::Layout),
-        (625.0, Step::Look),
+        (625.0, look),
         (1010.0, Step::Show(Show::FadeRest)),
     ];
     let wires = (1..steps.len()).map(|to| Wire {
-        output: 0,
         from: to - 1,
         to,
         input: 0,
     });
     Filter {
         wires: wires.collect(),
-        boxes: steps.map(|(x, step)| Placed::new([x, 0.0], step)).into(),
+        tools: steps.map(|(x, step)| Placed::new([x, 0.0], step)).into(),
     }
 }
 
 /// A node graph as a project would have it.
 fn as_view(filter: &Filter) -> BTreeMap<String, String> {
-    let text = toml::to_string(filter).expect("plain boxes can be written down");
+    let text = toml::to_string(filter).expect("plain tools can be written down");
     let yes = || "true".to_string();
     let view = [
         ("node graph", text),
@@ -108,8 +109,8 @@ pub enum Source {
     /// Read the folder that's open once more, with or without its history.
     // Rust: boxed, because one variant shouldn't make all of them large.
     Again(Box<Again>),
-    /// Open a project that was put aside when the app closed.
-    Rescued(PathBuf),
+    /// Go on with a session that was kept, and whether something in it wasn't saved.
+    Kept(PathBuf, bool),
 }
 
 /// The folder that's open, to be read once more.
@@ -188,6 +189,19 @@ impl Arrangement {
             Self::Orbits => "orbits",
         }
     }
+
+    /// The reverse of [`Self::word`].
+    pub fn from_word(word: &str) -> Option<Self> {
+        let all = [
+            Self::Links,
+            Self::Globe,
+            Self::Axes,
+            Self::Scattered,
+            Self::Folders,
+            Self::Orbits,
+        ];
+        all.into_iter().find(|a| a.word() == word)
+    }
 }
 
 /// How large a node is by its links.
@@ -205,13 +219,16 @@ pub struct Looks {
 
 /// How large nodes are if none has a link.
 const ALONE: f32 = 0.25;
+/// The smallest and largest size to choose for nodes, where 1 is [`ALONE`].
+pub const LEAST_SIZE: f32 = 0.1;
+pub const MOST_SIZE: f32 = 20.0;
 
 impl Looks {
     /// Takes a moment for a big network.
     pub fn new(network: &Network) -> Self {
         let nodes = 0..network.graph.node_count();
         let radii = match network.graph.links().is_empty() {
-            // There are no larger ones to stand out from, and tiny dots hardly have a colour.
+            // There are no larger ones to stand out from, and tiny dots hardly have a color.
             true => vec![ALONE; network.names.len()],
             false => nodes.clone().map(|n| radius(network, n)).collect(),
         };
@@ -261,7 +278,7 @@ pub struct Dataset {
     pub own: Arc<Own>,
     /// The same for a network with versions.
     pub own_versions: Arc<Vec<LinkSpan>>,
-    /// Which links are from which box. Those with a direction come first.
+    /// Which links are from which tool. Those with a direction come first.
     pub parts: Vec<LinkPart>,
     /// The same for all links of all versions, if there are some.
     pub(super) part_spans: Vec<std::ops::Range<usize>>,
@@ -285,9 +302,9 @@ pub struct Dataset {
     pub keys: Option<KeyNodes>,
     /// What's worth keeping, with notes.
     pub pins: Pins,
-    /// The numbers and times that boxes read out of text.
+    /// The numbers and times that tools read out of text.
     pub extracted: Extracted,
-    /// It was put aside when the app closed, and isn't saved yet.
+    /// It's from an earlier session, and something in it isn't saved yet.
     pub rescued: bool,
     /// It was open already, and only read once more.
     pub is_again: bool,
@@ -305,6 +322,8 @@ pub struct Dataset {
     lowest: Vec3,
     /// Pull apart nodes that would share a spot on the axes.
     pub spread: bool,
+    /// How far everything is stretched.
+    pub scale: Scale,
     /// Whether each node has nothing to place it by.
     pub missing: Vec<bool>,
     /// Leave out nodes without links, unless no node has any.
@@ -317,10 +336,10 @@ pub struct Dataset {
     pub needs_layout: bool,
     /// Where nodes are drawn. Hidden ones are in the middle.
     pub positions: Vec<[f32; 4]>,
-    /// The nodes' own places, for when hidden ones show again.
+    /// The nodes' own places, for when hidden ones show again. Without the scale.
     pub places: Vec<[f32; 4]>,
-    /// The column that decides the nodes' sizes, instead of their links.
-    pub size_by: Option<usize>,
+    /// What decides the nodes' sizes, each on some of them. Later ones go over earlier ones.
+    pub sizes: Vec<(SizeBy, Vec<bool>)>,
     /// The sizes and the largest nodes going by links.
     by_links: (Vec<f32>, Vec<u32>),
     /// Each node's size.
@@ -330,7 +349,7 @@ pub struct Dataset {
     /// The largest nodes, largest first.
     pub landmarks: Vec<u32>,
     /// The nodes' average place, and a radius around it that holds nearly all.
-    pub centre: Vec3,
+    pub center: Vec3,
     pub radius: f32,
 }
 
@@ -343,7 +362,9 @@ impl Dataset {
             Source::Generate(planted) => {
                 let made = planted.generate()?;
                 let positions = made.positions.clone();
-                Ok(Self::new("Random Network".into(), made.into(), positions))
+                let mut dataset = Self::new("Random Network".into(), made.into(), positions);
+                dataset.link_by_tools();
+                Ok(dataset)
             }
             Source::File(path) if path.extension().is_some_and(|e| e == PROJECT) => {
                 let Project {
@@ -366,7 +387,7 @@ impl Dataset {
                     }
                 }
                 dataset.saved_at = Some(path.clone());
-                dataset.view = view;
+                dataset.view = older::view(view);
                 dataset.restore();
                 Ok(dataset)
             }
@@ -386,7 +407,7 @@ impl Dataset {
                 let import = da_io::versions::from_git(path, choice.clone())?;
                 Self::with_history(title_of(path), import, None)
             }
-            Source::Rescued(path) => {
+            Source::Kept(path, is_unsaved) => {
                 let mut dataset = Self::load(&Source::File(path.clone()))?;
                 // As if it had never been closed.
                 dataset.saved_at = dataset.view.get(rescue::FROM).map(PathBuf::from);
@@ -396,7 +417,16 @@ impl Dataset {
                 if let Some(files) = &mut dataset.files {
                     files.set_source(dataset.view.get(rescue::FILES).map(PathBuf::from));
                 }
-                dataset.rescued = true;
+                dataset.in_git = dataset.view.get(rescue::IN_GIT).map(PathBuf::from);
+                dataset.rescued = *is_unsaved;
+                if let Some(project) = dataset.saved_at.as_ref().filter(|_| !is_unsaved) {
+                    if rescue::is_newer(project, path) {
+                        // Changed since, by another window or on another computer.
+                        return Self::load(&Source::File(project.clone()));
+                    }
+                    // If it's gone, this is all there is.
+                    dataset.rescued = !project.exists();
+                }
                 Ok(dataset)
             }
         }
@@ -409,8 +439,9 @@ impl Dataset {
         self.extracted = values::restore(self, &view);
         self.restore_point_columns();
         // Everything after this can go by the links.
+        self.scale = Scale::read(&view).unwrap_or_default();
         self.view = view;
-        self.link_by_boxes();
+        self.link_by_tools();
         let view = std::mem::take(&mut self.view);
         match view.get("arrangement").map(String::as_str) {
             // The file doesn't say who's hidden, but the columns do.
@@ -443,11 +474,6 @@ impl Dataset {
         self.pins = Pins::restore(&self.network, self.folders(), &view);
         self.oddities = Oddities::restore(&self.network, &view);
         self.layering = Layering::restore(&self.network, self.directed_links(), &view);
-        self.size_by = view.get("size by").and_then(|name| {
-            let mut columns = self.network.columns.iter();
-            columns.position(|c| c.name == *name)
-        });
-        self.resize();
         if let Some(base) = view.get("compare with").and_then(|v| v.parse().ok()) {
             self.compare_with(Some(base));
         }
@@ -478,7 +504,7 @@ impl Dataset {
         Ok(dataset)
     }
 
-    /// Made-up rows. Three of their numbers decide where they are, and a box says so.
+    /// Made-up rows. Three of their numbers decide where they are, and a tool says so.
     fn sample(sample: &Sample) -> Result<Self, String> {
         let network = sample.generate()?;
         let positions = vec![[0.0; 4]; network.names.len()];
@@ -486,8 +512,8 @@ impl Dataset {
         let along = ["float1", "float2", "float3"]
             .map(|name| dataset.read_along(&format!("column||even|{name}")));
         dataset.place_on_axes(along, dataset.places.clone());
-        dataset.view = as_view(&boxes_with_axes());
-        for (name, value) in [("names are", "id"), ("colour by", "string1")] {
+        dataset.view = as_view(&tools_with_axes());
+        for (name, value) in [("names are", "id"), ("color by", "string1")] {
             dataset.view.insert(name.into(), value.into());
         }
         Ok(dataset)
@@ -498,14 +524,14 @@ impl Dataset {
         let network = da_io::read_rows(SOLAR_SYSTEM, b',')?.network;
         let positions = vec![[0.0; 4]; network.names.len()];
         let mut dataset = Self::new("Solar System".into(), network, positions);
-        // The box that makes the links, right after the start.
+        // The tool that makes the links, right after the start.
         let mut filter = Filter::usual();
         filter.insert_first(Step::Link(Linker::PointsTo(PointsTo {
             from: "orbits".into(),
             to: String::new(),
         })));
         dataset.view = as_view(&filter);
-        dataset.link_by_boxes();
+        dataset.link_by_tools();
         dataset.place_on_orbits();
         // Lines from the Sun to every asteroid would hide everything else. Links are as
         // strong as each other, so the file's first ones are kept: planets and moons.
@@ -541,7 +567,7 @@ impl Dataset {
             ..Self::new(title_of(path), import.network, positions)
         };
         dataset.set_undirected(!import.is_directed);
-        dataset.link_by_boxes();
+        dataset.link_by_tools();
         let is_placed = dataset.place_on_globe();
         dataset.needs_layout = !is_placed && links > 0;
         if !is_placed && links == 0 {
@@ -559,7 +585,7 @@ impl Dataset {
         }
     }
 
-    /// Read the files in a folder. A box can ask for their history, which is only read right
+    /// Read the files in a folder. A tool can ask for their history, which is only read right
     /// away if there's nothing else.
     fn folder(path: &Path) -> Result<Self, String> {
         let is_bare = da_repo::control(path).is_some_and(|c| c.is_bare);
@@ -613,7 +639,11 @@ impl Dataset {
     /// Where a folder's ball is and how large, if files are arranged that way.
     pub fn ball(&self, folder: usize) -> Option<(Vec3, f32)> {
         let folder = self.shown_folders().get(folder)?;
-        Some((folder.centre.into(), folder.radius))
+        let stretch = self.stretch();
+        Some((
+            Vec3::from(folder.center) * stretch,
+            folder.radius * stretch.max_element(),
+        ))
     }
 
     /// The folders with their places, if that's how files are arranged.
@@ -641,11 +671,11 @@ impl Dataset {
         dataset.problems = problems;
         dataset.set_undirected(!is_directed);
         dataset.set_versions(history, None);
-        // Before the links, since files get other boxes for those.
+        // Before the links, since files get other tools for those.
         if let Some(repository) = repository {
             dataset.set_files(repository);
         }
-        dataset.link_by_boxes();
+        dataset.link_by_tools();
         let has_links = !dataset.network_for_places().graph.links().is_empty();
         let is_placed = dataset.place_on_globe();
         dataset.needs_layout = !is_placed && has_links;
@@ -700,7 +730,6 @@ impl Dataset {
             return;
         };
         let base = base.map(|b| b.min(versions.count() - 1));
-        let size_by = self.size_by;
         let groups = self.groups.as_ref().map(|g| g.outdated);
         let keys = self.keys.as_ref().map(|k| k.outdated);
         let odd = self.oddities.as_ref().map(|o| o.outdated);
@@ -714,19 +743,11 @@ impl Dataset {
         if let (Some(o), Some(was)) = (&mut self.oddities, odd) {
             o.outdated = was;
         }
-        self.size_by = size_by;
-        self.resize();
     }
 
     /// The comparison with another version, if there is one.
     pub fn compared(&self) -> Option<&Compared> {
         self.versions.as_ref()?.compared.as_ref()
-    }
-
-    /// Colours for what's different between two versions.
-    pub fn colouring_by_change(&self) -> Colouring {
-        self.compared()
-            .map_or_else(Colouring::default, Colouring::by_change)
     }
 
     /// The links to draw, strongest first. When comparing, those that only the other
@@ -763,9 +784,6 @@ impl Dataset {
         // What analyses added isn't in the history.
         let added = self.network.columns.iter().skip(history.columns.len());
         network.columns.extend(added.cloned());
-        // Nor is it about this version, so sizes shouldn't go by it.
-        let from_file = history.columns.len();
-        self.size_by = self.size_by.filter(|&column| column < from_file);
         self.absent = history.present(version);
         self.absent.iter_mut().for_each(|there| *there = !*there);
         let mut looks = Looks::new(&network);
@@ -806,18 +824,34 @@ impl Dataset {
         versions.map_or(&self.network, |v| &v.whole).clone()
     }
 
-    /// Colours by a column. With versions they stand for the same in each, as far as
+    /// The colors that a tool asks for. `None` if it leaves them alone, or goes by something
+    /// that isn't there.
+    pub fn coloring_by(&self, by: &ColorBy) -> Option<Coloring> {
+        match by {
+            ColorBy::Same => None,
+            ColorBy::Nothing => Some(Coloring::new(&self.network, None)),
+            ColorBy::Change => self.compared().map(Coloring::by_change),
+            ColorBy::Custom(color) => Some(Coloring::plain(&self.network, *color)),
+            ColorBy::Column(name) => {
+                let mut columns = self.network.columns.iter();
+                let column = columns.position(|c| c.name == *name)?;
+                Some(self.coloring(Some(column)))
+            }
+        }
+    }
+
+    /// Colors by a column. With versions they stand for the same in each, as far as
     /// the column isn't from an analysis.
-    pub fn colouring(&self, column: Option<usize>) -> Colouring {
+    pub fn coloring(&self, column: Option<usize>) -> Coloring {
         let mut network = &self.network;
         if let (Some(v), Some(c)) = (&self.versions, column)
             && c < v.whole.columns.len()
         {
             network = &v.whole;
         }
-        let mut colouring = Colouring::new(network, column);
-        colouring.follow(&self.network);
-        colouring
+        let mut coloring = Coloring::new(network, column);
+        coloring.follow(&self.network);
+        coloring
     }
 
     /// How many nodes there are, not counting those that other versions have.
@@ -877,6 +911,7 @@ impl Dataset {
             },
             lanes: [None, None, None],
             spread: true,
+            scale: Scale::default(),
             missing: vec![false; network.names.len()],
             hide_unlinked: false,
             unlinked: looks.unlinked,
@@ -884,13 +919,13 @@ impl Dataset {
             needs_layout: false,
             positions: Vec::new(),
             places: Vec::new(),
-            size_by: None,
+            sizes: Vec::new(),
             by_links: (looks.radii.clone(), looks.landmarks.clone()),
             radii: looks.radii,
             draw_links: looks.draw_links,
             landmarks: looks.landmarks,
             lowest: Vec3::ZERO,
-            centre: Vec3::ZERO,
+            center: Vec3::ZERO,
             radius: 1.0,
             network: Arc::new(network),
         };
@@ -915,28 +950,60 @@ impl Dataset {
         }
         self.resize();
         self.update_hidden();
-        // The centre depends on who's shown.
+        // The center depends on who's shown.
         self.move_to(self.places.clone());
     }
 
-    /// Give the nodes the sizes that `size_by` says.
+    /// Give the nodes the sizes that `sizes` says.
     pub fn resize(&mut self) {
         (self.radii, self.landmarks) = self.by_links.clone();
-        let Some(column) = self.size_by else { return };
-        let Values::Number(values) = &self.network.columns[column].values else {
-            return;
+        let mut has_columns = false;
+        for (by, within) in &self.sizes {
+            let sizes = match by {
+                SizeBy::Same => continue,
+                SizeBy::Links => self.by_links.0.clone(),
+                SizeBy::Custom(size) => {
+                    let size = if size.is_finite() { *size } else { 1.0 };
+                    vec![ALONE * size.clamp(LEAST_SIZE, MOST_SIZE); within.len()]
+                }
+                SizeBy::Column(name) => match self.sizes_by(name) {
+                    Some(sizes) => {
+                        has_columns = true;
+                        sizes
+                    }
+                    None => continue,
+                },
+            };
+            let all = self.radii.iter_mut().zip(sizes).zip(within);
+            all.filter(|(_, is_in)| **is_in)
+                .for_each(|((radius, size), _)| *radius = size);
+        }
+        if has_columns {
+            // The largest get their names shown first.
+            let mut order: Vec<u32> = (0..self.radii.len() as u32).collect();
+            let radius = |n: u32| self.radii[n as usize];
+            order.sort_by(|&a, &b| radius(b).total_cmp(&radius(a)));
+            order.truncate(LANDMARKS);
+            self.landmarks = order;
+        }
+    }
+
+    /// How large each node is by a column of numbers, if it has any above 0.
+    fn sizes_by(&self, column: &str) -> Option<Vec<f32>> {
+        let column = self.network.columns.iter().find(|c| c.name == column)?;
+        let Values::Number(values) = &column.values else {
+            return None;
         };
         let most = values.iter().flatten().copied().fold(0.0, f64::max);
         if most <= 0.0 {
-            return;
+            return None;
         }
         // The largest is as large as it would be otherwise. Unknown values and
         // those below 0 are smallest.
         let least = 0.12;
-        let range = self.radii.iter().copied().fold(1.0, f32::max) - least;
+        let range = self.by_links.0.iter().copied().fold(1.0, f32::max) - least;
         let size = |v: &Option<f64>| (v.unwrap_or(0.0).max(0.0) / most).sqrt() as f32;
-        self.radii = values.iter().map(|v| least + range * size(v)).collect();
-        self.landmarks = top(&self.network, column, LANDMARKS);
+        Some(values.iter().map(|v| least + range * size(v)).collect())
     }
 
     /// Scatter the nodes at random, for lack of anything better.
@@ -966,7 +1033,7 @@ impl Dataset {
         true
     }
 
-    /// If a box read places on Earth from text, use those again. Files don't say which
+    /// If a tool read places on Earth from text, use those again. Files don't say which
     /// columns they are.
     fn restore_point_columns(&mut self) {
         if self.coordinates.is_some() {
@@ -1116,10 +1183,31 @@ impl Dataset {
         (0.35 * (self.network.names.len() as f32).sqrt()).clamp(15.0, 400.0)
     }
 
+    /// How far places are stretched in each direction.
+    pub fn stretch(&self) -> Vec3 {
+        self.scale.stretch(self.arrangement)
+    }
+
+    /// How far a column's axis goes either side of the middle, as it's drawn.
+    pub fn half_along(&self, axis: usize) -> Option<f32> {
+        Some(self.lanes[axis].as_ref()?.half * self.stretch()[axis])
+    }
+
+    /// The line of a column's axis, as points with `pieces` between them.
+    pub fn axis_line(&self, axis: usize, pieces: i32) -> Option<impl Iterator<Item = Vec3>> {
+        let half = self.half_along(axis)?;
+        let origin = Vec3::from(self.origin());
+        Some((0..=pieces).map(move |k| {
+            let mut place = origin;
+            place[axis] = half * (2.0 * k as f32 / pieces as f32 - 1.0);
+            place
+        }))
+    }
+
     /// Where the axes meet: at zero, or as near to it as they get.
     pub fn origin(&self) -> [f32; 3] {
         std::array::from_fn(|i| match (&self.lanes[i], self.along[i]) {
-            (Some(lane), _) => lane.origin * lane.half,
+            (Some(lane), _) => lane.origin * lane.half * self.stretch()[i],
             (None, Along::Links) => self.lowest[i],
             _ => 0.0,
         })
@@ -1194,7 +1282,7 @@ impl Dataset {
     }
 
     /// Leave out nodes without links, or show them. Everyone needs new places
-    /// afterwards: hidden nodes don't keep theirs.
+    /// afterward: hidden nodes don't keep theirs.
     pub fn set_hide_unlinked(&mut self, hide: bool) {
         self.hide_unlinked = hide;
         self.update_hidden();
@@ -1232,21 +1320,29 @@ impl Dataset {
             .count()
     }
 
-    /// Give the nodes new places. Hidden ones go to the middle, out of the way of
-    /// anything that asks where they are.
+    /// Give the nodes new places, which are then stretched to the scale. Hidden ones go to
+    /// the middle, out of the way of anything that asks where they are.
     pub fn move_to(&mut self, positions: Vec<[f32; 4]>) {
         self.places.clone_from(&positions);
         self.positions = positions;
+        let stretch = self.stretch();
+        if stretch != Vec3::ONE {
+            for place in &mut self.positions {
+                for i in 0..3 {
+                    place[i] *= stretch[i];
+                }
+            }
+        }
         let at = |p: &[f32; 4]| Vec3::new(p[0], p[1], p[2]);
         let all = self.positions.iter().zip(&self.hidden);
         let shown = all.filter(|(_, hidden)| !**hidden);
         let places: Vec<Vec3> = shown.map(|(place, _)| at(place)).collect();
         let count = places.len();
-        self.centre = places.iter().sum::<Vec3>() / count.max(1) as f32;
+        self.center = places.iter().sum::<Vec3>() / count.max(1) as f32;
         let lowest = places.iter().copied().reduce(Vec3::min);
         self.lowest = lowest.unwrap_or_default();
-        let mut distances: Vec<f32> = places.iter().map(|p| self.centre.distance(*p)).collect();
-        let middle = self.centre.extend(0.0).to_array();
+        let mut distances: Vec<f32> = places.iter().map(|p| self.center.distance(*p)).collect();
+        let middle = self.center.extend(0.0).to_array();
         for (place, _) in self
             .positions
             .iter_mut()
@@ -1293,8 +1389,7 @@ impl Dataset {
             return Vec::new();
         }
         let origin = self.origin();
-        let lanes = self.lanes.iter().enumerate();
-        let lanes = lanes.filter_map(|(i, lane)| Some((i, lane.as_ref()?.half)));
+        let lanes = (0..3).filter_map(|i| Some((i, self.half_along(i)?)));
         let ends = lanes.flat_map(|(i, half)| {
             [-1.1, 1.1].map(|end| {
                 let mut place = origin;
@@ -1326,14 +1421,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_scale_moves_nodes_but_not_their_own_places() {
+        let mut d = Dataset::load(&Source::Sample(Sample::default())).unwrap();
+        let (positions, places) = (d.positions.clone(), d.places.clone());
+        let (origin, ends) = (d.origin(), d.axis_ends());
+        d.scale.lock(false);
+        d.scale.set(1, 3.0);
+        d.move_to(d.places.clone());
+        assert_eq!(d.places, places);
+        let is_stretched = |(a, b): (&[f32; 4], &[f32; 4])| b[..3] == [a[0], a[1] * 3.0, a[2]];
+        assert!(positions.iter().zip(&d.positions).all(is_stretched));
+        // The axes go along, and still meet at the same value.
+        assert_eq!(d.origin()[1], origin[1] * 3.0);
+        let along_y = |ends: &[Vec3]| ends.iter().map(|e| e.y).fold(0.0, f32::max);
+        assert!((along_y(&d.axis_ends()) - 3.0 * along_y(&ends)).abs() < 1e-3);
+    }
+
+    #[test]
     fn the_solar_system_hangs_together() {
         let d = Dataset::load(&Source::SolarSystem).unwrap();
         let network = &d.network;
         let find = |name: &str| network.names.iter().position(|n| n == name).unwrap() as u32;
         // Everything but the Sun orbits something.
         assert_eq!(d.draw_links.len(), network.names.len() - 1);
-        for (body, centre) in [("Io", "Jupiter"), ("Jupiter", "Sun"), ("Vanth", "Orcus")] {
-            let link = [find(body), find(centre)];
+        for (body, center) in [("Io", "Jupiter"), ("Jupiter", "Sun"), ("Vanth", "Orcus")] {
+            let link = [find(body), find(center)];
             assert!(network.graph.links().contains(&link), "{body}");
         }
         assert!(network.graph.outgoing(find("Sun")).is_empty());
@@ -1371,6 +1483,16 @@ mod tests {
     }
 
     #[test]
+    fn a_random_network_has_a_tool_for_its_links() {
+        let d = sample(500, 2_000, 10);
+        assert!(
+            d.view["node graph"].contains("Link = \"File\""),
+            "{:?}",
+            d.view
+        );
+    }
+
+    #[test]
     fn strongest_links_come_first() {
         let d = sample(500, 2_000, 10);
         let strongest = d.network.strength.iter().copied().fold(0.0, f32::max);
@@ -1401,8 +1523,8 @@ mod tests {
         assert_eq!(d.arrangement, Arrangement::Globe);
         assert_eq!((d.missing_count(), d.hidden[1]), (1, true));
         assert!(!d.needs_layout && d.table.is_some());
-        // The hidden one doesn't pull the centre toward the middle of the globe.
-        assert!(d.centre.length() > 29.0 && d.place(1).distance(d.centre) < 1e-3);
+        // The hidden one doesn't pull the center toward the middle of the globe.
+        assert!(d.center.length() > 29.0 && d.place(1).distance(d.center) < 1e-3);
         let links = TableChoice {
             rows: Some(Rows::Links),
             ..d.table_choice()
@@ -1539,9 +1661,13 @@ mod tests {
     fn sizes_can_come_from_a_column() {
         let mut d = towns();
         let by_links = d.radii.clone();
-        d.size_by = d.network.columns.iter().position(|c| c.name == "size");
+        d.sizes = vec![(SizeBy::Column("size".into()), vec![true; d.radii.len()])];
         d.resize();
-        let Values::Number(sizes) = &d.network.columns[d.size_by.unwrap()].values else {
+        let Values::Number(sizes) = &(d.network.columns.iter())
+            .find(|c| c.name == "size")
+            .unwrap()
+            .values
+        else {
             panic!("sizes are numbers");
         };
         let largest = d.landmarks[0] as usize;
@@ -1555,7 +1681,12 @@ mod tests {
         // Without a value it's small, but there.
         let unknown = sizes.iter().position(Option::is_none).unwrap();
         assert_eq!(d.radii[unknown], 0.12);
-        d.size_by = None;
+        // Another tool makes some of them larger, whatever came before.
+        let some = (0..d.radii.len()).map(|n| n != largest).collect();
+        d.sizes.push((SizeBy::Custom(4.0), some));
+        d.resize();
+        assert_eq!((d.radii[largest], d.radii[unknown]), (1.0, 4.0 * ALONE));
+        d.sizes.clear();
         d.resize();
         assert_eq!(d.radii, by_links);
     }
@@ -1615,7 +1746,7 @@ mod tests {
     }
 
     #[test]
-    fn links_come_back_with_the_boxes_that_make_them() {
+    fn links_come_back_with_the_tools_that_make_them() {
         let mut d = towns();
         assert!(d.draw_links.is_empty() && d.parts.is_empty());
         let places = d.positions.clone();
@@ -1628,20 +1759,20 @@ mod tests {
         let made = d.want_links(vec![Making::everyone(same_kind())]).make();
         assert_eq!(d.take_links(made), Some(false));
 
-        // The file has none of its own, and without the box there are none.
+        // The file has none of its own, and without the tool there are none.
         assert!(d.as_saved()().0.graph.links().is_empty());
         let mut filter = Filter::usual();
-        let without = saved_and_opened(&d, &as_view(&filter), "no-box");
+        let without = saved_and_opened(&d, &as_view(&filter), "no-tool");
         assert!(without.draw_links.is_empty() && without.places == d.places);
         filter.insert_first(Step::Link(same_kind()));
-        let with = saved_and_opened(&d, &as_view(&filter), "box");
+        let with = saved_and_opened(&d, &as_view(&filter), "tool");
         assert_eq!(with.network.graph.links(), d.network.graph.links());
         assert_eq!(with.places, d.places);
         assert_eq!(with.parts, d.parts);
     }
 
     #[test]
-    fn older_projects_get_boxes_for_their_links() {
+    fn older_projects_get_tools_for_their_links() {
         // The first link was in the file, and a rule made the others.
         let mut d = towns();
         d.own = Arc::new(Own {
@@ -1666,7 +1797,7 @@ mod tests {
         assert_eq!(linkers, [&Linker::File, &same_kind()]);
         assert_eq!((again.own.links.len(), again.directed_links()), (1, 1));
 
-        // The box that made them stays where it was, and gets what it went by.
+        // The tool that made them stays where it was, and gets what it went by.
         let old = "[[boxes]]\nat = [0.0, 0.0]\nstep.Start = \"Everything\"\n\
                    [[boxes]]\nat = [240.0, 0.0]\nstep.Analyze = \"Connect\"\n\
                    [[boxes]]\nat = [500.0, 0.0]\nstep.Show = \"FadeRest\"\n\
@@ -1680,7 +1811,7 @@ mod tests {
         let again = saved_and_opened(&d, &view(&old), "connect");
         assert_eq!(again.draw_links.len(), 4);
         let filter: Filter = toml::from_str(&again.view["node graph"]).unwrap();
-        let steps = filter.boxes.iter().map(|b| &b.step);
+        let steps = filter.tools.iter().map(|b| &b.step);
         let count = steps.filter(|s| matches!(s, Step::Link(_))).count();
         assert_eq!(count, 2);
 
@@ -1752,9 +1883,7 @@ mod tests {
         d.move_to(places.clone());
         assert_ne!(d.positions[2], places[2], "out of the way");
 
-        d.size_by = Some(0);
         d.go_to_version(0);
-        assert_eq!(d.size_by, None, "no column is from the files");
         assert_eq!(d.positions[..3], places[..3]);
         assert_eq!(d.hidden, [false, false, false, true]);
         assert_eq!(d.draw_links, [[0, 1], [1, 2]]);
@@ -1907,7 +2036,7 @@ mod tests {
     }
 
     #[test]
-    fn a_box_brings_in_the_history_of_a_folder() {
+    fn a_tool_brings_in_the_history_of_a_folder() {
         let folder = std::env::temp_dir().join(format!("da-again-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
@@ -1921,7 +2050,7 @@ mod tests {
         commit(&folder, "Two");
         write("new.txt", "");
 
-        // To begin with it's what's on the disk, with a box for each language.
+        // To begin with it's what's on the disk, with a tool for each language.
         let d = Dataset::load(&Source::File(folder.clone())).unwrap();
         let has = |d: &Dataset, name: &str| d.network.columns.iter().any(|c| c.name == name);
         let files = d.files.as_ref().unwrap();
@@ -1929,7 +2058,7 @@ mod tests {
         assert!(files.system().is_none() && has(&d, "last saved") && !has(&d, "commits"));
         let steps = |d: &Dataset| -> Vec<Step> {
             let filter: Filter = toml::from_str(&d.view["node graph"]).unwrap();
-            filter.boxes.into_iter().map(|b| b.step).collect()
+            filter.tools.into_iter().map(|b| b.step).collect()
         };
         let code = |name: &str| Step::Link(Linker::Code(name.into()));
         let git = Step::History("Git".into());
@@ -1941,7 +2070,7 @@ mod tests {
             [git.clone(), code("Python"), code("TypeScript")]
         );
 
-        // With the history it's what Git knows, and the boxes stay as they were.
+        // With the history it's what Git knows, and the tools stay as they were.
         let again = |d: &Dataset, with_history, arrangement: &str| {
             let mut view = d.view.clone();
             view.insert("arrangement".into(), arrangement.into());
@@ -1972,7 +2101,7 @@ mod tests {
         assert_eq!(back.node_count(), 5);
         assert!(back.files.as_ref().unwrap().system().is_none());
 
-        // Projects from before there was such a box get one for the history they have.
+        // Projects from before there was such a tool get one for the history they have.
         let earlier = BTreeMap::from([(crate::links::HAS_LINKS.into(), "true".into())]);
         let project = saved_and_opened(&old, &earlier, "history");
         assert!(steps(&project).contains(&git));

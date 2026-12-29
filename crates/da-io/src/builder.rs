@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use da_core::{Column, Graph, Network};
 
-use crate::rows_csv::{is_missing, recognise};
+use crate::rows_csv::{is_missing, recognize};
 use crate::{Import, Problems};
 
 /// Longest name for a node, in characters.
@@ -195,7 +195,7 @@ impl Builder {
                 number += 1;
             }
             columns.push(Column {
-                values: recognise(
+                values: recognize(
                     &name,
                     "node",
                     &details.cells.iter().collect(),

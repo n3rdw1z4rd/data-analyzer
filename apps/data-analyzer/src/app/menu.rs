@@ -7,6 +7,7 @@ use super::App;
 use super::analyses::Listed;
 use super::histories;
 use super::several::MAX_PINS;
+use super::unsaved::ago;
 use super::windows::Window;
 use super::work::Tab;
 use crate::dataset::{EXAMPLES, Source};
@@ -22,6 +23,9 @@ pub(super) enum Command {
     LoadHistory,
     Save,
     SaveAs,
+    /// Use a node graph from a file with the data that's open.
+    OpenGraph,
+    SaveGraph,
     Quit,
     Find,
     SearchFiles,
@@ -32,6 +36,8 @@ pub(super) enum Command {
     /// List the pins beside the node graph.
     ListPins,
     Fit,
+    /// Move through the network instead of around it.
+    Fly,
     Toggle(Switch),
     /// Show one of the tabs of the Work Panel.
     Tab(Tab),
@@ -56,13 +62,15 @@ enum Item {
     Do(Command),
     /// Files that were opened before.
     Recent,
+    /// Sessions that weren't saved before something else was opened.
+    Unsaved,
     /// What comes with the app.
     Examples,
     Line,
 }
 
 use Command as C;
-use Item::{Do, Examples, Line, Recent};
+use Item::{Do, Examples, Line, Recent, Unsaved};
 
 /// The menus from left to right, and what's in them.
 const MENUS: &[(&str, &[Item])] = &[
@@ -72,10 +80,14 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::Open),
             Do(C::OpenFolder),
             Recent,
+            Unsaved,
             Do(C::LoadHistory),
             Line,
             Do(C::Save),
             Do(C::SaveAs),
+            Line,
+            Do(C::OpenGraph),
+            Do(C::SaveGraph),
             Line,
             Do(C::Show(Window::Sample)),
             Examples,
@@ -101,6 +113,7 @@ const MENUS: &[(&str, &[Item])] = &[
         "View",
         &[
             Do(C::Fit),
+            Do(C::Fly),
             Do(C::Toggle(Switch::Orbit)),
             Do(C::Toggle(Switch::FrameSelection)),
             Line,
@@ -125,6 +138,8 @@ impl Command {
             C::LoadHistory => "Load Its History",
             C::Save => "Save",
             C::SaveAs => "Save As…",
+            C::OpenGraph => "Open Node Graph…",
+            C::SaveGraph => "Save Node Graph…",
             C::Quit => "Quit",
             C::Find => "Find",
             C::SearchFiles => "Search Inside Files",
@@ -134,6 +149,7 @@ impl Command {
             C::CopyPins => "Copy Pins and Notes",
             C::ListPins => "Pins and Notes",
             C::Fit => "Fit",
+            C::Fly => "Fly",
             C::Toggle(switch) => match switch {
                 Switch::Selection => "Selection Card",
                 Switch::Work => "Work Panel",
@@ -172,11 +188,12 @@ impl Command {
         }
     }
 
-    /// What it says on the right of the menu. Two keys work only while nothing is
+    /// What it says on the right of the menu. Three of them work only while nothing is
     /// being typed, so the 3D view looks after those.
-    fn keys(self, ctx: &egui::Context) -> String {
+    pub(super) fn keys(self, ctx: &egui::Context) -> String {
         match self {
             C::Fit => "F".into(),
+            C::Fly => ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT, Key::F)),
             C::ClearSelection => "Esc".into(),
             _ => self
                 .shortcut()
@@ -191,6 +208,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut chosen = None;
         let mut reopen = None;
+        let mut go_on = None;
         let mut example = None;
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, items) in MENUS {
@@ -203,6 +221,7 @@ impl App {
                                 ui.separator();
                             }
                             Recent => self.recent_menu(ui, &mut reopen),
+                            Unsaved => self.unsaved_menu(ui, &mut go_on),
                             Examples => {
                                 ui.add_enabled_ui(!self.busy(), |ui| {
                                     ui.menu_button("Examples", |ui| {
@@ -229,6 +248,9 @@ impl App {
         }
         if let Some(path) = reopen {
             self.load(&ctx, Source::File(path));
+        }
+        if let Some(file) = go_on {
+            self.load(&ctx, Source::Kept(file, true));
         }
         if let Some(source) = example {
             self.load(&ctx, source);
@@ -274,6 +296,29 @@ impl App {
         });
     }
 
+    /// Unsaved sessions that were set aside, latest first. Only there if there are any.
+    fn unsaved_menu(&self, ui: &mut egui::Ui, go_on: &mut Option<std::path::PathBuf>) {
+        let ours = self.session.ours.as_ref().map(|k| &k.file);
+        let others = self.session.aside.iter();
+        let others = others.filter(|a| Some(&a.file) != ours && a.file.exists());
+        let others: Vec<_> = others.collect();
+        if others.is_empty() {
+            return;
+        }
+        ui.add_enabled_ui(!self.busy(), |ui| {
+            ui.menu_button("Unsaved Sessions", |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                for aside in others {
+                    let when = aside.at.map_or(String::new(), ago);
+                    let line = egui::Button::new(&aside.title).shortcut_text(when);
+                    if ui.add(line).clicked() {
+                        *go_on = Some(aside.file.clone());
+                    }
+                }
+            });
+        });
+    }
+
     fn is_on(&self, switch: Switch) -> bool {
         match switch {
             Switch::Selection => self.card.shown,
@@ -286,7 +331,7 @@ impl App {
     }
 
     /// Whether a command makes sense now, or why it doesn't.
-    fn can(&self, command: Command) -> Result<(), &'static str> {
+    pub(super) fn can(&self, command: Command) -> Result<(), &'static str> {
         // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`, which `?`
         // can then return early from.
         let need = |yes: bool, or: &'static str| yes.then_some(()).ok_or(or);
@@ -321,7 +366,7 @@ impl App {
             C::CopyPins => need(!d.pins.list().is_empty(), "There are no pins")?,
             _ => {}
         }
-        let changes = [C::LoadHistory, C::Save, C::SaveAs];
+        let changes = [C::LoadHistory, C::Save, C::SaveAs, C::OpenGraph];
         need(
             !changes.contains(&command) || !self.busy(),
             "Wait until the file is open or saved",
@@ -336,7 +381,9 @@ impl App {
             C::LoadHistory => self.load_history(ctx),
             C::Save => self.save(ctx, false),
             C::SaveAs => self.save(ctx, true),
-            // Asks about unsaved pins first.
+            C::OpenGraph => self.choose_graph(),
+            C::SaveGraph => self.save_graph(),
+            // Keeps the session first.
             C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             C::Tab(tab) => self.show_tab(tab),
             C::Find => {
@@ -346,7 +393,7 @@ impl App {
                 }
             }
             C::SearchFiles => {
-                self.boxes.start_search();
+                self.tools.start_search();
                 self.show_tab(Tab::Graph);
             }
             C::ClearSelection => self.clear_selection(),
@@ -369,6 +416,7 @@ impl App {
                 }
             }
             C::Fit => self.fit(),
+            C::Fly => self.take_off(ctx),
             C::Toggle(switch) => {
                 let on = match switch {
                     Switch::Selection => &mut self.card.shown,

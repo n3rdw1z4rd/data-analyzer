@@ -2,15 +2,18 @@
 //!
 //! - `arrange`: where nodes go, and when they show.
 //! - `bars`: how things look, and what's going on.
-//! - `boxes`: the node graph, which filters nodes.
+//! - `tools`: the node graph, which filters nodes.
 //! - `cube`: the cube in the 3D view, to look from another side.
 //! - `files`: a repository's files, their folders and commits.
 //! - `matching`: connecting nodes with similar details.
 //! - `menu`: the menus, and every command in them.
 //! - `navigate`: where the camera looks.
-//! - `panel`: what's in some of the tools, and the selected node.
-//! - `linkers`: boxes that make links.
-//! - `start`: the box that everything begins with.
+//! - `panel`: what's in some of the analyses, and the selected node.
+//! - `flight`: flying through the network.
+//! - `graphs`: node graphs in files of their own.
+//! - `linkers`: tools that make links.
+//! - `scaling`: stretching everything out.
+//! - `start`: the tool that everything begins with.
 //! - `view`: the 3D view.
 //! - `work`: the Work Panel, with the node graph and the table.
 
@@ -18,7 +21,6 @@ mod analyses;
 mod arrange;
 mod bars;
 
-mod boxes;
 mod card;
 mod communities;
 mod compare;
@@ -27,7 +29,9 @@ mod cube;
 mod details;
 mod files;
 mod finding;
+mod flight;
 mod fourth;
+mod graphs;
 mod histories;
 mod keys;
 mod layers;
@@ -41,10 +45,12 @@ mod odd;
 pub mod older;
 mod panel;
 mod pins;
+mod scaling;
 mod searching;
 mod several;
-mod start;
+mod source;
 mod tidy;
+mod tools;
 mod unsaved;
 pub mod values;
 mod versions;
@@ -53,10 +59,11 @@ mod windows;
 mod words;
 mod work;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use da_analysis::filter::{ColorBy, SizeBy};
 use da_core::generate::Planted;
 use da_core::sample::Sample;
 use da_render::{FrameInput, MARKED, NetworkRenderer, NodeStyle, OrbitCamera, Settings};
@@ -64,7 +71,7 @@ use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
 
 use crate::bench::Bench;
-use crate::colour::{Colouring, FADED, best_column};
+use crate::color::{FADED, Paint, best_column};
 use crate::dataset::{Arrangement, Dataset, PROJECT, Source, UNDIRECTED};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
@@ -72,7 +79,7 @@ use crate::key_nodes::Measure;
 use crate::pins::Spot;
 use crate::recent::Recent;
 use crate::repository::{Container, Hidden};
-use crate::rescue;
+use crate::rescue::Kept;
 use crate::sources;
 use crate::table::Table;
 use crate::timeline::Timeline;
@@ -97,8 +104,8 @@ pub struct App {
     unsaved: unsaved::Unsaved,
     /// What waits for an answer about unsaved pins.
     leaving: Option<unsaved::Leaving>,
-    /// Pins were put aside last time, and wait for an answer.
-    offering: bool,
+    /// What's kept between starts.
+    session: unsaved::Session,
     layout: Option<LayoutJob>,
     /// The last thing that went wrong.
     error: Option<String>,
@@ -107,20 +114,21 @@ pub struct App {
 
     dataset: Option<Dataset>,
     table: Option<Table>,
-    colouring: Colouring,
+    /// The colors that tools give to nodes.
+    paint: Paint,
     /// The column used as time, if one is.
     timeline: Option<Timeline>,
     /// Which details connect the selected node to others.
     matching: matching::Matching,
     /// Links for everyone, being worked out.
     linking: linkers::Linking,
-    /// The folder couldn't be read with or without its history, as boxes ask for.
+    /// The folder couldn't be read with or without its history, as tools ask for.
     history_refused: bool,
     /// An analysis going on in the background.
     finding: finding::Finding,
-    /// The tools in the node graph, and which nodes each works on.
+    /// The analyses in the node graph, and which nodes each works on.
     analyses: analyses::Analyses,
-    /// The files, for boxes that look inside them.
+    /// The files, for tools that look inside them.
     searching: searching::Searching,
     /// How fine the communities to look for are.
     communities_detail: f64,
@@ -128,8 +136,8 @@ pub struct App {
     key_list: keys::List,
     /// Which list of differences is shown.
     compare_list: compare::List,
-    /// The column nodes were coloured by before comparing versions.
-    colour_before: Option<usize>,
+    /// What decided the colors before comparing versions.
+    color_before: Option<ColorBy>,
     /// The column whose groups to compare with for odd ones, if one was chosen.
     odd_by: Option<usize>,
     /// Which list of odd ones is showing.
@@ -167,9 +175,11 @@ pub struct App {
     /// Which nodes nothing covers, and where their names are.
     sight: view::Sight,
     work: work::Work,
-    boxes: boxes::Boxes,
-    /// The legend shows every colour, not only the main ones.
-    legend_open: bool,
+    tools: tools::Tools,
+    /// A node graph from a file, until all it asks for is there.
+    graph_opening: Option<graphs::Opening>,
+    /// The tools whose legend shows every color, not only the main ones.
+    legends_open: HashSet<egui_snarl::NodeId>,
     card: card::Card,
     /// The small window that's open.
     window: Option<windows::Window>,
@@ -187,14 +197,18 @@ pub struct App {
     /// The eye distance and view size `detail` last searched at.
     searched_at: (f32, [u32; 2]),
     turning: bool,
+    /// Going on while flying.
+    flight: Option<flight::Flight>,
     vsync: bool,
     selected: Option<u32>,
     /// Nodes selected together, instead of a single one.
     several: several::Several,
     /// Look at the selection once no more is being added to it.
     look_later: bool,
-    /// Where dragging a box around nodes began, while that's going on.
-    boxing: Option<egui::Pos2>,
+    /// When scrolling last changed the scale, and along which axis.
+    scaled: Option<(Instant, usize)>,
+    /// Where dragging a rectangle around nodes began, while that's going on.
+    area: Option<egui::Pos2>,
     /// The selected folder, if one is selected instead of a node.
     container: Option<Container>,
     hovered: Option<u32>,
@@ -220,12 +234,12 @@ pub struct App {
 const NAMES_ARE: &str = "names are";
 
 impl App {
-    /// Open with a file or a generated network, and measure drawing speed if
+    /// Open files or something made up, or else the last session. Measure drawing speed if
     /// asked.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         mut files: Vec<PathBuf>,
-        sample: Sample,
+        sample: Option<Sample>,
         planted: Option<Planted>,
         bench: bool,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
@@ -252,21 +266,20 @@ impl App {
             ),
             gpu,
             renderer,
-            sample: sample.clone(),
+            sample: sample.clone().unwrap_or_default(),
             loading: None,
             opening: None,
             recent: Recent::load(),
             saving: None,
             unsaved: unsaved::Unsaved::default(),
             leaving: None,
-            // A measurement has nobody to answer.
-            offering: !bench && rescue::file().is_some_and(|f| f.exists()),
+            session: unsaved::Session::default(),
             layout: None,
             error: None,
             message: None,
             dataset: None,
             table: None,
-            colouring: Colouring::default(),
+            paint: Paint::default(),
             timeline: None,
             matching: matching::Matching::default(),
             linking: linkers::Linking::default(),
@@ -277,7 +290,7 @@ impl App {
             communities_detail: 1.0,
             key_list: keys::List::Nodes(Measure::Paths),
             compare_list: compare::List::default(),
-            colour_before: None,
+            color_before: None,
             odd_by: None,
             odd_list: odd::List::Links,
             links_reversed: false,
@@ -298,8 +311,9 @@ impl App {
             show_names: true,
             sight: view::Sight::default(),
             work: work::Work::load(!bench),
-            boxes: boxes::Boxes::default(),
-            legend_open: false,
+            tools: tools::Tools::default(),
+            graph_opening: None,
+            legends_open: HashSet::new(),
             card: card::Card::default(),
             window: None,
             menu_open: false,
@@ -310,11 +324,13 @@ impl App {
             wanted: None,
             searched_at: (0.0, [0, 0]),
             turning: false,
+            flight: None,
             vsync: true,
             selected: None,
             several: several::Several::default(),
             look_later: false,
-            boxing: None,
+            area: None,
+            scaled: None,
             container: None,
             hovered_folder: None,
             hovered: None,
@@ -328,12 +344,22 @@ impl App {
             quit_after_bench: bench,
             report: None,
         };
-        let source = match files.len() {
-            0 => planted.map_or(Source::Sample(sample), Source::Generate),
-            1 => Source::File(files.remove(0)),
-            _ => Source::Versions(files),
+        let wanted = match files.len() {
+            0 => planted.map(Source::Generate).or(sample.map(Source::Sample)),
+            1 => Some(Source::File(files.remove(0))),
+            _ => Some(Source::Versions(files)),
         };
+        let is_wanted = wanted.is_some();
+        let source = wanted
+            .or_else(Self::last_session)
+            .unwrap_or_else(|| Source::Sample(Sample::default()));
         app.start_loading(&cc.egui_ctx, source);
+        if !bench {
+            if is_wanted {
+                app.set_session_aside();
+            }
+            app.list_sessions();
+        }
         Ok(app)
     }
 
@@ -355,9 +381,14 @@ impl App {
             }
             _ => None,
         };
+        self.session.opening = match &source {
+            Source::Kept(path, _) => Some(path.clone()),
+            _ => None,
+        };
         self.loading = Some(Job::start(ctx, move || {
             Dataset::load(&source).map_err(|e| match &source {
-                Source::File(path) | Source::Table(path, _) | Source::Rescued(path) => {
+                Source::Kept(..) => format!("Can't open that session: {e}"),
+                Source::File(path) | Source::Table(path, _) => {
                     format!("Can't open {}: {e}", path.display())
                 }
                 Source::Repository(path) => {
@@ -381,6 +412,9 @@ impl App {
     fn open(&mut self, ctx: &egui::Context, mut paths: Vec<PathBuf>) {
         match paths.len() {
             0 => {}
+            1 if paths[0].extension().is_some_and(|e| e == graphs::GRAPH) => {
+                self.open_graph(&paths[0]);
+            }
             1 => self.load(ctx, Source::File(paths.remove(0))),
             _ => self.load(ctx, Source::Versions(paths)),
         }
@@ -466,12 +500,11 @@ impl App {
                 put("selected folder", d.folders()[c.folder].path.clone());
             }
             d.pins.save(&d.network, d.folders(), &mut put);
-            self.boxes.save(&mut put);
+            self.tools.save(&mut put);
             if let Some(v) = &d.versions {
                 put("version", v.now.to_string());
                 if let Some(c) = &v.compared {
                     put("compare with", c.base.to_string());
-                    put("colour by change", self.colouring.by_change.to_string());
                 }
             }
             if let Some(groups) = &d.groups {
@@ -486,9 +519,6 @@ impl App {
             if let Some(layering) = &d.layering {
                 layering.save(&d.network, &mut put);
             }
-            if let Some(column) = d.size_by {
-                put("size by", d.network.columns[column].name.clone());
-            }
             self.matching.save(&mut put);
             values::save(&d.extracted, &mut put);
             if let Some(table) = self.table.as_ref().filter(|t| t.names_title != "name") {
@@ -497,6 +527,7 @@ impl App {
             put(UNDIRECTED, d.own.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
             put("arrangement", d.arrangement.word().into());
+            d.scale.save(&mut put);
             if d.arrangement == Arrangement::Axes {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
                     put(name, d.write_along(along));
@@ -509,12 +540,8 @@ impl App {
                 put("time width", t.width.to_string());
                 put("time builds up", t.building.to_string());
             }
-            let column = match self.colouring.by_change {
-                true => self.colour_before,
-                false => self.colouring.column,
-            };
-            if let Some(c) = column {
-                put("colour by", d.network.columns[c].name.clone());
+            if let Some(ColorBy::Column(name)) = &self.color_before {
+                put("color by", name.clone());
             }
         }
         view
@@ -532,9 +559,9 @@ impl App {
         s.link_opacity = number("link opacity", 0.0, 1.0).unwrap_or(s.link_opacity);
         s.link_width = number("link width", 0.5, 4.0).unwrap_or(s.link_width);
         s.node_scale = number("node size", 0.2, 5.0).unwrap_or(s.node_scale);
-        let ticked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
-        self.show_names = ticked("names", self.show_names);
-        self.auto_frame = ticked("frame selection", self.auto_frame);
+        let checked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
+        self.show_names = checked("names", self.show_names);
+        self.auto_frame = checked("frame selection", self.auto_frame);
         if let Some(camera) = view.get("camera").and_then(|text| read_camera(text)) {
             self.camera = camera;
             self.glide = None;
@@ -555,7 +582,7 @@ impl App {
             }
             t.go_to(number("time at").unwrap_or(t.at));
             t.building = view.get("time builds up").is_none_or(|v| v != "false");
-            self.recolour();
+            self.recolor();
         }
         self.matching.restore(view);
         let selected = view.get("selected").and_then(|name| {
@@ -583,8 +610,20 @@ impl App {
         if let Some(result) = self.loading.as_ref().and_then(Job::poll) {
             self.loading = None;
             let opening = self.opening.take();
-            match (result.and_then(|d| self.show(ctx, d)), opening) {
-                (Err(e), _) => self.error = Some(e),
+            let kept = self.session.opening.take();
+            let result = result.and_then(|d| {
+                let is_again = d.is_again;
+                self.show(ctx, d)?;
+                if !is_again {
+                    self.session.ours = kept.clone().map(Kept::new);
+                }
+                Ok(())
+            });
+            match (result, opening) {
+                (Err(e), _) => match kept.filter(|_| self.dataset.is_none()) {
+                    Some(file) => self.give_up_on_session(ctx, &file, &e),
+                    None => self.error = Some(e),
+                },
                 // A measurement isn't somebody's work to come back to.
                 (Ok(()), Some(path)) if !self.quit_after_bench => self.recent.add(&path),
                 _ => {}
@@ -632,17 +671,8 @@ impl App {
 
     /// Replace what's in the window with another network.
     fn show(&mut self, ctx: &egui::Context, dataset: Dataset) -> Result<(), String> {
-        let colour_by = dataset
-            .view
-            .get("colour by")
-            .and_then(|name| dataset.network.columns.iter().position(|c| c.name == *name))
-            .or_else(|| best_column(&dataset.network, &dataset.summaries));
-        self.colour_before = colour_by;
-        let is_plain = (dataset.view.get("colour by change")).is_some_and(|v| v == "false");
-        let colouring = match dataset.compared() {
-            Some(_) if !is_plain => dataset.colouring_by_change(),
-            _ => dataset.colouring(colour_by),
-        };
+        // Until the tools are worked out, before anything is drawn.
+        self.paint = Paint::default();
         let mut table = Table::new(&dataset.network, !dataset.has_direction());
         table.absent.clone_from(&dataset.absent);
         if let Some(title) = dataset.view.get(NAMES_ARE) {
@@ -652,7 +682,7 @@ impl App {
         self.renderer.set_network(
             &self.gpu.device,
             &dataset.positions,
-            &styles(&dataset, &colouring, &table, None, &[]),
+            &styles(&dataset, &self.paint, &table, None, &[]),
             &dataset.links_to_draw(),
         )?;
         // Replacing a running layout also stops it.
@@ -665,9 +695,8 @@ impl App {
                 false,
             ));
         } else if dataset.arrangement == Arrangement::Globe {
-            self.camera.face(dataset.centre);
+            self.camera.face(dataset.center);
         }
-        self.colouring = colouring;
         self.table = Some(table);
         self.timeline = None;
         self.moving = None;
@@ -676,7 +705,7 @@ impl App {
         self.selected = None;
         self.several = several::Several::default();
         self.look_later = false;
-        self.boxing = None;
+        self.area = None;
         self.container = None;
         self.hovered = None;
         self.hovered_folder = None;
@@ -686,13 +715,16 @@ impl App {
         let view = dataset.view.clone();
         self.matching = matching::Matching::new(&dataset);
         if !dataset.is_again {
-            self.boxes = boxes::Boxes::restore(&view);
+            self.tools = tools::Tools::restore(&view);
+            self.graph_opening = None;
+            self.legends_open.clear();
+            self.dress(&dataset);
             self.history_refused = false;
             if dataset.files.is_some() {
-                self.boxes.have_folders(&view);
+                self.tools.have_folders(&view);
             }
         }
-        self.boxes.offers = dataset.files.as_ref().map_or(Vec::new(), |f| f.offers());
+        self.tools.offers = dataset.files.as_ref().map_or(Vec::new(), |f| f.offers());
         self.linking = linkers::Linking::default();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
@@ -704,9 +736,9 @@ impl App {
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
         if dataset.several_versions().is_some() {
             // That's where to go through them.
-            self.boxes.add_fourth_axis();
-            self.boxes.make_room(&da_analysis::filter::Step::FourthAxis);
-            self.boxes.settle();
+            self.tools.add_fourth_axis();
+            self.tools.make_room(&da_analysis::filter::Step::FourthAxis);
+            self.tools.settle();
         }
         let is_again = dataset.is_again;
         self.dataset = Some(dataset);
@@ -718,12 +750,43 @@ impl App {
         Ok(())
     }
 
-    /// Give the nodes their colours again, after a search or another choice of
+    /// Have tools say how nodes look, for data and projects that don't have such tools.
+    fn dress(&mut self, dataset: &Dataset) {
+        let view = &dataset.view;
+        let named = |setting: &str| {
+            let name = view.get(setting)?;
+            let mut columns = dataset.network.columns.iter();
+            columns.any(|c| c.name == *name).then(|| name.clone())
+        };
+        let by_name = named("color by").map(ColorBy::Column);
+        let is_compared = dataset.compared().is_some();
+        if view.contains_key(tools::HAS_APPEARANCE) {
+            self.color_before = by_name.filter(|_| is_compared);
+            return;
+        }
+        let best = || {
+            let column = best_column(&dataset.network, &dataset.summaries)?;
+            Some(ColorBy::Column(
+                dataset.network.columns[column].name.clone(),
+            ))
+        };
+        let color = by_name.or_else(best).unwrap_or(ColorBy::Nothing);
+        self.color_before = is_compared.then(|| color.clone());
+        let is_plain = view.get("color by change").is_some_and(|v| v == "false");
+        let color = match is_compared && !is_plain {
+            true => ColorBy::Change,
+            false => color,
+        };
+        let size = named("size by").map_or(SizeBy::Links, SizeBy::Column);
+        self.tools.dress(color, size);
+    }
+
+    /// Give the nodes their colors again, after a search or another choice of
     /// column.
-    fn recolour(&mut self) {
+    fn recolor(&mut self) {
         if let (Some(d), Some(table)) = (&self.dataset, &self.table) {
             let time = self.timeline.as_ref();
-            let styles = styles(d, &self.colouring, table, time, &self.several.nodes);
+            let styles = styles(d, &self.paint, table, time, &self.several.nodes);
             self.renderer.restyle_nodes(&self.gpu.queue, &styles);
             self.stale = true;
         }
@@ -736,16 +799,16 @@ impl App {
         self.choose(node.map(Spot::Node));
     }
 
-    /// Whether a node keeps its colour: neither a search nor the node graph leaves it
+    /// Whether a node keeps its color: neither a search nor the node graph leaves it
     /// out.
     fn stands_out(&self, node: u32) -> bool {
         self.table.as_ref().is_none_or(|t| t.finds(node))
     }
 
-    /// The colour a node has now.
-    fn colour_of(&self, node: u32) -> [u8; 3] {
+    /// The color a node has now.
+    fn color_of(&self, node: u32) -> [u8; 3] {
         match (&self.dataset, &self.table) {
-            (Some(d), Some(table)) => colour_of(d, &self.colouring, table, node),
+            (Some(_), Some(table)) => color_of(&self.paint, table, node),
             _ => FADED,
         }
     }
@@ -774,7 +837,7 @@ impl App {
             self.free = card::Free::default();
             self.camera.aside = 0.0;
             self.camera
-                .frame(dataset.centre, dataset.radius, self.aspect);
+                .frame(dataset.center, dataset.radius, self.aspect);
             self.camera.distance *= stage.distance;
             return;
         }
@@ -799,7 +862,7 @@ impl App {
 
     /// Open files dropped on the window, and act on keyboard shortcuts.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.busy() || self.leaving.is_some() || self.offering {
+        if self.busy() || self.leaving.is_some() {
             return;
         }
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -825,13 +888,13 @@ impl App {
             one => one,
         };
         // Only nodes that aren't faded have a row.
-        let colouring = &self.colouring;
-        let colour_of = |node: u32| given_colour(d, colouring, node);
-        let events = table.show(ui, &d.network, selected, &about, colour_of, |ui, more| {
+        let paint = &self.paint;
+        let color_of = |node: u32| paint.of(node);
+        let events = table.show(ui, &d.network, selected, &about, color_of, |ui, more| {
             work.bar(ui, more);
         });
         if events.search_changed {
-            self.recolour();
+            self.recolor();
         }
         if let Some(node) = events.go_to {
             self.go_to(node);
@@ -846,32 +909,26 @@ impl App {
     }
 }
 
-/// A node's colour, unless a search or the node graph fades it.
-fn colour_of(dataset: &Dataset, colouring: &Colouring, table: &Table, node: u32) -> [u8; 3] {
+/// A node's color, unless a search or the node graph fades it.
+fn color_of(paint: &Paint, table: &Table, node: u32) -> [u8; 3] {
     match table.finds(node) {
-        true => given_colour(dataset, colouring, node),
+        true => paint.of(node),
         false => FADED,
     }
 }
 
-/// The colour a box gives a node, or else the one that the legend explains.
-fn given_colour(dataset: &Dataset, colouring: &Colouring, node: u32) -> [u8; 3] {
-    let given = dataset.effect.colours.get(node as usize).copied().flatten();
-    given.unwrap_or_else(|| colouring.of(node))
-}
-
-/// How each node looks: its size, its colour unless a search fades it, and a mark if
+/// How each node looks: its size, its color unless a search fades it, and a mark if
 /// it's one of `several` that are selected, which are in order.
 fn styles(
     dataset: &Dataset,
-    colouring: &Colouring,
+    paint: &Paint,
     table: &Table,
     timeline: Option<&Timeline>,
     several: &[u32],
 ) -> Vec<NodeStyle> {
     let is_shown = |node: u32| dataset.is_shown(node) && timeline.is_none_or(|t| t.shows(node));
     let style = |(node, &radius)| {
-        let [r, g, b] = colour_of(dataset, colouring, table, node);
+        let [r, g, b] = color_of(paint, table, node);
         let alpha = match is_shown(node) {
             // No opacity hides it, and its links with it.
             false => 0,
@@ -914,6 +971,10 @@ fn monospaced() -> egui::FontDefinitions {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.take_flight_input(input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
@@ -924,7 +985,7 @@ impl eframe::App for App {
         }
         self.frames_ms.push_back(dt * 1e3);
 
-        self.guard_closing(&ctx);
+        self.keep_when_closing(&ctx);
         self.receive(&ctx);
         self.receive_links(&ctx);
         self.receive_finding(&ctx);
@@ -949,12 +1010,13 @@ impl eframe::App for App {
         }
         let played = self.timeline.as_mut().is_some_and(|t| t.step(dt.min(0.1)));
         if played {
-            self.recolour();
+            self.recolor();
         }
         let playing = self.step_versions(&ctx, dt.min(0.1));
         if self.step_moving() || played || playing {
             ctx.request_repaint();
         }
+        self.step_flight(&ctx, dt.min(0.05));
         // The first frame after a pause is no reason to skip ahead.
         if self.step_glide(dt.min(0.05)) {
             ctx.request_repaint();
@@ -962,7 +1024,7 @@ impl eframe::App for App {
 
         self.update_searches(&ctx);
         self.update_values(&ctx);
-        self.update_boxes();
+        self.update_tools();
         self.refresh_history(&ctx);
         self.refresh_links(&ctx);
         self.refresh_analyses(&ctx);
@@ -1007,7 +1069,6 @@ impl eframe::App for App {
             self.report = None;
         }
         self.ask_to_save(&ctx);
-        self.offer_rescued(&ctx);
         if self.turning || self.bench.is_some() {
             ctx.request_repaint();
         }
@@ -1015,7 +1076,9 @@ impl eframe::App for App {
 
     /// On a Mac, Command+Q gets here without the window being asked to close.
     fn on_exit(&mut self) {
-        self.rescue_changes();
+        if let Err(e) = self.keep_session() {
+            eprintln!("{e}");
+        }
     }
 }
 

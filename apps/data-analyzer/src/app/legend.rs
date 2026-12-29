@@ -1,68 +1,74 @@
-//! What the colours mean, in the box that decides them.
+//! What the colors mean, in the tool that decides them.
 
-use da_analysis::filter::Effect;
+use std::collections::HashMap;
+
 use eframe::egui;
+use egui_snarl::NodeId;
 
 use super::App;
 use super::looks::Controls;
-use crate::colour::FADED;
+use crate::color::{Coloring, FADED};
+use crate::dataset::Dataset;
 
-/// Colours in the legend before it's opened.
-const FEW_COLOURS: usize = 6;
+/// Colors in the legend before it's opened.
+const FEW_COLORS: usize = 6;
+/// And once it is. A tool with hundreds would be too tall to use.
+const MANY_COLORS: usize = 60;
 /// Longer names are cut off in the legend.
 const MAX_LEGEND: usize = 24;
 /// How wide the names may go before the next line.
 const WIDTH: f32 = 310.0;
 
-/// A name, and its colour.
+/// A name, and its color.
 pub(super) type Entry = (String, [u8; 3]);
 
 impl App {
-    /// What each colour stands for. Those of which a filter leaves nothing are faded and
-    /// come last.
-    pub(super) fn legend_entries(&self) -> Vec<(String, [u8; 3])> {
-        let colouring = &self.colouring;
-        let mut entries: Vec<(String, [u8; 3])> = (colouring.groups.iter())
-            .enumerate()
-            .map(|(i, group)| (group.clone(), colouring.of_group(i)))
-            .collect();
-        if colouring.others {
-            let rest = match colouring.by_change {
-                true => "the same",
-                false => "others",
-            };
-            entries.push((rest.into(), colouring.of_group(colouring.groups.len())));
-        }
+    /// What each color stands for, for each tool that decides some. Those of which a filter
+    /// leaves nothing are faded and come last.
+    pub(super) fn legends(&self) -> HashMap<NodeId, Vec<Entry>> {
         let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
-            return entries;
+            return HashMap::new();
         };
-        if !table.is_searching() && d.effect == Effect::default() {
-            return entries;
-        }
-        // Which of them can still be seen, and colours that the node graph gave.
-        let mut is_left = vec![false; entries.len()];
-        let mut given: Vec<[u8; 3]> = Vec::new();
+        let mut found: Vec<Found> = self.paint.layers.iter().map(Found::new).collect();
         for node in 0..d.network.graph.node_count() {
+            let Some(layer) = self.paint.layer_of(node) else {
+                continue;
+            };
+            let group = self.paint.layers[layer].group_of(node);
+            let found = &mut found[layer];
+            if let Some(is_there) = found.is_there.get_mut(group) {
+                *is_there = true;
+            }
             if !d.is_shown(node) || !table.finds(node) {
                 continue;
             }
-            match d.effect.colours.get(node as usize).copied().flatten() {
-                Some(colour) if given.contains(&colour) => {}
-                Some(colour) => given.push(colour),
-                None => {
-                    if let Some(is_left) = is_left.get_mut(colouring.group_of(node)) {
-                        *is_left = true;
-                    }
-                }
+            if let Some(is_left) = found.is_left.get_mut(group) {
+                *is_left = true;
             }
         }
+        let layers = self.tools.painted.iter().zip(&self.paint.layers).zip(found);
+        let legends = layers.map(|((&id, coloring), found)| (id, self.legend(coloring, found)));
+        legends.collect()
+    }
+
+    /// The legend of one tool.
+    fn legend(&self, coloring: &Coloring, found: Found) -> Vec<Entry> {
+        let mut left: Vec<Entry> = Vec::new();
         let mut faded = Vec::new();
-        let mut left = Vec::new();
-        left.extend(given.into_iter().map(|c| (self.boxes.colour_name(c), c)));
-        for ((name, colour), is_left) in entries.into_iter().zip(is_left) {
-            match is_left {
-                true => left.push((name, colour)),
-                false => faded.push((name, FADED)),
+        let rest = match coloring.by_change {
+            true => "the same",
+            false => "others",
+        };
+        let names = coloring.groups.iter().map(String::as_str);
+        let names = names.chain(coloring.others.then_some(rest));
+        for (i, name) in names.enumerate() {
+            // With versions, others may have it. Leaving it out would make tools change
+            // their size all the time.
+            let is_kept = found.is_there[i] || self.dataset.as_ref().is_some_and(has_versions);
+            match found.is_left[i] {
+                true => left.push((name.into(), coloring.of_group(i))),
+                false if is_kept => faded.push((name.into(), FADED)),
+                false => {}
             }
         }
         left.extend(faded);
@@ -70,40 +76,70 @@ impl App {
     }
 }
 
-impl Controls<'_> {
-    /// What the colours mean. Shows the main ones until it's opened.
-    pub fn legend(&mut self, ui: &mut egui::Ui) {
-        if self.legend.is_empty() {
-            return;
+fn has_versions(d: &Dataset) -> bool {
+    d.versions.is_some()
+}
+
+/// Which colors of a tool there are among its nodes.
+struct Found {
+    is_there: Vec<bool>,
+    /// Those that a filter leaves something of.
+    is_left: Vec<bool>,
+}
+
+impl Found {
+    fn new(coloring: &Coloring) -> Self {
+        // One more for those without a color of their own.
+        let none = vec![false; coloring.groups.len() + 1];
+        Self {
+            is_there: none.clone(),
+            is_left: none,
         }
+    }
+}
+
+impl Controls<'_> {
+    /// What the colors of a tool mean. Shows the main ones until it's opened.
+    pub fn legend(&mut self, ui: &mut egui::Ui, node: NodeId) {
+        let Some(legend) = self.legends.get(&node).filter(|l| !l.is_empty()) else {
+            return;
+        };
         ui.set_max_width(WIDTH);
-        let shown = match self.legend_open {
-            true => self.legend.len(),
-            false => FEW_COLOURS,
+        let is_open = self.legends_open.contains(&node);
+        let shown = match is_open {
+            true => MANY_COLORS,
+            false => FEW_COLORS,
         };
         ui.horizontal_wrapped(|ui| {
-            for (name, colour) in self.legend.iter().take(shown) {
+            for (name, color) in legend.iter().take(shown) {
                 let mut short: String = name.chars().take(MAX_LEGEND).collect();
                 if short.len() < name.len() {
                     short.push('…');
                 }
-                ui.label(entry(ui, *colour, &short)).on_hover_text(name);
+                ui.label(entry(ui, *color, &short)).on_hover_text(name);
+            }
+            let left_out = legend.len().saturating_sub(shown);
+            if is_open && left_out > 0 {
+                ui.weak(format!("and {left_out} more"));
             }
         });
-        let more = self.legend.len().saturating_sub(FEW_COLOURS);
+        let more = legend.len().saturating_sub(FEW_COLORS);
         if more > 0 {
-            let word = match self.legend_open {
+            let word = match is_open {
                 true => "Less".to_string(),
                 false => format!("{more} more"),
             };
             if ui.small_button(word).clicked() {
-                self.legend_open = !self.legend_open;
+                match is_open {
+                    true => self.legends_open.remove(&node),
+                    false => self.legends_open.insert(node),
+                };
             }
         }
     }
 }
 
-/// A coloured dot and a name, as one piece of text so that a line can't break
+/// A colored dot and a name, as one piece of text so that a line can't break
 /// between them.
 fn entry(ui: &egui::Ui, [r, g, b]: [u8; 3], name: &str) -> egui::text::LayoutJob {
     let font = egui::TextStyle::Body.resolve(ui.style());

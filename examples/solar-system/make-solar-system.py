@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-AU = 149_597_870.7  # Kilometres.
+AU = 149_597_870.7  # Kilometers.
 EPOCH = 2_461_200.5  # 9 June 2026, the day that all angles are for.
 UNIX = 2_440_587.5  # The start of 1970, on the same scale of days.
 

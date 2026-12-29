@@ -4,7 +4,7 @@ use da_analysis::layers::Toward;
 use da_core::time;
 use eframe::egui;
 
-use super::boxes::Pick;
+use super::tools::Pick;
 use super::words::with_commas;
 use super::{App, panel};
 use crate::pins::Spot;
@@ -42,7 +42,7 @@ impl App {
         self.scan();
         if had_several {
             // Their rings are part of how nodes look.
-            self.recolour();
+            self.recolor();
         }
     }
 
@@ -130,19 +130,19 @@ impl App {
         }
         ui.horizontal_wrapped(|ui| {
             for (word, pick, hint) in picks {
-                let is_on = self.boxes.is_picked(&pick);
+                let is_on = self.tools.is_picked(&pick);
                 if ui
                     .selectable_label(is_on, word)
                     .on_hover_text(hint)
                     .clicked()
                 {
-                    self.boxes.pick(&pick);
+                    self.tools.pick(&pick);
                 }
             }
         });
     }
 
-    /// Everything about the selected folder, with links to its neighbours.
+    /// Everything about the selected folder, with links to its neighbors.
     pub(super) fn folder_section(&mut self, ui: &mut egui::Ui) {
         if let Some(c) = &self.container {
             self.pins_on(ui, Spot::Folder(c.folder));

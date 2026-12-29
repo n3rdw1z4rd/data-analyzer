@@ -1,4 +1,4 @@
-//! The box for the fourth axis: going through time, or from version to version.
+//! The tool for the fourth axis: going through time, or from version to version.
 
 use da_core::Values;
 use eframe::egui;
@@ -10,7 +10,7 @@ use crate::dataset::Dataset;
 use crate::timeline::Timeline;
 use crate::versions::Versions;
 
-/// How wide the bars are, and with them the box.
+/// How wide the bars are, and with them the tool.
 const WIDTH: f32 = 420.0;
 /// How high the bars are.
 const HEIGHT: f32 = 48.0;
@@ -45,7 +45,7 @@ impl Controls<'_> {
         }
         let is_text = |values: &Values| matches!(values, Values::Text(_));
         if d.network.columns.iter().all(|c| is_text(&c.values)) {
-            ui.weak("There are no dates or numbers. To Time reads dates in text.");
+            ui.weak("There are no dates or numbers. A Table tool reads dates in text.");
         }
         self.earlier(ui);
     }
@@ -81,8 +81,8 @@ impl Controls<'_> {
         ui.horizontal(|ui| {
             let mut compares = base.is_some();
             let hint = "Shows what's different. Shift-click the bars to choose which.";
-            let tick = ui.checkbox(&mut compares, "Compare with");
-            if tick.on_hover_text(hint).changed() {
+            let check = ui.checkbox(&mut compares, "Compare with");
+            if check.on_hover_text(hint).changed() {
                 // From the start, or from here on if this is the start.
                 base = compares.then(|| if v.now == 0 { v.count() - 1 } else { 0 });
             }
@@ -134,17 +134,17 @@ impl Controls<'_> {
                 egui::pos2(left, rect.top()),
                 egui::pos2(left + (width - 1.0).max(1.0), rect.bottom()),
             );
-            let mut colour = ui.visuals().widgets.inactive.bg_fill;
+            let mut color = ui.visuals().widgets.inactive.bg_fill;
             if base == Some(i) {
                 painter.rect_filled(column, 0.0, ui.visuals().selection.bg_fill);
             }
             if i == now {
                 painter.rect_filled(column, 0.0, egui::Color32::from_gray(70));
-                colour = egui::Color32::WHITE;
+                color = egui::Color32::WHITE;
             }
             let mut bar = column;
             *bar.top_mut() = rect.bottom() - height * (rect.height() - 4.0);
-            painter.rect_filled(bar, 0.0, colour);
+            painter.rect_filled(bar, 0.0, color);
         }
     }
 }
@@ -222,7 +222,7 @@ fn time_track(ui: &mut egui::Ui, t: &mut Timeline) {
     for (i, &height) in t.bars.iter().enumerate() {
         let (left, right) = (i as f32 / count, (i + 1) as f32 / count);
         let is_now = right > start && left <= end;
-        let colour = match is_now {
+        let color = match is_now {
             true => ui.visuals().selection.bg_fill,
             false => ui.visuals().widgets.inactive.bg_fill,
         };
@@ -231,7 +231,7 @@ fn time_track(ui: &mut egui::Ui, t: &mut Timeline) {
             egui::pos2(x(left), top),
             egui::pos2(x(right) - 1.0, rect.bottom()),
         );
-        painter.rect_filled(bar, 0.0, colour);
+        painter.rect_filled(bar, 0.0, color);
     }
     let line = egui::Stroke::new(2.0, egui::Color32::WHITE);
     painter.vline(x(end).min(rect.right() - 1.0), rect.y_range(), line);

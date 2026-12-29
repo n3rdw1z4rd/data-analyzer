@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn bell_is_centred_and_bounded() {
+    fn bell_is_centered_and_bounded() {
         let mut rng = Pcg32::new(3, 4);
         let v: Vec<f32> = (0..20_000).map(|_| rng.bell()).collect();
         let mean = v.iter().sum::<f32>() / v.len() as f32;

@@ -1,5 +1,5 @@
-//! Searching inside files, for boxes in the node graph. The files are read once, in the
-//! background, as soon as there's a box for it. Then every search is quick enough to
+//! Searching inside files, for tools in the node graph. The files are read once, in the
+//! background, as soon as there's a tool for it. Then every search is quick enough to
 //! follow what's being typed.
 
 use std::collections::HashMap;
@@ -51,7 +51,7 @@ struct Looking {
     stop: Arc<AtomicBool>,
 }
 
-// Nobody is waiting any more, so don't keep the processor busy.
+// Nobody is waiting anymore, so don't keep the processor busy.
 impl Drop for Reading {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -91,7 +91,7 @@ pub(super) struct Searching {
     found: HashMap<Search, Result<Found, String>>,
     /// The same, the way the filter wants it.
     answers: Arc<HashMap<Search, Outcome>>,
-    /// What the boxes ask, and since when.
+    /// What the tools ask, and since when.
     questions: Vec<Search>,
     since: Option<Instant>,
     shown: Option<Shown>,
@@ -192,9 +192,9 @@ impl App {
             }
         }
 
-        let boxes = self.boxes.searches();
+        let tools = self.tools.searches();
         let mut questions: Vec<Search> = Vec::new();
-        for question in boxes.iter().filter_map(|search| search.question()) {
+        for question in tools.iter().filter_map(|search| search.question()) {
             if !questions.contains(&question) {
                 questions.push(question);
             }
@@ -204,7 +204,7 @@ impl App {
             (s.questions, s.since) = (questions, Some(Instant::now()));
             s.answer(nodes);
         }
-        let Some(files) = d.files.as_ref().filter(|_| !boxes.is_empty()) else {
+        let Some(files) = d.files.as_ref().filter(|_| !tools.is_empty()) else {
             return;
         };
         let Some(texts) = s.texts.clone() else {
@@ -270,22 +270,22 @@ impl App {
         }
         if let Some(files) = &mut d.files {
             files.set_source(Some(folder));
-            self.boxes.offers = files.offers();
+            self.tools.offers = files.offers();
         }
         self.history_refused = false;
         self.searching = Searching::default();
     }
 
-    /// Every line that a box found, in the files that it passes on.
+    /// Every line that a tool found, in the files that it passes on.
     pub(super) fn lines_found(&mut self, ui: &mut egui::Ui, node: NodeId) {
-        let search = self.boxes.search_in(node).cloned();
+        let search = self.tools.search_in(node).cloned();
         let title = search.as_ref().map_or("Search", |s| s.text.as_str());
         if super::panel::closing_title(ui, title, "Close this list") {
             self.analyses.listed = None;
         }
         let question = search.filter(|s| !s.not).and_then(|s| s.question());
         let (Some(question), Some(d), Some(passed)) =
-            (question, &self.dataset, self.boxes.passed(node))
+            (question, &self.dataset, self.tools.passed(node))
         else {
             ui.weak("There are no lines to show.");
             return;
@@ -380,7 +380,7 @@ impl Shown {
 fn highlighted(ui: &egui::Ui, line: &Line) -> egui::text::LayoutJob {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let visuals = ui.visuals();
-    let format = |colour| egui::TextFormat::simple(font.clone(), colour);
+    let format = |color| egui::TextFormat::simple(font.clone(), color);
     let mut job = egui::text::LayoutJob::default();
     let number = format!("{:>5}  ", line.number);
     job.append(&number, 0.0, format(visuals.weak_text_color()));

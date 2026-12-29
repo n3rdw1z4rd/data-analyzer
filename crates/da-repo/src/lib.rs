@@ -251,7 +251,7 @@ fn first_line(message: &str) -> String {
     message.trim().lines().next().unwrap_or("").to_string()
 }
 
-/// A place for files that are needed for a moment. It's removed afterwards.
+/// A place for files that are needed for a moment. It's removed afterward.
 struct Scratch(PathBuf);
 
 impl Scratch {

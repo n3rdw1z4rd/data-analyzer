@@ -2,7 +2,7 @@
 //!
 //! 80,000 nodes make over three billion pairs, too many to compare. So nodes are
 //! first sorted into groups that could match at all: by equal words, by
-//! neighbouring numbers, or by squares of a grid on the Earth.
+//! neighboring numbers, or by squares of a grid on the Earth.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
@@ -103,7 +103,7 @@ fn find_pairs(
     let bits: Vec<Vec<f32>> = ready.iter().map(Ready::bits).collect();
     let score = |[a, b]: [u32; 2]| {
         let matching = ready.iter().zip(&bits).filter(|(r, _)| r.is_match(a, b));
-        // The two can have different numbers of neighbours, so take the middle.
+        // The two can have different numbers of neighbors, so take the middle.
         matching
             .map(|(_, bits)| (bits[a as usize] + bits[b as usize]) / 2.0)
             .sum()
@@ -117,7 +117,7 @@ enum Ready {
     Same(Vec<u32>),
     /// Values match if they're at most this far apart.
     Near(Vec<Option<f64>>, f64),
-    /// Places match if they're at most this many kilometres apart.
+    /// Places match if they're at most this many kilometers apart.
     Place(Vec<Option<Spot>>, f64),
 }
 
@@ -260,7 +260,7 @@ fn is_near(a: f64, b: f64, within: f64) -> bool {
 }
 
 /// How far apart places can be in a straight line through a ball of radius 1,
-/// when they're this many kilometres apart on Earth, with a little slack.
+/// when they're this many kilometers apart on Earth, with a little slack.
 fn reach(within: f64) -> f64 {
     let angle = (within / EARTH / 2.0).min(std::f64::consts::FRAC_PI_2);
     2.0 * angle.sin() * (1.0 + 1e-9) + 1e-9
@@ -388,7 +388,7 @@ impl Grid {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// How many pairs are in the same square or in neighbouring ones.
+    /// How many pairs are in the same square or in neighboring ones.
     fn count(&self) -> u64 {
         let pairs = |(square, nodes): (&(u32, [i32; 3]), &Vec<u32>)| {
             let n = nodes.len() as u64;
@@ -567,7 +567,7 @@ mod tests {
             field(Source::Column(0), Unit::Words, 0.0),
             field(Source::Column(1), Unit::Number, 1.5),
             field(Source::Column(2), Unit::Seconds, 3_600.0),
-            field(place, Unit::Kilometres, 200.0),
+            field(place, Unit::Kilometers, 200.0),
         ];
         (network, fields)
     }
@@ -636,7 +636,7 @@ mod tests {
         let strength = &linked.network.strength;
         assert!((strength[rare] - 11f32.log2()).abs() < 1e-5);
         assert!(strength[0] < 0.2);
-        // Numbers count their neighbours on both sides.
+        // Numbers count their neighbors on both sides.
         let near = Ready::Near([0.0, 1.0, 2.0, 9.0].map(Some).to_vec(), 1.0);
         let expected = [2.0, 3.0, 2.0, 1.0].map(|n: f32| (4.0 / n).log2());
         assert_eq!(near.bits(), expected);
@@ -675,7 +675,7 @@ mod tests {
         };
         let word = field(Source::Column(0), Unit::Words, 0.0);
         let near = |within| field(Source::Column(1), Unit::Number, within);
-        let place = field(place, Unit::Kilometres, 1.0);
+        let place = field(place, Unit::Kilometers, 1.0);
         let refused = |f: &[Field], all| find_pairs(&network, f, all).unwrap_err();
         let everyone = n as u64 * (n as u64 - 1) / 2;
         assert_eq!(refused(&[word], true), TooMany::Links(everyone));

@@ -1,5 +1,5 @@
-//! Makes the links that boxes of the node graph ask for. No network has links but those,
-//! so there's always a box that says where a link is from.
+//! Makes the links that tools of the node graph ask for. No network has links but those,
+//! so there's always a tool that says where a link is from.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -73,14 +73,14 @@ pub struct Making {
 /// The two ends of a link, and its strength.
 pub type Link = ([u32; 2], f32);
 
-/// The links from one box.
+/// The links from one tool.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     /// What was asked for.
     pub making: Making,
     /// Where they are among all links.
     pub links: Range<usize>,
-    /// How many weren't made, because a box before had linked the same two.
+    /// How many weren't made, because a tool before had linked the same two.
     pub skipped: usize,
     /// Rows that point to something that isn't there.
     pub lost: usize,
@@ -88,12 +88,12 @@ pub struct Part {
     pub problem: Option<String>,
 }
 
-/// Links from several boxes, those with a direction first.
+/// Links from several tools, those with a direction first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Linked<L> {
     /// The links.
     pub links: Vec<L>,
-    /// Which are from which box.
+    /// Which are from which tool.
     pub parts: Vec<Part>,
 }
 
@@ -187,7 +187,7 @@ pub fn link(network: &Network, own: &Own, fields: &[Field], makings: &[Making]) 
     for making in in_order(makings, own.undirected) {
         let mut part = part(making, all.links.len());
         let mut add = |links: &mut Vec<Link>, ends: [u32; 2], strength| {
-            // A file can say something twice, but two boxes shouldn't.
+            // A file can say something twice, but two tools shouldn't.
             if known.contains(&ends) {
                 part.skipped += 1;
             } else {
@@ -247,7 +247,7 @@ pub fn link_versions(
             (Linker::Imports | Linker::Code(_) | Linker::Together, None) => {
                 Err("Only for a repository or folder")
             }
-            (Linker::File, Some(_)) => Err("Files are linked by other boxes"),
+            (Linker::File, Some(_)) => Err("Files are linked by other tools"),
             _ => Err("Not in a network with versions"),
         };
         match found {
@@ -481,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn boxes_work_side_by_side() {
+    fn tools_work_side_by_side() {
         let own = Own {
             links: vec![[1, 0], [3, 2]],
             strength: vec![2.0, 5.0],
@@ -493,7 +493,7 @@ mod tests {
             Making::everyone(Linker::File),
         ];
         let made = run(&own, &makings);
-        // Those with a direction first, and no two boxes link the same two.
+        // Those with a direction first, and no two tools link the same two.
         assert_eq!(ends(&made), [[1, 0], [2, 0], [3, 2], [0, 3], [1, 3]]);
         let parts: Vec<_> = made
             .parts
@@ -558,7 +558,7 @@ mod tests {
         let ends: Vec<_> = made.links.iter().map(|l| l.ends).collect();
         assert_eq!(ends, [[0, 1], [1, 2], [0, 2]]);
         assert_eq!(made.parts[1].links, 2..3);
-        // One language at a time. What two boxes have in common is there once.
+        // One language at a time. What two tools have in common is there once.
         let makings = [
             Linker::Code("Rust".into()),
             Linker::Imports,

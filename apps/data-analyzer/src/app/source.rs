@@ -1,6 +1,5 @@
-//! The box that everything begins with: what's open, and how it was read.
+//! The tool that everything begins with: what's open, and how it was read.
 
-use da_analysis::filter::Start;
 use da_io::{Rows, TableChoice};
 use eframe::egui;
 
@@ -10,21 +9,12 @@ use super::panel;
 use crate::dataset::{Arrangement, Source};
 use crate::pins::Spot;
 
-/// How wide the box is, so that a long title doesn't stretch it.
+/// How wide the tool is, so that a long title doesn't stretch it.
 const WIDTH: f32 = 210.0;
-
-/// What one of the outputs is called.
-pub(super) fn name_of(start: Start) -> &'static str {
-    match start {
-        Start::Everything => "Everything",
-        Start::Selection => "Selection",
-        Start::Pins => "Pins",
-    }
-}
 
 impl Controls<'_> {
     /// What's open, and what can be changed about it.
-    pub fn start(&mut self, ui: &mut egui::Ui) {
+    pub fn source(&mut self, ui: &mut egui::Ui) {
         let d = self.dataset;
         ui.set_max_width(WIDTH);
         let title = egui::RichText::new(&d.title).strong();

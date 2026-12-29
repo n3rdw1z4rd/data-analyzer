@@ -1,6 +1,6 @@
 //! Finds what a file imports, includes or uses, by looking for the lines that say
 //! so. That's much less than understanding the language, but it works for code that
-//! doesn't compile, and for languages nobody has tools for any more.
+//! doesn't compile, and for languages nobody has tools for anymore.
 
 use std::sync::LazyLock;
 

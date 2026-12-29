@@ -4,6 +4,11 @@ use glam::{EulerRot, Mat4, Quat, Vec2, Vec3, Vec4};
 
 /// Radians per point of mouse travel.
 const ORBIT_SPEED: f32 = 0.005;
+/// The same for looking around.
+const LOOK_SPEED: f32 = 0.0025;
+/// The distance to the focus stays between these.
+const CLOSEST: f32 = 0.01;
+const FARTHEST: f32 = 1.0e7;
 /// Pitch stops just short of straight up or down.
 const MAX_PITCH: f32 = 1.54;
 /// Vertical field of view, in radians.
@@ -57,6 +62,30 @@ impl OrbitCamera {
         self.pitch = (self.pitch - delta.y * ORBIT_SPEED).clamp(-MAX_PITCH, MAX_PITCH);
     }
 
+    /// The way it looks.
+    pub fn forward(&self) -> Vec3 {
+        self.rotation() * Vec3::NEG_Z
+    }
+
+    /// The way to the right of the view.
+    pub fn right(&self) -> Vec3 {
+        self.rotation() * Vec3::X
+    }
+
+    /// Look around from where the eye is, by a mouse movement.
+    pub fn look(&mut self, delta: Vec2) {
+        let eye = self.eye();
+        self.orbit(delta * LOOK_SPEED / ORBIT_SPEED);
+        self.focus = eye + self.forward() * self.distance;
+    }
+
+    /// Orbit a point this far ahead, without moving the eye.
+    pub fn reach_to(&mut self, distance: f32) {
+        let eye = self.eye();
+        self.distance = distance.clamp(CLOSEST, FARTHEST);
+        self.focus = eye + self.forward() * self.distance;
+    }
+
     /// Drag the network with the pointer. `view_height` is in the same units as
     /// `delta`, so what's at the focus stays under the pointer.
     pub fn pan(&mut self, delta: Vec2, view_height: f32) {
@@ -68,13 +97,13 @@ impl OrbitCamera {
     /// Move closer (`factor` above 1) or farther away.
     pub fn zoom(&mut self, factor: f32) {
         if factor.is_finite() && factor > 0.0 {
-            self.distance = (self.distance / factor).clamp(0.01, 1.0e7);
+            self.distance = (self.distance / factor).clamp(CLOSEST, FARTHEST);
         }
     }
 
     /// Show all of a sphere.
-    pub fn frame(&mut self, centre: Vec3, radius: f32, aspect: f32) {
-        self.focus = centre;
+    pub fn frame(&mut self, center: Vec3, radius: f32, aspect: f32) {
+        self.focus = center;
         // The narrower direction decides.
         let half = ((FOV_Y / 2.0).tan() * aspect.min(1.0)).atan();
         self.distance = (radius.max(0.01) / half.sin()) * 1.05;
@@ -124,7 +153,7 @@ impl OrbitCamera {
         (camera.yaw, camera.pitch)
     }
 
-    /// Turn toward a yaw and pitch the short way round, as smoothly as [`Self::approach`].
+    /// Turn toward a yaw and pitch the short way around, as smoothly as [`Self::approach`].
     /// Returns whether it has arrived.
     pub fn turn(&mut self, yaw: f32, pitch: f32, dt: f32) -> bool {
         use std::f32::consts::{PI, TAU};
@@ -218,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn the_focus_is_centred() {
+    fn the_focus_is_centered() {
         let c = OrbitCamera {
             focus: Vec3::new(3.0, -2.0, 9.0),
             ..Default::default()
@@ -259,10 +288,10 @@ mod tests {
             ..Default::default()
         };
         let size = Vec2::new(400.0, 200.0);
-        let (centre, scale) = c.to_screen(Vec3::ZERO, size).unwrap();
-        assert!((centre - Vec2::new(200.0, 100.0)).length() < 1e-3);
+        let (center, scale) = c.to_screen(Vec3::ZERO, size).unwrap();
+        assert!((center - Vec2::new(200.0, 100.0)).length() < 1e-3);
         let (up_right, _) = c.to_screen(Vec3::new(1.0, 2.0, 0.0), size).unwrap();
-        assert!((up_right - centre - Vec2::new(scale, -2.0 * scale)).length() < 1e-2);
+        assert!((up_right - center - Vec2::new(scale, -2.0 * scale)).length() < 1e-2);
         assert_eq!(c.to_screen(Vec3::Z * 11.0, size), None, "behind the eye");
     }
 
@@ -274,6 +303,20 @@ mod tests {
         c.pan(Vec2::new(80.0, 40.0), 800.0);
         let p = project(&c, start, 1.0);
         assert!((p.x - 0.2).abs() < 1e-3 && (p.y + 0.1).abs() < 1e-3, "{p}");
+    }
+
+    #[test]
+    fn looking_around_leaves_the_eye_where_it_is() {
+        let mut c = OrbitCamera::default();
+        let eye = c.eye();
+        let right = c.right();
+        c.look(Vec2::new(200.0, 0.0));
+        assert!((c.eye() - eye).length() < 1e-3);
+        assert!(c.forward().dot(right) > 0.3, "it turns to the right");
+        let forward = c.forward();
+        c.reach_to(7.0);
+        assert!((c.eye() - eye).length() < 1e-3 && c.distance == 7.0);
+        assert!((c.focus - eye - forward * 7.0).length() < 1e-3);
     }
 
     #[test]

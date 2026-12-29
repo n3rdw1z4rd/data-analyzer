@@ -1,7 +1,7 @@
 //! Puts bodies where their orbits say, around whatever each of them orbits.
 //!
 //! Directions are real, but distances aren't: space is so empty that nothing could be
-//! seen. Those from the centre go by their square root, and those of moons are stretched
+//! seen. Those from the center go by their square root, and those of moons are stretched
 //! far more, just enough to see them around their planet.
 
 use da_core::{Network, Values};
@@ -10,7 +10,7 @@ use crate::place::{GOLDEN_ANGLE, Places};
 
 /// How far out something at the Earth's distance from the Sun is.
 const EARTH: f64 = 12.0;
-/// Kilometres in an astronomical unit, the Earth's distance from the Sun.
+/// Kilometers in an astronomical unit, the Earth's distance from the Sun.
 const UNIT: f64 = 149_597_870.7;
 
 /// What the columns that describe orbits are called: the distance, and then angles in
@@ -49,11 +49,11 @@ pub fn around(network: &Network, directed: usize) -> Option<Places> {
     let distance = column(DISTANCE)?;
     let angles = [ECCENTRICITY, INCLINATION, NODE, PERIAPSIS, ANOMALY].map(column);
     let count = network.names.len();
-    let mut centre: Vec<Option<u32>> = vec![None; count];
+    let mut center: Vec<Option<u32>> = vec![None; count];
     let mut children: Vec<Vec<u32>> = vec![Vec::new(); count];
     for &[body, around] in network.graph.links().iter().take(directed) {
-        if body != around && centre[body as usize].is_none() {
-            centre[body as usize] = Some(around);
+        if body != around && center[body as usize].is_none() {
+            center[body as usize] = Some(around);
             children[around as usize].push(body);
         }
     }
@@ -64,7 +64,7 @@ pub fn around(network: &Network, directed: usize) -> Option<Places> {
     };
     // From the middle outwards. Bodies that orbit each other in a circle are never
     // reached, so they stay missing.
-    let is_middle = |n: &u32| centre[*n as usize].is_none();
+    let is_middle = |n: &u32| center[*n as usize].is_none();
     let mut open: Vec<(u32, u32)> = (0..count as u32)
         .filter(is_middle)
         .map(|n| (n, 0))

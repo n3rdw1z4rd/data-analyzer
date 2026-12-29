@@ -1,4 +1,4 @@
-//! Tools as boxes in the node graph: what each looks for among the nodes wired into it,
+//! Analyses as tools in the node graph: what each looks for among the nodes wired into it,
 //! what it found, and when it has to look again.
 
 use std::collections::{HashMap, HashSet};
@@ -10,33 +10,33 @@ use eframe::egui;
 use egui_snarl::NodeId;
 
 use super::App;
-use super::boxes::Pick;
 use super::details;
 use super::looks::{Controls, Wish};
+use super::tools::Pick;
 use super::words::with_commas;
 use crate::dataset::Dataset;
 use crate::key_nodes::Measure;
 
 /// An analysis that took no longer than this is done again by itself when needed.
 const QUICK: Duration = Duration::from_millis(400);
-/// How many results a box shows. The rest are in the list beside the graph.
-const MOST_IN_BOX: usize = 3;
-/// Longest name in a box.
+/// How many results a tool shows. The rest are in the list beside the graph.
+const MOST_IN_TOOL: usize = 3;
+/// Longest name in a tool.
 const LONGEST: usize = 28;
 
 /// The nodes that an analysis works on. `None` for all of them.
 pub(super) type Nodes = Option<Vec<bool>>;
 
-/// What's known about the tools, besides what they found.
+/// What's known about the analyses, besides what they found.
 #[derive(Default)]
 pub(super) struct Analyses {
-    /// The nodes wired into each tool's box, for boxes that are there and can work.
+    /// The nodes wired into each analysis's tool, for tools that are there and can work.
     pub wired: HashMap<Analysis, Nodes>,
     /// The nodes that each looked at last.
     pub made_for: HashMap<Analysis, Nodes>,
     /// Those that took no time to speak of.
     quick: HashSet<Analysis>,
-    /// Do this one as soon as its box is ready.
+    /// Do this one as soon as its tool is ready.
     next: Option<Analysis>,
     /// Arrange nodes in layers once those are found.
     pub wants_layers: bool,
@@ -71,12 +71,12 @@ pub(super) enum Listed {
     Pins,
     /// What looked wrong in the file.
     Problems,
-    Tool(Analysis),
-    /// The lines that a box found in files.
+    Analysis(Analysis),
+    /// The lines that a tool found in files.
     Search(NodeId),
 }
 
-/// The settings of the tools, for their boxes to change.
+/// The settings of the analyses, for their tools to change.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Choices {
     /// How many communities to look for: more, smaller ones if it's higher.
@@ -87,7 +87,7 @@ pub(super) struct Choices {
     reversed: bool,
 }
 
-/// What a box says about its tool.
+/// What a tool says about its analysis.
 pub(super) struct Summary {
     /// Whether it can work with this network, or why not.
     can: Result<(), &'static str>,
@@ -109,17 +109,17 @@ struct Line {
     click: Wish,
 }
 
-/// What a tool is called.
+/// What an analysis is called.
 pub(super) fn title(analysis: Analysis) -> &'static str {
     match analysis {
         Analysis::Communities => "Communities",
         Analysis::KeyNodes => "Key Nodes",
-        Analysis::Odd => "Odd Ones Out",
+        Analysis::Odd => "Anomalies",
         Analysis::Dependencies => "Dependencies",
     }
 }
 
-/// What a tool does.
+/// What an analysis does.
 pub(super) fn hint(analysis: Analysis) -> &'static str {
     match analysis {
         Analysis::Communities => "Groups of nodes with more links between them than chance gives",
@@ -129,7 +129,7 @@ pub(super) fn hint(analysis: Analysis) -> &'static str {
     }
 }
 
-/// Whether a tool can work with a network, or why not.
+/// Whether an analysis can work with a network, or why not.
 fn suits(analysis: Analysis, d: &Dataset, has_groups: bool) -> Result<(), &'static str> {
     let (can, or) = match analysis {
         Analysis::Dependencies => (d.directed_links() > 0, "Needs links with a direction"),
@@ -141,7 +141,7 @@ fn suits(analysis: Analysis, d: &Dataset, has_groups: bool) -> Result<(), &'stat
 }
 
 impl Dataset {
-    /// Whether a tool found something that no longer holds. `None` if it hasn't looked.
+    /// Whether an analysis found something that no longer holds. `None` if it hasn't looked.
     pub fn is_outdated(&self, analysis: Analysis) -> Option<bool> {
         match analysis {
             Analysis::Communities => self.groups.as_ref().map(|g| g.outdated),
@@ -151,7 +151,7 @@ impl Dataset {
         }
     }
 
-    /// What a tool found no longer holds.
+    /// What an analysis found no longer holds.
     fn outdate(&mut self, analysis: Analysis) {
         let outdated = match analysis {
             Analysis::Communities => self.groups.as_mut().map(|g| &mut g.outdated),
@@ -164,15 +164,15 @@ impl Dataset {
         }
     }
 
-    /// What the box that made a column is called. `None` for those of the data itself.
+    /// What the tool that made a column is called. `None` for those of the data itself.
     pub fn made_by(&self, column: &str) -> Option<&'static str> {
         let found = self.extracted.iter();
         let mut found = found.filter(|(_, made)| made.iter().any(|name| name == column));
-        let read = found.next().map(|((reading, _), _)| reading.title());
+        let read = found.next().map(|_| "Table");
         read.or_else(|| self.maker(column).map(title))
     }
 
-    /// The tool that added a column.
+    /// The analysis that added a column.
     pub fn maker(&self, column: &str) -> Option<Analysis> {
         let place = self.network.columns.iter().position(|c| c.name == column)?;
         let made = |analysis| match analysis {
@@ -207,7 +207,7 @@ impl App {
         self.odd_by.or(communities).or(first)
     }
 
-    /// The tools' settings as they are now.
+    /// The analyses' settings as they are now.
     pub(super) fn choices(&self) -> Choices {
         Choices {
             detail: self.communities_detail,
@@ -216,7 +216,7 @@ impl App {
         }
     }
 
-    /// Take over what was changed in a box.
+    /// Take over what was changed in a tool.
     pub(super) fn apply_choices(&mut self, new: Choices) {
         if new.odd_by != self.odd_groups() {
             self.odd_by = new.odd_by;
@@ -225,7 +225,7 @@ impl App {
         self.links_reversed = new.reversed;
     }
 
-    /// Take in which nodes are wired into which tool now.
+    /// Take in which nodes are wired into which analysis now.
     pub(super) fn rewire(&mut self, wired: HashMap<Analysis, Nodes>) {
         let Some(d) = &mut self.dataset else { return };
         for (&analysis, nodes) in &wired {
@@ -243,7 +243,7 @@ impl App {
         self.analyses.wired = wired;
     }
 
-    /// Whether a tool found something that doesn't hold any more, or was looking for
+    /// Whether an analysis found something that doesn't hold anymore, or was looking for
     /// something else.
     fn is_stale(&self, analysis: Analysis) -> bool {
         let Some(d) = &self.dataset else { return false };
@@ -267,8 +267,10 @@ impl App {
 
     /// Start what was asked for, or what's out of date and quick.
     pub(super) fn refresh_analyses(&mut self, ctx: &egui::Context) {
-        let Some(d) = &self.dataset else { return };
         if !self.can_find() || self.bench.is_some() {
+            return;
+        }
+        if self.step_opening(ctx) {
             return;
         }
         if let Some(analysis) = self.analyses.next.take() {
@@ -277,10 +279,11 @@ impl App {
             }
             return;
         }
+        let Some(d) = &self.dataset else { return };
         // Wait until things settle: every step of playing or dragging would start one.
         let is_playing = d.versions.as_ref().is_some_and(|v| v.playing)
             || self.timeline.as_ref().is_some_and(|t| t.playing);
-        if is_playing || ctx.egui_is_using_pointer() || !self.boxes.on {
+        if is_playing || ctx.egui_is_using_pointer() || !self.tools.on {
             return;
         }
         let has_groups = self.odd_groups().is_some();
@@ -290,14 +293,14 @@ impl App {
                 && self.analyses.wired.contains_key(&a)
                 && suits(a, d, has_groups).is_ok()
                 && self.is_stale(a)
-                && self.boxes.settles(a, groups.as_deref(), |c| d.maker(c))
+                && self.tools.settles(a, groups.as_deref(), |c| d.maker(c))
         };
         if let Some(analysis) = Analysis::ALL.into_iter().find(is_due) {
             self.analyze(ctx, analysis, true);
         }
     }
 
-    /// Start looking among the nodes wired into a tool's box. By itself, it doesn't
+    /// Start looking among the nodes wired into an analysis's tool. By itself, it doesn't
     /// change how things look.
     fn analyze(&mut self, ctx: &egui::Context, analysis: Analysis, by_itself: bool) {
         let Some(within) = self.analyses.wired.get(&analysis).cloned() else {
@@ -315,21 +318,31 @@ impl App {
         }
     }
 
-    /// Use a tool, with a box for it if there's none yet.
+    /// Start an analysis for a node graph that was opened, if it suits this data. The graph
+    /// says how things look then.
+    pub(super) fn analyze_if_possible(&mut self, ctx: &egui::Context, analysis: Analysis) {
+        let has_groups = self.odd_groups().is_some();
+        let suits = |d| suits(analysis, d, has_groups).is_ok();
+        if self.dataset.as_ref().is_some_and(suits) {
+            self.analyze(ctx, analysis, true);
+        }
+    }
+
+    /// Use an analysis, with a tool for it if there's none yet.
     pub(super) fn ask_for(&mut self, analysis: Analysis) {
-        self.boxes.add_tool(analysis);
+        self.tools.add_analysis(analysis);
         self.analyses.next = Some(analysis);
     }
 
-    /// What each tool's box has to say.
+    /// What each analysis's tool has to say.
     pub(super) fn summaries(&self) -> HashMap<Analysis, Summary> {
         let Some(d) = &self.dataset else {
             return HashMap::new();
         };
         let has_groups = self.odd_groups().is_some();
-        let boxes = Analysis::ALL
+        let tools = Analysis::ALL
             .into_iter()
-            .filter(|a| self.boxes.has_tool(*a));
+            .filter(|a| self.tools.has_analysis(*a));
         let summary = |analysis| {
             let (about, top) = self.found_by(analysis, d);
             let summary = Summary {
@@ -342,10 +355,10 @@ impl App {
             };
             (analysis, summary)
         };
-        boxes.map(summary).collect()
+        tools.map(summary).collect()
     }
 
-    /// What a tool found, in a few words, and its first results.
+    /// What an analysis found, in a few words, and its first results.
     fn found_by(&self, analysis: Analysis, d: &Dataset) -> (Vec<String>, Vec<Line>) {
         let name = |n: u32| d.network.names[n as usize].clone();
         let mut about = Vec::new();
@@ -357,7 +370,7 @@ impl App {
                 title: name(n),
                 click: Wish::GoTo(n),
             };
-            nodes.iter().take(MOST_IN_BOX).map(line).collect()
+            nodes.iter().take(MOST_IN_TOOL).map(line).collect()
         };
         let top = match analysis {
             Analysis::Communities => {
@@ -375,7 +388,7 @@ impl App {
                     title: g.name.clone(),
                     click: Wish::Pick(Pick::Community(column.clone(), g.name.clone())),
                 };
-                groups.list.iter().take(MOST_IN_BOX).map(line).collect()
+                groups.list.iter().take(MOST_IN_TOOL).map(line).collect()
             }
             Analysis::KeyNodes => {
                 let Some(keys) = &d.keys else {
@@ -403,7 +416,7 @@ impl App {
                 };
                 links
                     .iter()
-                    .take(MOST_IN_BOX)
+                    .take(MOST_IN_TOOL)
                     .enumerate()
                     .map(line)
                     .collect()
@@ -428,7 +441,7 @@ impl App {
         (about, top)
     }
 
-    /// Everything a tool found, beside the graph.
+    /// Everything an analysis found, beside the graph.
     pub(super) fn found_list(&mut self, ui: &mut egui::Ui, analysis: Analysis) {
         if super::panel::closing_title(ui, title(analysis), "Close this list") {
             self.analyses.listed = None;
@@ -451,7 +464,7 @@ impl App {
     }
 }
 
-/// A name that isn't too long for a box.
+/// A name that isn't too long for a tool.
 fn short(name: &str) -> String {
     if name.chars().count() <= LONGEST {
         return name.into();
@@ -461,8 +474,8 @@ fn short(name: &str) -> String {
 }
 
 impl Controls<'_> {
-    /// A tool's settings, and what it found.
-    pub fn tool(&mut self, ui: &mut egui::Ui, analysis: Analysis) {
+    /// An analysis's settings, and what it found.
+    pub fn analysis(&mut self, ui: &mut egui::Ui, analysis: Analysis) {
         let Some(summary) = self.summaries.get(&analysis) else {
             return;
         };
@@ -501,7 +514,7 @@ impl Controls<'_> {
                 wish = Some(Wish::Run(analysis));
             }
             if summary.has_results && ui.button("Show All").clicked() {
-                wish = Some(Wish::List(Listed::Tool(analysis)));
+                wish = Some(Wish::List(Listed::Analysis(analysis)));
             }
             if summary.is_stale {
                 ui.colored_label(ui.visuals().warn_fg_color, "out of date");

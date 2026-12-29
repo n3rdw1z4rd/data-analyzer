@@ -110,12 +110,12 @@ impl Planted {
         starts
     }
 
-    /// Scatter each community's nodes around a centre of its own.
+    /// Scatter each community's nodes around a center of its own.
     fn place(&self, starts: &[u32], community: &[u32]) -> Vec<[f32; 4]> {
         // Space for each node, so bigger networks spread out instead of packing.
         let space = 100.0 * (self.nodes as f32 / 100_000.0).cbrt_exact();
         let mut rng = Pcg32::keyed(self.seed, PLACES, &[]);
-        let centres: Vec<([f32; 4], f32)> = starts
+        let centers: Vec<([f32; 4], f32)> = starts
             .windows(2)
             .map(|w| {
                 let share = (w[1] - w[0]) as f32 / self.nodes as f32;
@@ -130,7 +130,7 @@ impl Planted {
         community
             .iter()
             .map(|&c| {
-                let (at, spread) = centres[c as usize];
+                let (at, spread) = centers[c as usize];
                 at.map(|v| v + rng.bell() * spread)
             })
             .collect()
@@ -156,7 +156,7 @@ impl Planted {
             } else if anywhere {
                 rng.below(self.nodes)
             } else {
-                // Across communities, links favour the hub at each one's start.
+                // Across communities, links favor the hub at each one's start.
                 let c = rng.below(self.communities) as usize;
                 starts[c] + hub(&mut rng, starts[c + 1] - starts[c])
             };
@@ -174,7 +174,7 @@ impl Planted {
     }
 }
 
-/// An index in `0..n` that favours low ones, giving each community some hubs.
+/// An index in `0..n` that favors low ones, giving each community some hubs.
 fn hub(rng: &mut Pcg32, n: u32) -> u32 {
     let u = rng.next_f32();
     ((u * u * n as f32) as u32).min(n - 1)

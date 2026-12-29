@@ -1,13 +1,13 @@
-//! Puts the boxes of the node graph in order: in rows along the wires, like lines of
+//! Puts the tools of the node graph in order: in rows along the wires, like lines of
 //! text, however wide or tall the room for them is.
 
 use eframe::egui::{Pos2, Vec2, pos2, vec2};
 
-/// Boxes snap to multiples of this.
+/// Tools snap to multiples of this.
 pub(super) const GRID: f32 = 20.0;
-/// Room between boxes: sideways for the wires, and up and down.
+/// Room between tools: sideways for the wires, and up and down.
 const GAPS: Vec2 = vec2(50.0, 40.0);
-/// Another way to break rows has to make boxes this much larger to be worth it.
+/// Another way to break rows has to make tools this much larger to be worth it.
 const WORTH_IT: f32 = 1.1;
 
 /// The nearest place on the grid.
@@ -20,10 +20,10 @@ fn up(length: f32) -> f32 {
     (length / GRID).ceil() * GRID
 }
 
-/// Where boxes go. `sizes` has how large each is, `depths` how many boxes come before
+/// Where tools go. `sizes` has how large each is, `depths` how many tools come before
 /// it, and `room` is what they should fill as well as they can.
 pub(super) fn tidy(sizes: &[Vec2], depths: &[usize], room: Vec2) -> Vec<Pos2> {
-    // Boxes as deep as each other are above each other.
+    // Tools as deep as each other are above each other.
     let mut columns: Vec<Vec<usize>> = Vec::new();
     for (i, &depth) in depths.iter().enumerate() {
         if columns.len() <= depth {
@@ -44,7 +44,7 @@ pub(super) fn tidy(sizes: &[Vec2], depths: &[usize], room: Vec2) -> Vec<Pos2> {
             vec2(all.x + size.x, all.y.max(size.y))
         })
     };
-    // How large boxes can be drawn with this many columns in each row.
+    // How large tools can be drawn with this many columns in each row.
     let scale = |per_row: usize| {
         let rows = column_sizes.chunks(per_row).map(row_size);
         let all = rows.fold(Vec2::ZERO, |all, row| vec2(all.x.max(row.x), all.y + row.y));
@@ -80,13 +80,13 @@ mod tests {
     use super::*;
     use eframe::egui::Rect;
 
-    const BOX: Vec2 = vec2(230.0, 90.0);
+    const TOOL: Vec2 = vec2(230.0, 90.0);
 
     #[test]
     fn a_wide_room_gets_one_row_and_a_tall_one_several() {
         let depths: Vec<usize> = (0..6).collect();
         let rows = |room| {
-            let places = tidy(&[BOX; 6], &depths, room);
+            let places = tidy(&[TOOL; 6], &depths, room);
             let mut tops: Vec<f32> = places.iter().map(|p| p.y).collect();
             tops.dedup();
             tops.len()
@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn boxes_never_overlap_and_are_on_the_grid() {
+    fn tools_never_overlap_and_are_on_the_grid() {
         let sizes: Vec<Vec2> = (0..12)
             .map(|i| vec2(150.0 + 37.0 * i as f32, 60.0 + 23.0 * (i % 5) as f32))
             .collect();

@@ -190,7 +190,7 @@ impl<'a> Dependencies<'a> {
                     earliest[b] = earliest[b].min(earliest[n]);
                 }
                 if earliest[n] == reached[n] {
-                    // Everything reached since then goes round and comes back.
+                    // Everything reached since then goes around and comes back.
                     let from = waiting.iter().rposition(|&w| w == node);
                     let mut ring = waiting.split_off(from.expect("it's still waiting"));
                     ring.iter().for_each(|&w| is_waiting[w as usize] = false);

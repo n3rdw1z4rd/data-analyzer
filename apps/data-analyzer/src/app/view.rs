@@ -7,6 +7,7 @@ use eframe::{egui, wgpu};
 use glam::Vec2;
 
 use super::App;
+use super::menu::Command;
 use crate::dataset::Arrangement;
 use crate::detail::matching_opacity;
 use crate::pins::Spot;
@@ -113,14 +114,24 @@ impl App {
             let line = painter.add(egui::Shape::Noop);
             // While nodes move, nobody is where the dataset says yet.
             if self.moving.is_none() {
-                self.draw_axes(&painter, rect);
+                // Shift and scrolling would stretch this one.
+                let pointer = response
+                    .hover_pos()
+                    .filter(|_| !response.dragged() && ctx.input(|i| i.modifiers.shift));
+                let lit = pointer.and_then(|p| self.axis_near(p, rect));
+                self.draw_axes(&painter, rect, lit);
                 self.draw_pins(&painter, rect);
                 self.look(&ctx, input);
                 (self.sight.folders, self.sight.names) = self.names(&painter, rect);
                 self.point(&painter, &response, rect, input);
             }
             self.view_cube(ui, rect);
-            self.draw_box(&painter);
+            if self.is_flying() {
+                self.draw_aim(&painter, rect);
+                ctx.set_cursor_icon(egui::CursorIcon::None);
+            }
+            self.draw_area(&painter);
+            self.draw_scale(&painter);
             let card = self.selection_card(ui, rect);
             if self.make_room(rect, card) {
                 ctx.request_repaint();
@@ -157,7 +168,7 @@ impl App {
             return wanted;
         }
         // Keep frames coming, so their times mean something and the full
-        // picture appears by itself afterwards.
+        // picture appears by itself afterward.
         ctx.request_repaint();
 
         // Links cost more the more pixels they cover.
@@ -208,10 +219,10 @@ impl App {
 
     /// Apply drags, scrolling and keys.
     fn move_camera(&mut self, ctx: &egui::Context, r: &egui::Response, rect: egui::Rect) {
-        let is_boxing = self.drag_box(r, rect);
+        let is_selecting = self.drag_area(r, rect);
         let drag = Vec2::new(r.drag_delta().x, r.drag_delta().y);
         let shift = ctx.input(|i| i.modifiers.shift);
-        if drag != Vec2::ZERO && !is_boxing {
+        if drag != Vec2::ZERO && !is_selecting {
             if r.dragged_by(egui::PointerButton::Primary) && !shift {
                 self.turn = None;
                 self.camera.orbit(drag);
@@ -219,13 +230,24 @@ impl App {
                 self.pan(drag, rect.height());
             }
         }
-        if r.hovered() {
-            let (scroll, pinch) = ctx.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            self.zoom((scroll * 0.004).exp() * pinch);
+        if let Some(pointer) = r.hover_pos().filter(|_| r.hovered()) {
+            let (scroll, pinch) = ctx.input(|i| (i.smooth_scroll_delta(), i.zoom_delta()));
+            if shift && scroll != egui::Vec2::ZERO {
+                // With Shift, scrolling counts as sideways.
+                self.scale_by(((scroll.x + scroll.y) * 0.004).exp(), pointer, rect);
+                self.zoom(pinch);
+            } else {
+                self.zoom((scroll.y * 0.004).exp() * pinch);
+            }
         }
         // Not while typing a number into the panel.
         if !ctx.egui_wants_keyboard_input() {
-            if ctx.input(|i| i.key_pressed(egui::Key::F)) {
+            // The modifiers as they were at that moment: a quick tap may be over by now.
+            let wants_to_fly =
+                ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F));
+            if wants_to_fly && self.can(Command::Fly).is_ok() {
+                self.take_off(ctx);
+            } else if ctx.input(|i| i.key_pressed(egui::Key::F)) {
                 self.fit();
             }
             if !self.menu_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -304,6 +326,10 @@ impl App {
             ctx.request_repaint();
         }
         let pointer = r.hover_pos().filter(|_| !r.dragged() && !self.turning);
+        let pointer = match self.is_flying() {
+            true => Some(rect.center()),
+            false => pointer,
+        };
         // Names lie over the network, so they come first.
         let named = pointer.and_then(|p| {
             let mut names = self.sight.names.iter();
@@ -354,8 +380,9 @@ impl App {
         if self.renderer.is_picking() {
             ctx.request_repaint();
         }
-        if r.clicked() && !self.turning {
-            let is_adding = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
+        let adds = ctx.input(|i| i.modifiers.command || i.modifiers.shift);
+        let click = (r.clicked() && !self.turning).then_some(adds);
+        if let Some(is_adding) = self.flight_click().or(click) {
             match self.hovered.map(Spot::Node).or(folder.map(Spot::Folder)) {
                 Some(what) if is_adding => self.choose_more_at(what),
                 Some(what) => self.go_to_spot(what),
@@ -378,9 +405,9 @@ impl App {
             // doesn't redraw the whole network.
             if let Some((at, scale)) = self.camera.to_screen(d.place(n), size) {
                 let radius = d.radii[n as usize] * self.settings.node_scale * scale;
-                let centre = rect.min + egui::vec2(at.x, at.y);
+                let center = rect.min + egui::vec2(at.x, at.y);
                 let ring = egui::Stroke::new(1.5, egui::Color32::WHITE);
-                painter.circle_stroke(centre, radius.max(4.0) + 1.5, ring);
+                painter.circle_stroke(center, radius.max(4.0) + 1.5, ring);
             }
             let mut text = d.network.names[n as usize].clone();
             for column in d.network.columns.iter().take(MAX_DETAILS) {
@@ -398,7 +425,7 @@ impl App {
         }
     }
 
-    /// Which nodes deserve a name just now: the selection and its neighbours, or
+    /// Which nodes deserve a name just now: the selection and its neighbors, or
     /// what a search found, or the largest on screen. Pins too. Most important first.
     /// Those in plain sight come before the rest, and mostly only they get one. Also
     /// says for each whether it's a main one, or only there to click on.
@@ -440,7 +467,7 @@ impl App {
             }
             None => {
                 // When comparing, what's different matters more than what's large.
-                let compared = d.compared().filter(|_| self.colouring.by_change);
+                let compared = d.compared().filter(|_| self.paint.is_by_change());
                 let mut nodes = compared.map_or(Vec::new(), |c| {
                     [&c.appeared[..], &c.gone, &c.updated].concat()
                 });
@@ -508,11 +535,11 @@ impl App {
             if d.arrangement == Arrangement::Folders {
                 name = short_name(name);
             }
-            let colour = match is_main {
+            let color = match is_main {
                 true => egui::Color32::WHITE,
                 false => egui::Color32::from_gray(135),
             };
-            let text = painter.layout_no_wrap(name.into(), font.clone(), colour);
+            let text = painter.layout_no_wrap(name.into(), font.clone(), color);
             let area = egui::Align2::LEFT_CENTER.anchor_size(at, text.size());
             if !rect.contains_rect(area) || taken.iter().any(|t| t.intersects(area)) {
                 continue;
@@ -524,7 +551,7 @@ impl App {
             };
             let area = area.expand2(egui::vec2(3.0, 0.0));
             painter.rect_filled(area, 3.0, backing);
-            painter.galley(area.min + egui::vec2(3.0, 0.0), text, colour);
+            painter.galley(area.min + egui::vec2(3.0, 0.0), text, color);
             taken.push(area);
             names.push((area, node));
         }

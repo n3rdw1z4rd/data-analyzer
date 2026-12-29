@@ -287,7 +287,7 @@ pub fn from_git(path: &Path, choice: TableChoice) -> Result<HistoryImport, Strin
 mod tests {
     use super::*;
 
-    /// A folder of its own, removed afterwards.
+    /// A folder of its own, removed afterward.
     struct Temporary(PathBuf);
 
     impl Temporary {
