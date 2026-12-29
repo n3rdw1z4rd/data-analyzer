@@ -1,4 +1,4 @@
-# data-analyzer: plan
+# mul.apin: plan
 
 Status: milestones 0, 1 and 2 are done. Moving through 100,000 nodes and 500,000 links
 runs at 60 FPS on the reference machine, by drawing fewer links until it stops.
@@ -59,7 +59,7 @@ crates/da-analysis   layout, structure, communities, anomalies, change
 crates/da-quantum    quantum walk simulation, small QAOA experiments
 crates/da-repo       repositories: Git, Mercurial, Subversion, CVS; imports
 crates/da-render     wgpu: nodes, edges, picking, camera
-apps/data-analyzer   egui app: panels, selection, jobs
+apps/mulapin   egui app: panels, selection, jobs
 ```
 
 `da-` is a placeholder prefix.
@@ -244,6 +244,87 @@ Real data often has no links. Finding them comes before analyzing them.
 4. **Done:** check a node's details to connect it to every node that shares them.
 5. **Done:** what's checked can become links between all nodes, with a count first and a
    limit.
+
+## Before milestone 6: codebases and the node graph
+
+1. **Done:** a repository opens with its files as nodes, in folders, linked by imports or
+   by changing together, over its whole history. Git, Mercurial, Subversion and CVS.
+   Measured on 2026-12-25:
+   - Django: 9,116 of the 9,117 imports that a separate check with Python's own parser
+     finds. It also found 15 others. Most are scripts importing their neighbors, which
+     that check doesn't look for; at least one is only an example in a comment.
+   - ripgrep and Redis: every count of commits and shared commits matched a separate one,
+     for files that were never renamed.
+   - ripgrep's crates: links for all 17 dependencies between them that Cargo reports, measured
+     on 2026-12-26. None were found between crates that don't depend on each other.
+   - TypeScript: all 16,060 imports that TypeScript's own compiler finds within six projects,
+     among them Vue, tRPC, Excalidraw and Angular's components. Measured on 2026-12-26.
+   - 18 seconds for Django, with 7,109 files and 34,535 commits; 1 for ripgrep.
+   - Mercurial, Subversion and CVS are tested only on small repositories made for that.
+2. **Done:** other network formats: GraphML, GEXF, and six forms of JSON. Files that NetworkX and
+   igraph wrote, with 400 nodes and about 1,500 links, came back with every node, link,
+   strength and detail. Files with 100,000 nodes and 500,000 links take under a second to read on
+   the build machine. Details of links have no place yet, except for strength.
+3. Nested JSON, and other tables, which are part of milestone 6.
+   - Nested JSON as containers: objects and arrays that hold others, like folders hold files.
+     They get the same circles, card, links, pins and filters, so what's made for folders has to
+     become general first.
+4. **Done:** menus. The left panel had grown too long, so it shows one tool at a time, and
+   every command is in one list that menus and shortcuts share. A menu bar drawn by macOS
+   can use the same list once there's a packaged app.
+5. A node graph for filtering: tools that each pass on some of the nodes, to fade or hide
+   the rest, or to color them.
+   - **Done:** the tools. One filter that searches names and then follows links takes 15 ms
+     for 100,000 nodes and 500,000 links, on the build machine, before drawing.
+   - **Done:** choosing a folder, a community, a circle or what a node needs is one of those
+     tools, so there's one filter instead of two.
+   - Nearly everything about the data moves in there: analyses, colors and arranging become tools, so an
+     analysis works on whatever is wired into it, and a project keeps how it got its results.
+     - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
+       legend that chooses the colors, and names only for nodes that can be seen.
+     - **Done:** the legend and the timeline are in the **Appearance** and **4th Axis** tools.
+     - **Done:** files and folders are in the **Folder** tool, and the Work Panel with the node graph goes at any
+       side of the window.
+     - **Done:** the Network tab is gone. What's open is in the **Data** tool, where everything begins.
+       A right-click puts a tool into a wire or after another.
+     - **Done:** every link comes from a tool, and a node's card says which tool made each.
+     - **Done:** an **Appearance** tool gives the nodes that come in a color and size, and a **Filter** can keep what's
+       selected or pinned.
+     - **Done:** a **Table** tool lists every column, and turns text into x and y, colors, times and more.
+     - Next: the same for **Layout**, so that one group can go by links and another along axes, in one view.
+     - Then comes [the first release](#the-first-release-010).
+     - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and
+       filtered by.
+     - **Done:** tools for arranging, axes and time, and looks, instead of the bar and a menu.
+     - **Done:** tools for the analyses, which work on what's wired into them.
+     - **Done:** the panel on the left has only files and folders. Settings, samples and help are small
+       windows, and everything that can be hidden has the same × in its corner.
+     - **Done:** several nodes can be selected together, in the 3D view and the table.
+   - Plugins: tools that people write themselves, after the built-in ones, so that both use the
+     same interface. A plugin takes in nodes and passes on nodes, or new details for them. Lua
+     first: it's small, comes with the app, and can be kept from files and the network, which
+     matters when a project comes from somebody else. Perhaps Python later, for NumPy and
+     pandas, using whatever is installed.
+6. **Done:** searching inside files, like `grep`, as a tool. The lines found are listed beside the graph.
+   Measured on 2026-12-27, on the build machine:
+   - Eight searches in ripgrep and in Django found the same lines in the same files as `git grep`. The only
+     exceptions were in four images, fonts and compressed files, which the app leaves out by their endings.
+   - Reading Django's 7,109 files takes 1.5 seconds, once. Each search after that takes under 0.1.
+   - Later, perhaps: searching past versions, to see when something first appeared.
+7. Later: reports on whatever is selected or passes the node graph, for any kind of data.
+8. Perhaps: Perforce and SourceSafe, whose repositories need their own programs to read.
+
+## The first release, 0.1.0
+
+No new features before it, only fixes. The app is called **mul.apin** now, and what's left is:
+
+1. Make the packages for all three systems, and try each one.
+2. Write down what's in it, and what isn't yet.
+3. The version number, the tag and the release itself, which the maintainer does by hand.
+
+The repository and the address of the docs still have the old name, data-analyzer. Changing that is a separate choice.
+
+Right after it: several **Layout** tools, where each places only the nodes that reach it.
 
 ## Before milestone 6: codebases and the node graph
 

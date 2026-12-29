@@ -1,4 +1,4 @@
-# data-analyzer
+# mul.apin
 
 [![CI](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml)
 
@@ -22,6 +22,10 @@ with wires between them:
 - **You can go back to it.** Results are the same each time, and a project saves the
   tools together with the data, your pins and your notes. A node graph can also be saved by itself, to use it with
   other data.
+
+The name is from [MUL.APIN](https://en.wikipedia.org/wiki/MUL.APIN), a Babylonian catalog of stars and constellations from
+about 3,000 years ago: people looked at scattered points, and saw how they belong together. Where dots don't work, as in
+commands, it's `mulapin`.
 
 It runs on Linux, macOS and Windows, on your own computer. It's written in Rust, and draws with the graphics card. It's meant for up to
 about 100,000 nodes and 500,000 links, and opens larger tables. It's early: there's no release yet, so you build it
@@ -78,7 +82,7 @@ cd data-analyzer
 ```
 
 ```bash
-cargo run --release -p data-analyzer
+cargo run --release -p mulapin
 ```
 
 That opens with made-up rows to try things on. **File > Examples** has the solar system, with
@@ -97,9 +101,9 @@ Then run the one for your system. It ends up in `target/packages`.
 
 | System | Command | What it makes |
 |---|---|---|
-| Linux | `cargo packager --release -p data-analyzer --formats deb` | A package for Debian and Ubuntu. `appimage` runs on most others. |
-| macOS | `cargo packager --release -p data-analyzer --formats app` | An app to copy to Applications |
-| Windows | `cargo packager --release -p data-analyzer --formats nsis` | An installer |
+| Linux | `cargo packager --release -p mulapin --formats deb` | A package for Debian and Ubuntu. `appimage` runs on most others. |
+| macOS | `cargo packager --release -p mulapin --formats app` | An app to copy to Applications |
+| Windows | `cargo packager --release -p mulapin --formats nsis` | An installer |
 
 [Packages](docs/src/packages.md) has the details, and how to have GitHub make them.
 

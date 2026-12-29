@@ -28,8 +28,8 @@ fn main() {
         let mut resource = winresource::WindowsResource::new();
         resource
             .set_icon("icons/icon.ico")
-            .set("ProductName", "Data Analyzer")
-            .set("FileDescription", "Data Analyzer")
+            .set("ProductName", "mul.apin")
+            .set("FileDescription", "mul.apin")
             .set("CompanyName", "n3rdw1z4rd")
             .set("LegalCopyright", "n3rdw1z4rd, AGPL version 3");
         resource.compile().expect("can't add the icon");

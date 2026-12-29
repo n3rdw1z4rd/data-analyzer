@@ -9,4 +9,4 @@ Made from the comments in the code.
   analysis comes here.
 - [**da_render**](api/da_render/index.html): draws networks with wgpu, finds the node
   under the pointer, and holds the camera.
-- [**data_analyzer**](api/data_analyzer/index.html): the app.
+- [**mulapin**](api/mulapin/index.html): the app.

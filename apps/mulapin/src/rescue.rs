@@ -19,6 +19,10 @@ pub const IN_GIT: &str = "rescued in git";
 const SAVED: &str = "session.network";
 /// The last session, if something in it wasn't.
 const UNSAVED: &str = "unsaved.network";
+/// The app's folder for files of its own, and what that was called when the app was
+/// data-analyzer.
+const FOLDER: &str = "mulapin";
+const OLD_FOLDER: &str = "data-analyzer";
 /// The folder for unsaved sessions that made room for others.
 const ASIDE: &str = "unsaved";
 
@@ -175,7 +179,26 @@ fn file_name(title: &str) -> String {
 /// Where a file of the app's own goes, by its name.
 pub fn kept(name: &str) -> Option<PathBuf> {
     let folder = folder(|name| std::env::var_os(name))?;
-    Some(folder.join("data-analyzer").join(name))
+    Some(folder.join(FOLDER).join(name))
+}
+
+/// Take over what the app kept under its old name: the last session, unsaved ones, and
+/// which files were opened. Does nothing after the first time.
+pub fn move_in() {
+    if let Some(folder) = folder(|name| std::env::var_os(name)) {
+        move_in_at(&folder);
+    }
+}
+
+fn move_in_at(folder: &Path) {
+    let (old, new) = (folder.join(OLD_FOLDER), folder.join(FOLDER));
+    if old.is_dir()
+        && !new.exists()
+        && let Err(e) = std::fs::rename(&old, &new)
+    {
+        // Nothing is lost: it's still there, and the next start tries again.
+        eprintln!("can't move {} to {}: {e}", old.display(), new.display());
+    }
 }
 
 /// Where each system wants apps to keep files of their own.
@@ -294,6 +317,24 @@ mod tests {
         assert!(ours.file.exists());
         s.keep(Some(&ours), true, word("later")).unwrap();
         assert_eq!(read(&s.aside()[0].file), "ours");
+        std::fs::remove_dir_all(s.folder).unwrap();
+    }
+
+    #[test]
+    fn takes_over_what_the_old_name_kept() {
+        let s = sessions("renamed");
+        let (old, new) = (s.folder.join(OLD_FOLDER), s.folder.join(FOLDER));
+        std::fs::create_dir_all(old.join(ASIDE)).unwrap();
+        std::fs::write(old.join(UNSAVED), "work").unwrap();
+        move_in_at(&s.folder);
+        assert_eq!(read(&new.join(UNSAVED)), "work");
+        assert!(new.join(ASIDE).is_dir() && !old.exists());
+        // An old version of the app was used again. What's in the new folder stays.
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join(UNSAVED), "other work").unwrap();
+        move_in_at(&s.folder);
+        assert_eq!(read(&new.join(UNSAVED)), "work");
+        assert_eq!(read(&old.join(UNSAVED)), "other work");
         std::fs::remove_dir_all(s.folder).unwrap();
     }
 

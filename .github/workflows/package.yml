@@ -65,14 +65,14 @@ jobs:
       - name: Install the packaging tool
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Make packages
-        run: cargo packager --release -p data-analyzer --formats "${{ matrix.system.formats }}"
+        run: cargo packager --release -p mulapin --formats "${{ matrix.system.formats }}"
       - name: Check the Mac app and pack it
         if: runner.os == 'macOS'
         # A tar keeps the app runnable; artifacts alone don't.
         run: |
-          plutil -p "target/packages/Data Analyzer.app/Contents/Info.plist"
-          "target/packages/Data Analyzer.app/Contents/MacOS/data-analyzer" --help
-          tar -czf target/packages/app.tar.gz -C target/packages "Data Analyzer.app"
+          plutil -p "target/packages/mul.apin.app/Contents/Info.plist"
+          "target/packages/mul.apin.app/Contents/MacOS/mulapin" --help
+          tar -czf target/packages/app.tar.gz -C target/packages "mul.apin.app"
       - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.system.name }}

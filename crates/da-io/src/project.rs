@@ -325,7 +325,7 @@ fn connect(path: &Path) -> Result<(Connection, i32), String> {
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(unreadable)?;
     let number = |name| db.pragma_query_value(None, name, |row| row.get::<_, i32>(0));
     if number("application_id").map_err(unreadable)? != APPLICATION {
-        return Err("this isn't a data-analyzer project".into());
+        return Err("this isn't a mul.apin project".into());
     }
     let format = number("user_version").map_err(unreadable)?;
     if !(FORMAT..=FORMAT_WITH_REPOSITORY).contains(&format) {
@@ -663,7 +663,7 @@ mod tests {
         db.execute_batch("CREATE TABLE x (y)").unwrap();
         drop(db);
         let error = open(&folder.file()).unwrap_err();
-        assert!(error.contains("isn't a data-analyzer project"), "{error}");
+        assert!(error.contains("isn't a mul.apin project"), "{error}");
     }
 
     #[test]

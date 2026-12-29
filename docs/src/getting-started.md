@@ -5,7 +5,7 @@
 Install Rust with [rustup](https://rustup.rs), clone the repository, then:
 
 ```bash
-cargo run --release -p data-analyzer -- Cargo.lock
+cargo run --release -p mulapin -- Cargo.lock
 ```
 
 That opens the network of packages this app is built from. Without a file, it makes up
@@ -844,7 +844,7 @@ Things to try:
 ## Options
 
 ```bash
-cargo run --release -p data-analyzer -- --nodes 20000 --links 60000 --seed 7
+cargo run --release -p mulapin -- --nodes 20000 --links 60000 --seed 7
 ```
 
 That makes up a network with links, to measure speed with. `--rows 5000` makes up sample data instead.
