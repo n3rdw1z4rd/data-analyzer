@@ -73,6 +73,15 @@ jobs:
           plutil -p "target/packages/mul.apin.app/Contents/Info.plist"
           "target/packages/mul.apin.app/Contents/MacOS/mulapin" --help
           tar -czf target/packages/app.tar.gz -C target/packages "mul.apin.app"
+      - name: Check that the disk image opens
+        if: runner.os == 'macOS'
+        # Making one can go wrong without an error.
+        run: |
+          hdiutil attach target/packages/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image"
+          ls -la "$RUNNER_TEMP/image"
+          test -f "$RUNNER_TEMP/image/mul.apin.app/Contents/Resources/LICENSE"
+          "$RUNNER_TEMP/image/mul.apin.app/Contents/MacOS/mulapin" --help
+          hdiutil detach "$RUNNER_TEMP/image"
       - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.system.name }}
