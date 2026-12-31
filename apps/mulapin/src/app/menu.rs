@@ -151,7 +151,7 @@ impl Command {
             C::Fit => "Fit",
             C::Fly => "Fly",
             C::Toggle(switch) => match switch {
-                Switch::Selection => "Selection Card",
+                Switch::Selection => "Inspector",
                 Switch::Work => "Work Panel",
                 Switch::Fill => "Fill the Window With It",
                 Switch::Names => "Names",
@@ -184,6 +184,8 @@ impl Command {
             C::SearchFiles => shift(Key::F),
             C::Tab(Tab::Graph) => command(Key::G),
             C::Toggle(Switch::Work) => command(Key::B),
+            // Like Get Info on a Mac.
+            C::Toggle(Switch::Selection) => command(Key::I),
             _ => None,
         }
     }
@@ -321,7 +323,7 @@ impl App {
 
     fn is_on(&self, switch: Switch) -> bool {
         match switch {
-            Switch::Selection => self.card.shown,
+            Switch::Selection => self.inspector.shown,
             Switch::Work => self.work.shown,
             Switch::Fill => self.work.fills,
             Switch::Names => self.show_names,
@@ -399,9 +401,9 @@ impl App {
             C::ClearSelection => self.clear_selection(),
             C::PinSelection => {
                 self.pin_selection();
-                self.card.shown = true;
+                self.inspector.shown = true;
                 // That's where the note of a single one is.
-                self.card.open |= self.chosen().is_some();
+                self.inspector.open |= self.chosen().is_some();
             }
             C::BringBackPin => {
                 if let Some(d) = &mut self.dataset {
@@ -419,7 +421,7 @@ impl App {
             C::Fly => self.take_off(ctx),
             C::Toggle(switch) => {
                 let on = match switch {
-                    Switch::Selection => &mut self.card.shown,
+                    Switch::Selection => &mut self.inspector.shown,
                     Switch::Work => &mut self.work.shown,
                     Switch::Fill => &mut self.work.fills,
                     Switch::Names => &mut self.show_names,

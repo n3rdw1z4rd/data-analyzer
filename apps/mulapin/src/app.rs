@@ -21,7 +21,6 @@ mod analyses;
 mod arrange;
 mod bars;
 
-mod card;
 mod communities;
 mod compare;
 mod container;
@@ -33,6 +32,7 @@ mod flight;
 mod fourth;
 mod graphs;
 mod histories;
+mod inspector;
 mod keys;
 mod layers;
 mod legend;
@@ -165,8 +165,8 @@ pub struct App {
     following: bool,
     /// Bring a selected node's connections into view.
     auto_frame: bool,
-    /// The part of the 3D view that the card leaves free.
-    free: card::Free,
+    /// The part of the 3D view that the inspector leaves free.
+    free: inspector::Free,
     /// Width over height of the 3D view.
     aspect: f32,
     settings: Settings,
@@ -180,7 +180,7 @@ pub struct App {
     graph_opening: Option<graphs::Opening>,
     /// The tools whose legend shows every color, not only the main ones.
     legends_open: HashSet<egui_snarl::NodeId>,
-    card: card::Card,
+    inspector: inspector::Inspector,
     /// The small window that's open.
     window: Option<windows::Window>,
     /// A menu or list was open when this frame began, so Esc is meant for that.
@@ -304,7 +304,7 @@ impl App {
             turn: None,
             following: false,
             auto_frame: true,
-            free: card::Free::default(),
+            free: inspector::Free::default(),
             aspect: 1.5,
             settings: Settings::default(),
             links_percent: 100.0,
@@ -314,7 +314,7 @@ impl App {
             tools: tools::Tools::default(),
             graph_opening: None,
             legends_open: HashSet::new(),
-            card: card::Card::default(),
+            inspector: inspector::Inspector::default(),
             window: None,
             menu_open: false,
             fewer_when_moving: true,
@@ -834,7 +834,7 @@ impl App {
             self.turning = true;
             self.glide = None;
             self.turn = None;
-            self.free = card::Free::default();
+            self.free = inspector::Free::default();
             self.camera.aside = 0.0;
             self.camera
                 .frame(dataset.center, dataset.radius, self.aspect);
@@ -904,6 +904,7 @@ impl App {
         }
         if let Some(nodes) = events.select {
             self.choose_nodes(nodes);
+            self.show_inspector();
             self.look_later = true;
         }
     }
