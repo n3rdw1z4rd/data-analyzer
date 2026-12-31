@@ -159,7 +159,7 @@ fn time_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<String>) {
         .show_ui(ui, |ui| {
             ui.selectable_value(chosen, None, "not used");
             let widest = details::widest(&d.network.columns);
-            for column in &d.network.columns {
+            for (_, column) in d.listed() {
                 let is_it = chosen.as_ref() == Some(&column.name);
                 if !matches!(column.values, Values::Text(_))
                     && details::line(ui, is_it, &column.name, column.values.example(), widest)

@@ -136,7 +136,10 @@ fn choices(d: &Dataset) -> Vec<(Option<String>, Field)> {
     let all = d.fields.iter().map(|f| (name_of(d, f), *f));
     let is_from_analysis =
         |name: &Option<String>| name.as_ref().is_some_and(|n| d.maker(n).is_some());
-    all.filter(|(name, _)| !is_from_analysis(name)).collect()
+    let mut all: Vec<_> = all.filter(|(name, _)| !is_from_analysis(name)).collect();
+    // The names first. Rust: this keeps the order of equals.
+    all.sort_by_key(|(name, _)| name.as_ref() != Some(&d.names_are));
+    all
 }
 
 impl Controls<'_> {
@@ -198,7 +201,11 @@ fn points_to(ui: &mut egui::Ui, d: &Dataset, points: &mut PointsTo) {
                             now.clear();
                         }
                     }
-                    for column in columns.iter().filter(|c| can_point(&c.values)) {
+                    for (_, column) in d.listed().filter(|(_, c)| can_point(&c.values)) {
+                        // That's the first choice already.
+                        if is_to && column.name == d.names_are {
+                            continue;
+                        }
                         // Links can't depend on what analyses found, which depends on links.
                         if d.maker(&column.name).is_some() {
                             continue;
@@ -213,8 +220,7 @@ fn points_to(ui: &mut egui::Ui, d: &Dataset, points: &mut PointsTo) {
         });
     };
     choose(ui, "Each", &mut points.from, "choose a column", false);
-    let names = d.view.get("names are").map_or("name", String::as_str);
-    choose(ui, "is the", &mut points.to, names, true);
+    choose(ui, "is the", &mut points.to, &d.names_are, true);
     ui.weak("of the row it belongs to");
 }
 

@@ -295,6 +295,7 @@ What you find elsewhere is still about the version you're looking at, without wh
 Select a node and press **More** in the Inspector to see everything known about it. Behind each detail is the
 number of other nodes that share it. Check one, and lines go to all of them, in the color
 of that detail's name. That also [pins](#pin-what-you-find) the node, so you find it again by its gold ring.
+What a **Table** tool made of a detail is right below it, and comes first while the Inspector is small.
 
 - **Words** match when they're the same, whatever their capitals.
 - **Dates, numbers and places** match when they're near. How near is up to you: check one
@@ -509,6 +510,7 @@ one right after a **Filter** to give what that keeps its own color and size, or 
 make them all look the same. A network opens with one that gets every node. It colors by a detail that sorts nodes into groups, or
 by a measurement such as a temperature if there is none.
 
+- **Lists of details** begin with what nodes are called, such as `id` or `name`. If those are numbers, they can go along an axis, too.
 - **Color by** any detail, or by links. Or choose **custom color** and pick one below it.
 - **Words** get a color each. Click one in the tool to choose another, and **Reset** there to go back.
 - **Numbers and dates** run from blue, the lowest, through orange to red, the highest. Nodes without a value are gray.

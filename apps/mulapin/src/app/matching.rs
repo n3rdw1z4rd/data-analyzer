@@ -70,14 +70,26 @@ impl Matching {
         let odd = dataset.oddities.iter().flat_map(|o| o.columns);
         let counted = certainty.chain(important).chain(needs).chain(odd);
         let senseless: Vec<Source> = counted.map(Source::Column).collect();
-        let makes_sense = |field: &&Field| !senseless.contains(&field.source);
+        // The name is the title already, and nobody shares it.
+        let is_name = |field: &Field| match field.source {
+            Source::Column(column) => columns[column].name == dataset.names_are,
+            Source::Place { .. } => false,
+        };
+        let makes_sense = |field: &&Field| !senseless.contains(&field.source) && !is_name(field);
+        // What a Table tool made comes right after the column that it's from.
+        let place = |field: &&Field| {
+            let own = match field.source {
+                Source::Column(column) => column,
+                Source::Place { latitude, .. } => latitude,
+            };
+            let from = dataset.source_of(&columns[own].name);
+            let from = from.and_then(|name| columns.iter().position(|c| c.name == name));
+            from.map_or((own, 0), |from| (from, own))
+        };
+        let mut fields: Vec<&Field> = dataset.fields.iter().filter(makes_sense).collect();
+        fields.sort_by_key(place);
         Self {
-            choices: dataset
-                .fields
-                .iter()
-                .filter(makes_sense)
-                .map(choice)
-                .collect(),
+            choices: fields.into_iter().map(choice).collect(),
             ..Self::default()
         }
     }

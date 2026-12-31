@@ -543,7 +543,7 @@ fn color_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut ColorBy) {
                 ui.selectable_value(chosen, ColorBy::Change, "what's different");
             }
             let widest = details::widest(&d.network.columns);
-            for column in &d.network.columns {
+            for (_, column) in d.listed() {
                 let is_it = matches!(chosen, ColorBy::Column(c) if *c == column.name);
                 if details::line(ui, is_it, &column.name, column.values.example(), widest) {
                     *chosen = ColorBy::Column(column.name.clone());
@@ -572,7 +572,7 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
                 *chosen = SizeBy::Custom(1.0);
             }
             let widest = details::widest(&d.network.columns);
-            for column in &d.network.columns {
+            for (_, column) in d.listed() {
                 let is_it = matches!(chosen, SizeBy::Column(c) if *c == column.name);
                 if matches!(column.values, Values::Number(_))
                     && details::line(ui, is_it, &column.name, column.values.example(), widest)
@@ -679,7 +679,7 @@ fn axis_choice(
                 picked = Some(Along::Links);
             }
             let widest = details::widest(&d.network.columns);
-            for (column, c) in d.network.columns.iter().enumerate() {
+            for (column, c) in d.listed() {
                 let parts = match c.values {
                     Values::Time(_) => &Part::ALL[..],
                     _ => &Part::ALL[..1],

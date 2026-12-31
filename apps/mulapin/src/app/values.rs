@@ -197,7 +197,7 @@ impl Controls<'_> {
             return;
         }
         // Those of the data itself, not what tools added.
-        let columns = d.network.columns.iter();
+        let columns = d.listed().map(|(_, column)| column);
         let columns: Vec<&Column> = columns.filter(|c| d.made_by(&c.name).is_none()).collect();
         let tall = (columns.len() as f32 * ROW).clamp(ROW, MOST_TALL);
         let list = egui::ScrollArea::vertical()
@@ -352,6 +352,42 @@ mod tests {
         assert_eq!(d.along, [Along::Flat, column(x), Along::Flat]);
         assert_eq!(d.network.columns[..x], before.columns[..]);
         assert_eq!(d.summaries.len(), d.network.columns.len());
+    }
+
+    #[test]
+    fn names_are_listed_first_and_kept_once() {
+        let mut d = Dataset::load(&Source::Sample(Sample::default())).unwrap();
+        let listed = |d: &Dataset| -> Vec<String> {
+            let names = d.listed().map(|(_, c)| c.name.clone());
+            names.take(2).collect()
+        };
+        assert_eq!(listed(&d), ["id", "int1"]);
+        // As numbers, so they can go along an axis.
+        let (place, names) = d.listed().next().unwrap();
+        assert!(matches!(&names.values, Values::Number(n) if n[4] == Some(5.0)));
+        assert_eq!(d.about().count(), d.network.columns.len() - 1);
+        assert!(d.made_by("id").is_none());
+
+        // Saved and opened again, there's still just one.
+        let count = d.network.columns.len();
+        let file =
+            std::env::temp_dir().join(format!("mulapin-names-{}.network", std::process::id()));
+        let view = BTreeMap::from([("names are".to_string(), "id".to_string())]);
+        da_io::project::save(&file, &d.network, &d.places, &view, None, None).unwrap();
+        let again = Dataset::load(&Source::File(file.clone())).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            (again.names_are.as_str(), listed(&again)),
+            ("id", listed(&d))
+        );
+        assert_eq!(again.network.columns.len(), count);
+
+        // One that a tool made says what it's from, and going away takes nothing along.
+        d.extract(Convert::Xy, "string3");
+        assert_eq!(d.source_of("string3 x"), Some("string3"));
+        assert_eq!(d.source_of("string3"), None);
+        d.drop_columns(&["int1".to_string()]);
+        assert_eq!(d.listed().next().unwrap().0, place - 1);
     }
 
     #[test]

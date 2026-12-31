@@ -1,6 +1,7 @@
 //! The inspector about the selected nodes or folder, which floats over the 3D view with a line
 //! to each.
 
+use da_core::Column;
 use eframe::egui;
 use glam::Vec2;
 
@@ -163,7 +164,11 @@ impl App {
     fn brief(&self, ui: &mut egui::Ui, node: u32) {
         self.why_hidden(ui, node);
         let Some(d) = &self.dataset else { return };
-        let mut details = d.network.columns.iter().filter_map(|column| {
+        // What somebody asked a Table tool for matters most.
+        let is_made = |column: &&Column| d.source_of(&column.name).is_some();
+        let made = d.about().filter(is_made);
+        let columns = made.chain(d.about().filter(|c| !is_made(c)));
+        let mut details = columns.filter_map(|column| {
             let value = column.values.show(node);
             (!value.is_empty()).then_some((&column.name, value))
         });

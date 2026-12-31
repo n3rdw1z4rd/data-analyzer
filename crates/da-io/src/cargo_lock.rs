@@ -126,6 +126,7 @@ pub fn read(text: &str) -> Result<Import, String> {
     Ok(Import {
         network,
         problems,
+        names_are: None,
         rows: None,
         tables: None,
         is_directed: true,

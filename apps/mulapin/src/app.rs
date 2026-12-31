@@ -74,7 +74,7 @@ use glam::Vec3;
 
 use crate::bench::Bench;
 use crate::color::{FADED, Paint, best_column, best_measure};
-use crate::dataset::{Arrangement, Dataset, PROJECT, Source, UNDIRECTED};
+use crate::dataset::{Arrangement, Dataset, NAMES_ARE, PROJECT, Source, UNDIRECTED};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
@@ -233,9 +233,6 @@ pub struct App {
     quit_after_bench: bool,
     report: Option<String>,
 }
-
-/// Where a project says what names are called, if that's not just "name".
-const NAMES_ARE: &str = "names are";
 
 impl App {
     /// Open files or something made up, or else the last session. Measure drawing speed if
@@ -526,8 +523,8 @@ impl App {
             }
             self.matching.save(&mut put);
             values::save(&d.extracted, &mut put);
-            if let Some(table) = self.table.as_ref().filter(|t| t.names_title != "name") {
-                put(NAMES_ARE, table.names_title.clone());
+            if d.names_are != "name" {
+                put(NAMES_ARE, d.names_are.clone());
             }
             put(UNDIRECTED, d.own.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
@@ -680,9 +677,7 @@ impl App {
         self.paint = Paint::default();
         let mut table = Table::new(&dataset.network, !dataset.has_direction());
         table.absent.clone_from(&dataset.absent);
-        if let Some(title) = dataset.view.get(NAMES_ARE) {
-            table.names_title.clone_from(title);
-        }
+        table.names_title.clone_from(&dataset.names_are);
         table.update(&dataset.network);
         self.renderer.set_network(
             &self.gpu.device,

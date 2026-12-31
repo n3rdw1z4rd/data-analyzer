@@ -166,10 +166,15 @@ impl Dataset {
 
     /// What the tool that made a column is called. `None` for those of the data itself.
     pub fn made_by(&self, column: &str) -> Option<&'static str> {
-        let found = self.extracted.iter();
-        let mut found = found.filter(|(_, made)| made.iter().any(|name| name == column));
-        let read = found.next().map(|_| "Table");
+        let read = self.source_of(column).map(|_| "Table");
         read.or_else(|| self.maker(column).map(title))
+    }
+
+    /// The column that a Table tool made this one from, if one did.
+    pub fn source_of(&self, column: &str) -> Option<&str> {
+        let mut made = self.extracted.iter();
+        let made = made.find(|(_, made)| made.iter().any(|name| name == column));
+        made.map(|((_, source), _)| source.as_str())
     }
 
     /// What the columns are called that an analysis added.
@@ -576,7 +581,7 @@ fn groups_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<usize>) {
             .selected_text(chosen.map_or("", |c| &columns[c].name))
             .show_ui(ui, |ui| {
                 let widest = details::widest(columns);
-                for (i, column) in columns.iter().enumerate() {
+                for (i, column) in d.listed() {
                     let is_groups = d.summaries[i].kind == Holds::Category;
                     let is_text = matches!(column.values, Values::Text(_));
                     let is_it = *chosen == Some(i);

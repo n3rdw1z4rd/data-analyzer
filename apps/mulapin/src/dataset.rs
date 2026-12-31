@@ -19,7 +19,7 @@ use da_core::generate::Planted;
 use da_core::history::LinkSpan;
 use da_core::repository::Repository;
 use da_core::sample::Sample;
-use da_core::{Network, Summary, Values};
+use da_core::{Column, Network, Summary, Values};
 use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
@@ -27,6 +27,7 @@ use glam::Vec3;
 use crate::app::older;
 use crate::app::values::{self, Extracted};
 use crate::color::Coloring;
+use crate::columns;
 use crate::comparison::Compared;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
@@ -112,6 +113,23 @@ pub enum Source {
     Again(Box<Again>),
     /// Go on with a session that was kept, and whether something in it wasn't saved.
     Kept(PathBuf, bool),
+}
+
+/// Where a project says what names are called, if that's not just "name".
+pub const NAMES_ARE: &str = "names are";
+
+/// Names as what's in a column: numbers if every one of them is written just like its number.
+fn as_values(names: &[String]) -> Values {
+    let number = |name: &String| {
+        let number: f64 = name.parse().ok()?;
+        (number.to_string() == *name).then_some(Some(number))
+    };
+    // Rust: collecting into an `Option` stops at the first name that isn't a number.
+    let numbers: Option<Vec<Option<f64>>> = names.iter().map(number).collect();
+    match numbers {
+        Some(numbers) => Values::Number(numbers),
+        None => Values::Text(names.iter().collect()),
+    }
 }
 
 /// The folder that's open, to be read once more.
@@ -306,6 +324,9 @@ pub struct Dataset {
     pub absent: Vec<bool>,
     /// What each column holds.
     pub summaries: Vec<Summary>,
+    /// What the nodes' names are called, such as "id". There's a column of that name with
+    /// them in it, so that everything that goes by a column can go by them too.
+    pub names_are: String,
     /// The details nodes can have in common.
     pub fields: Vec<Field>,
     /// The columns with latitude and longitude, if any.
@@ -377,6 +398,7 @@ impl Dataset {
                 let made = planted.generate()?;
                 let positions = made.positions.clone();
                 let mut dataset = Self::new("Random Network".into(), made.into(), positions);
+                dataset.add_names("name");
                 dataset.link_by_tools();
                 Ok(dataset)
             }
@@ -452,6 +474,7 @@ impl Dataset {
     /// Bring back how things were being looked at, as `view` says.
     fn restore(&mut self) {
         let view = std::mem::take(&mut self.view);
+        self.add_names(view.get(NAMES_ARE).map_or("name", String::as_str));
         self.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
         self.extracted = values::restore(self, &view);
         self.restore_point_columns();
@@ -529,21 +552,23 @@ impl Dataset {
         let network = sample.generate()?;
         let positions = vec![[0.0; 4]; network.names.len()];
         let mut dataset = Self::new("Sample".into(), network, positions);
+        dataset.add_names("id");
         let along = ["float1", "float2", "float3"]
             .map(|name| dataset.read_along(&format!("column||even|{name}")));
         dataset.place_on_axes(along, dataset.places.clone());
         dataset.view = as_view(&tools_with_axes());
-        for (name, value) in [("names are", "id"), ("color by", "string1")] {
-            dataset.view.insert(name.into(), value.into());
-        }
+        dataset.view.insert("color by".into(), "string1".into());
         Ok(dataset)
     }
 
     /// The Sun and what goes around it. Every body is linked to what it orbits.
     fn solar_system() -> Result<Self, String> {
-        let network = da_io::read_rows(SOLAR_SYSTEM, b',')?.network;
+        let da_io::Import {
+            network, names_are, ..
+        } = da_io::read_rows(SOLAR_SYSTEM, b',')?;
         let positions = vec![[0.0; 4]; network.names.len()];
         let mut dataset = Self::new("Solar System".into(), network, positions);
+        dataset.add_names(names_are.as_deref().unwrap_or("name"));
         // The tool that makes the links, right after the start.
         let mut filter = Filter::usual();
         filter.insert_first(Step::Link(Linker::PointsTo(PointsTo {
@@ -586,6 +611,7 @@ impl Dataset {
             tables: import.tables,
             ..Self::new(title_of(path), import.network, positions)
         };
+        dataset.add_names(import.names_are.as_deref().unwrap_or("name"));
         dataset.set_undirected(!import.is_directed);
         dataset.link_by_tools();
         let is_placed = dataset.place_on_globe();
@@ -624,6 +650,7 @@ impl Dataset {
             history,
             problems,
             is_directed: true,
+            names_are: None,
         };
         let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
         let mut dataset = Self::with_history(title_of(&path), import, Some(found.repository))?;
@@ -684,6 +711,7 @@ impl Dataset {
             history,
             problems,
             is_directed,
+            names_are,
         } = import;
         let network = history.at(history.versions.len() - 1);
         let positions = vec![[0.0; 4]; network.names.len()];
@@ -691,6 +719,7 @@ impl Dataset {
         dataset.problems = problems;
         dataset.set_undirected(!is_directed);
         dataset.set_versions(history, None);
+        dataset.add_names(names_are.as_deref().unwrap_or("name"));
         // Before the links, since files get other tools for those.
         if let Some(repository) = repository {
             dataset.set_files(repository);
@@ -969,6 +998,7 @@ impl Dataset {
             effect: Effect::default(),
             fields: alike::fields(&network, &summaries),
             summaries,
+            names_are: String::new(),
             coordinates: network.coordinates(),
             arrangement: Arrangement::Links,
             groups: None,
@@ -1006,6 +1036,40 @@ impl Dataset {
         };
         dataset.move_to(positions);
         dataset
+    }
+
+    /// Have a column with the names, called `title` unless there's another of that name.
+    /// Projects have one already, except older ones.
+    fn add_names(&mut self, title: &str) {
+        let names = as_values(&self.network.names);
+        let mut columns = self.network.columns.iter();
+        if let Some(column) = columns.find(|c| c.values == names) {
+            self.names_are.clone_from(&column.name);
+            return;
+        }
+        let is_free = |name: &&str| self.network.columns.iter().all(|c| c.name != **name);
+        // Something else in the data may be called that, such as a "name" beside an "id".
+        let title = [title, "id", "node"].into_iter().find(is_free);
+        let title = title.unwrap_or("node name");
+        self.summaries.push(names.summary());
+        let network = Arc::make_mut(&mut self.network);
+        let [place] = columns::put(network, None, [title], [names]);
+        self.names_are.clone_from(&network.columns[place].name);
+        self.fields = alike::fields(&self.network, &self.summaries);
+    }
+
+    /// Every column with its place, in the order to list them in: the names go first.
+    pub fn listed(&self) -> impl Iterator<Item = (usize, &Column)> {
+        let all = || self.network.columns.iter().enumerate();
+        let is_names = |c: &Column| c.name == self.names_are;
+        let first = all().filter(move |(_, c)| is_names(c));
+        first.chain(all().filter(move |(_, c)| !is_names(c)))
+    }
+
+    /// The columns that say something about a node besides its name.
+    pub fn about(&self) -> impl Iterator<Item = &Column> {
+        let columns = self.network.columns.iter();
+        columns.filter(|c| c.name != self.names_are)
     }
 
     /// Give the same nodes other links. They stay where they are.

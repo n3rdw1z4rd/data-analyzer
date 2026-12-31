@@ -420,7 +420,7 @@ impl App {
                 painter.circle_stroke(center, radius.max(4.0) + 1.5, ring);
             }
             let mut text = d.network.names[n as usize].clone();
-            for column in d.network.columns.iter().take(MAX_DETAILS) {
+            for column in d.about().take(MAX_DETAILS) {
                 let value = column.values.show(n);
                 if !value.is_empty() {
                     let short: String = value.chars().take(MAX_DETAIL).collect();

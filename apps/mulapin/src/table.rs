@@ -230,7 +230,9 @@ impl Table {
         ui.add_space(4.0);
 
         let mut headings = vec![(self.names_title.as_str(), Key::Name)];
+        // The names are a column too, but they're there already.
         let details = network.columns.iter().enumerate();
+        let details = details.filter(|(_, c)| c.name != self.names_title);
         headings.extend(details.map(|(i, c)| (c.name.as_str(), Key::Detail(i))));
         // These aren't in the data: they count what tools made.
         if network.graph.links().is_empty() {

@@ -2343,9 +2343,10 @@ impl Viewer<'_> {
 
     /// One thing that a filter tool tests.
     fn show_test(&mut self, ui: &mut egui::Ui, test: &mut Where) {
+        let d = self.controls.dataset;
         let before = test.field.clone();
         let shown = match &test.field {
-            Field::Name => "name",
+            Field::Name => &d.names_are,
             Field::Links => "links",
             Field::Selected => "selected",
             Field::Pinned => "pinned",
@@ -2355,18 +2356,23 @@ impl Viewer<'_> {
             .selected_text(shown.to_string())
             .width(170.0)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut test.field, Field::Name, "name");
                 ui.selectable_value(&mut test.field, Field::Links, "links");
                 ui.selectable_value(&mut test.field, Field::Selected, "selected")
                     .on_hover_text("Nodes that are selected, or in the selected folder");
                 ui.selectable_value(&mut test.field, Field::Pinned, "pinned")
                     .on_hover_text("Nodes that have a pin");
-                let columns = &self.network.columns;
-                let widest = details::widest(columns);
-                for column in columns {
-                    let is_it = matches!(&test.field, Field::Column(c) if *c == column.name);
+                let widest = details::widest(&d.network.columns);
+                for (_, column) in d.listed() {
+                    // Any data has names, so a graph that goes by those works everywhere. As
+                    // numbers they're a column, to compare with "at least" and such.
+                    let is_text = matches!(column.values, Values::Text(_));
+                    let field = match column.name == d.names_are && is_text {
+                        true => Field::Name,
+                        false => Field::Column(column.name.clone()),
+                    };
+                    let is_it = test.field == field;
                     if details::line(ui, is_it, &column.name, column.values.example(), widest) {
-                        test.field = Field::Column(column.name.clone());
+                        test.field = field;
                     }
                 }
             });
