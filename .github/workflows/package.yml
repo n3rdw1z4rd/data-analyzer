@@ -43,7 +43,7 @@ jobs:
         run: |
           systems='{"os":"ubuntu-latest","name":"linux-x64","formats":"deb"}'
           if [ "$MACOS" = true ]; then
-            systems+=',{"os":"macos-latest","name":"macos-arm64","formats":"app,dmg"}'
+            systems+=',{"os":"macos-latest","name":"macos-arm64","formats":"app"}'
           fi
           if [ "$WINDOWS" = true ]; then
             systems+=',{"os":"windows-latest","name":"windows-x64","formats":"nsis"}'
@@ -66,19 +66,20 @@ jobs:
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Make packages
         run: cargo packager --release -p mulapin --formats "${{ matrix.system.formats }}"
-      - name: Check the Mac app and pack it
+      - name: Make the Mac's disk image
         if: runner.os == 'macOS'
-        # A tar keeps the app runnable; artifacts alone don't.
         run: |
           plutil -p "target/packages/mul.apin.app/Contents/Info.plist"
-          "target/packages/mul.apin.app/Contents/MacOS/mulapin" --help
-          tar -czf target/packages/app.tar.gz -C target/packages "mul.apin.app"
+          apps/mulapin/mac-image.sh
       - name: Check that the disk image opens
         if: runner.os == 'macOS'
         # Making one can go wrong without an error.
         run: |
-          hdiutil attach target/packages/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image"
+          sw_vers
+          hdiutil attach target/packages/mulapin-mac.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image"
+          mount | grep "$RUNNER_TEMP/image"
           ls -la "$RUNNER_TEMP/image"
+          codesign --verify --strict "$RUNNER_TEMP/image/mul.apin.app"
           test -f "$RUNNER_TEMP/image/mul.apin.app/Contents/Resources/LICENSE"
           "$RUNNER_TEMP/image/mul.apin.app/Contents/MacOS/mulapin" --help
           hdiutil detach "$RUNNER_TEMP/image"
@@ -87,7 +88,6 @@ jobs:
           name: packages-${{ matrix.system.name }}
           path: |
             target/packages/*.dmg
-            target/packages/*.tar.gz
             target/packages/*.exe
             target/packages/*.deb
           if-no-files-found: error

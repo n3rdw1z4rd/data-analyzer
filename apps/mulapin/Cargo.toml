@@ -5,8 +5,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-# Not `license-file`, which `cargo packager` would add to the Mac's disk image as a page to agree
-# to. An image like that doesn't open.
+# Not `license-file`: then installers would ask people to agree to it, which the AGPL doesn't
+# need for running a program.
 license = "AGPL-3.0-only"
 homepage = "https://n3rdw1z4rd.github.io/data-analyzer/"
 repository = "https://github.com/n3rdw1z4rd/data-analyzer"

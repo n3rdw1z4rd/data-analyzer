@@ -21,7 +21,13 @@ That builds the app and makes `mul.apin.app`. Copy it to Applications:
 cp -R "target/packages/mul.apin.app" /Applications/
 ```
 
-Use `--formats app,dmg` for a disk image as well.
+To give it to someone else, make a disk image of it:
+
+```bash
+apps/mulapin/mac-image.sh
+```
+
+That makes `target/packages/mulapin-mac.dmg`. Open it, and drag the app to Applications.
 
 A package you made yourself opens like any app. It isn't signed by a registered developer, so a Mac refuses
 one that was downloaded, until you allow it under **System Settings > Privacy & Security**. Signing takes
