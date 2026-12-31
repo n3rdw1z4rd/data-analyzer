@@ -41,6 +41,9 @@ quick-xml = "0.39"
 rayon = "1.12"
 nix = { version = "0.30", default-features = false, features = ["user"] }
 regex = "1"
+# Opens a file in the app that the system has for it. On Windows without going through a
+# command line, which would trip over some names.
+open = { version = "5.4", features = ["shellexecute-on-windows"] }
 rfd = "0.18"
 # "bundled" compiles SQLite in, so nobody has to install it. "serialize" opens databases
 # from memory.

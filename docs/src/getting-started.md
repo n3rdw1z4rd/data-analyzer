@@ -205,6 +205,8 @@ Nothing in a repository is run or changed.
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The Inspector** lists for a file, under **More**, what it imports, what imports it, and its commits.
+- **Open**, in the Inspector while files are arranged **by folder**, opens the file as it is on your disk now, in the app your
+  system has for it. That's the same as a double-click in Finder or Explorer, so scripts may run.
 - **Play**, in the **Timeline** tool, which comes with a history, replays it by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
