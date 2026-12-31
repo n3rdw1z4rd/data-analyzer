@@ -52,7 +52,7 @@ That's for Debian and Ubuntu. Use `appimage` for a file that runs on most others
 
 ## From GitHub
 
-Open [Package app](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/package.yml), in the list
+Open [Package app](https://github.com/n3rdw1z4rd/mulapin/actions/workflows/package.yml), in the list
 of workflows on the Actions tab, and choose **Run workflow**. It makes the Linux package, and the ones for macOS
 and Windows if you check them. They're under **Artifacts** at the bottom of the finished run, for 14 days.
 

@@ -13,7 +13,7 @@ use super::work::Tab;
 use crate::dataset::{EXAMPLES, Source};
 
 /// Where the guide is.
-const GUIDE: &str = "https://n3rdw1z4rd.github.io/data-analyzer/";
+const GUIDE: &str = "https://n3rdw1z4rd.github.io/mulapin/";
 
 /// Something to do, from a menu or with a shortcut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

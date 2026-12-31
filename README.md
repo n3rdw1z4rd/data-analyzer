@@ -1,11 +1,11 @@
 # mul.apin
 
-[![CI](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml)
+[![CI](https://github.com/n3rdw1z4rd/mulapin/actions/workflows/ci.yml/badge.svg)](https://github.com/n3rdw1z4rd/mulapin/actions/workflows/ci.yml)
 
-**[Documentation](https://n3rdw1z4rd.github.io/data-analyzer/)** ·
-**[Getting started](https://n3rdw1z4rd.github.io/data-analyzer/getting-started.html)** ·
-**[API reference](https://n3rdw1z4rd.github.io/data-analyzer/api-reference.html)** ·
-**[Plan](https://n3rdw1z4rd.github.io/data-analyzer/plan.html)**
+**[Documentation](https://n3rdw1z4rd.github.io/mulapin/)** ·
+**[Getting started](https://n3rdw1z4rd.github.io/mulapin/getting-started.html)** ·
+**[API reference](https://n3rdw1z4rd.github.io/mulapin/api-reference.html)** ·
+**[Plan](https://n3rdw1z4rd.github.io/mulapin/plan.html)**
 
 A desktop app for investigating data in 3D: see how things are connected, find what isn't obvious, and
 keep the evidence.
@@ -74,11 +74,11 @@ says how to install them.
 Open a new terminal, so that it finds Rust:
 
 ```bash
-git clone https://github.com/n3rdw1z4rd/data-analyzer.git
+git clone https://github.com/n3rdw1z4rd/mulapin.git
 ```
 
 ```bash
-cd data-analyzer
+cd mulapin
 ```
 
 ```bash
@@ -164,9 +164,9 @@ Files are nodes, folders contain them, and imports are links. It reads the histo
 
 | | On the website | In this repository |
 |---|---|---|
-| How to use it | [Getting started](https://n3rdw1z4rd.github.io/data-analyzer/getting-started.html) | [getting-started.md](docs/src/getting-started.md) |
-| The code, crate by crate | [API reference](https://n3rdw1z4rd.github.io/data-analyzer/api-reference.html) | [crates](crates) |
-| Style, tests, docs and CI | [Contributing](https://n3rdw1z4rd.github.io/data-analyzer/contributing.html) | [contributing.md](docs/src/contributing.md) |
-| What's next, such as 4D | [Plan](https://n3rdw1z4rd.github.io/data-analyzer/plan.html) | [plan.md](docs/src/plan.md) |
+| How to use it | [Getting started](https://n3rdw1z4rd.github.io/mulapin/getting-started.html) | [getting-started.md](docs/src/getting-started.md) |
+| The code, crate by crate | [API reference](https://n3rdw1z4rd.github.io/mulapin/api-reference.html) | [crates](crates) |
+| Style, tests, docs and CI | [Contributing](https://n3rdw1z4rd.github.io/mulapin/contributing.html) | [contributing.md](docs/src/contributing.md) |
+| What's next, such as 4D | [Plan](https://n3rdw1z4rd.github.io/mulapin/plan.html) | [plan.md](docs/src/plan.md) |
 
 The license is [AGPL-3.0](LICENSE).

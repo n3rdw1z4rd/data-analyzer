@@ -12,7 +12,7 @@ That opens the network of packages this app is built from. Without a file, it ma
 [sample data](#sample-data). The first build takes a few minutes. The right version of Rust installs itself.
 
 A Linux build, and sometimes macOS and Windows ones, is also attached to each run of the
-[CI workflow](https://github.com/n3rdw1z4rd/data-analyzer/actions/workflows/ci.yml).
+[CI workflow](https://github.com/n3rdw1z4rd/mulapin/actions/workflows/ci.yml).
 Downloading it needs a GitHub account.
 
 To install it like any other app, with its own icon, see [Packages](packages.md).
@@ -825,7 +825,7 @@ detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TI
 **File > Examples > Solar System** opens it: the Sun, its
 planets and dwarf planets, their moons, and about 3,400 asteroids and other small bodies. Each
 is linked to what it orbits, by a **Link by ID or Name** tool that reads the column **orbits**. The numbers are from NASA/JPL, by way of
-[Wakusei Planets](https://github.com/n3rdw1z4rd/data-analyzer/blob/main/examples/solar-system/README.md).
+[Wakusei Planets](https://github.com/n3rdw1z4rd/mulapin/blob/main/examples/solar-system/README.md).
 
 Bodies are in the directions where they were on 9 June 2026. **Distances aren't to scale**, or the planets
 would be lost in empty space: those from the Sun are squeezed, and those of moons are stretched. For the

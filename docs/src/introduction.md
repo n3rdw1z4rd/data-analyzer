@@ -18,4 +18,4 @@ several files, and compare any two versions. Next come 4D and simulated quantum 
 
 - [Getting started](getting-started.md): run it and find your way around
 - [API reference](api-reference.md): the code, crate by crate
-- [Source on GitHub](https://github.com/n3rdw1z4rd/data-analyzer)
+- [Source on GitHub](https://github.com/n3rdw1z4rd/mulapin)

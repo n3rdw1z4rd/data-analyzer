@@ -9,8 +9,8 @@ src = "src"
 build-dir = "../target/site"
 
 [output.html]
-site-url = "/data-analyzer/"
+site-url = "/mulapin/"
 default-theme = "ayu"
 preferred-dark-theme = "ayu"
-git-repository-url = "https://github.com/n3rdw1z4rd/data-analyzer"
-edit-url-template = "https://github.com/n3rdw1z4rd/data-analyzer/edit/main/docs/{path}"
+git-repository-url = "https://github.com/n3rdw1z4rd/mulapin"
+edit-url-template = "https://github.com/n3rdw1z4rd/mulapin/edit/main/docs/{path}"
