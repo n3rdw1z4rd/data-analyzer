@@ -50,6 +50,7 @@ mod scaling;
 mod searching;
 mod several;
 mod source;
+mod switching;
 mod tidy;
 mod time;
 mod tools;
@@ -123,6 +124,8 @@ pub struct App {
     /// Which details connect the selected node to others.
     matching: matching::Matching,
     /// What tools did that were taken out, for Undo.
+    /// What tools that are switched off had decided.
+    resting: switching::Resting,
     removed: removing::Removed,
     /// Links for everyone, being worked out.
     linking: linkers::Linking,
@@ -284,6 +287,7 @@ impl App {
             timeline: None,
             matching: matching::Matching::default(),
             removed: removing::Removed::default(),
+            resting: switching::Resting::default(),
             linking: linkers::Linking::default(),
             history_refused: false,
             finding: finding::Finding::default(),
@@ -503,6 +507,7 @@ impl App {
             }
             d.pins.save(&d.network, d.folders(), &mut put);
             self.tools.save(&mut put);
+            self.resting.save(&mut put);
             if let Some(v) = &d.versions {
                 put("version", v.now.to_string());
                 if let Some(c) = &v.compared {
@@ -752,6 +757,9 @@ impl App {
         self.dataset = Some(dataset);
         self.jump_to_fit();
         self.restore_view(&view);
+        if let Some(now) = self.looks().filter(|_| !is_again) {
+            self.resting = switching::Resting::read(&view, now);
+        }
         if !is_again {
             self.start_noticing();
         }
@@ -1039,6 +1047,7 @@ impl eframe::App for App {
         self.refresh_history(&ctx);
         self.refresh_links(&ctx);
         self.refresh_analyses(&ctx);
+        self.resume(&ctx);
         self.notice_changes(&ctx);
 
         // A measurement shows only itself, so that nothing else takes time.

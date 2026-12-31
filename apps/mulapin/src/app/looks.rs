@@ -17,6 +17,7 @@ use super::details;
 use super::files::FolderTool;
 use super::legend::Legend;
 use super::searching::Searching;
+use super::switching::Resting;
 use super::tools::Pick;
 use super::words::with_commas;
 use crate::color::COLORS;
@@ -36,8 +37,8 @@ pub(super) struct Looks {
     arrangement: Arrangement,
     /// What decides x, y and z, as project files say it.
     along: [String; 3],
-    spread: bool,
-    scale: Scale,
+    pub spread: bool,
+    pub scale: Scale,
     pub time: Option<String>,
     percent: f32,
     hide_unlinked: bool,
@@ -91,6 +92,30 @@ impl Looks {
         // As `Dataset::write_along` puts it.
         let axes = axes.filter_map(|text| text.strip_prefix("column|")?.splitn(3, '|').nth(2));
         axes.map(String::from).chain(self.time.clone()).collect()
+    }
+
+    /// The columns that decide places.
+    pub fn place_columns(&self) -> Vec<String> {
+        self.clone().without_time().columns()
+    }
+
+    /// The same without what a Timeline tool decides.
+    pub fn without_time(self) -> Self {
+        Self { time: None, ..self }
+    }
+
+    /// Whether nodes are in the same places.
+    pub fn has_same_places(&self, other: &Self) -> bool {
+        (self.arrangement, &self.along) == (other.arrangement, &other.along)
+    }
+
+    /// The same with nodes in the places of `other`.
+    pub fn with_places_of(&self, other: &Self) -> Self {
+        Self {
+            arrangement: other.arrangement,
+            along: other.along.clone(),
+            ..self.clone()
+        }
     }
 
     /// Without places that this data has nothing for: nodes stay where they are then.
@@ -156,6 +181,8 @@ pub(super) struct Controls<'a> {
     /// The history that a tool asks for couldn't be read.
     pub refused: bool,
     pub looks: Looks,
+    /// What tools that are off had decided.
+    pub resting: Resting,
     pub wish: Option<Wish>,
     /// The folders to choose from, if there are any.
     pub folders: Option<FolderTool>,
@@ -711,5 +738,29 @@ fn axis_choice(
     {
         ui.checkbox(log, "log")
             .on_hover_text("Makes each power of ten equally long. Only shows values above 0.");
+    }
+}
+
+#[cfg(test)]
+impl Looks {
+    /// Any settings at all.
+    pub fn for_tests() -> Self {
+        Self {
+            arrangement: Arrangement::Random,
+            along: ["flat", "flat", "flat"].map(String::from),
+            spread: true,
+            scale: Scale::default(),
+            time: None,
+            percent: 100.0,
+            hide_unlinked: false,
+        }
+    }
+
+    /// The same along x.
+    pub fn along_for_tests(x: &str) -> Self {
+        let mut looks = Self::for_tests();
+        looks.arrangement = Arrangement::Axes;
+        looks.along[0] = x.into();
+        looks
     }
 }

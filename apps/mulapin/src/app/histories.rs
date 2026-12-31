@@ -105,7 +105,9 @@ impl App {
         };
         if let Some(control) = d.files.as_ref().and_then(|f| f.control) {
             let step = Step::History(control.system.into());
-            if self.tools.has_step(&step) {
+            if self.tools.turn_on(&step) {
+                // It was there already, just switched off.
+            } else if self.tools.has_step(&step) {
                 self.message = Some(format!("Lead a wire into the {} tool", control.system));
             } else {
                 self.tools.add_first(step);

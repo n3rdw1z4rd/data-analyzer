@@ -47,6 +47,9 @@ pub struct Placed {
     /// It's drawn without its widest part.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub narrow: bool,
+    /// It's switched off, so nodes go through it as if it weren't there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
     /// What it does.
     pub step: Step,
 }
@@ -58,6 +61,7 @@ impl Placed {
             at,
             color: None,
             narrow: false,
+            off: false,
             step,
         }
     }
@@ -281,7 +285,7 @@ pub struct Search {
 }
 
 /// A list of nodes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct These {
     /// What they are together.
     pub what: String,
@@ -380,6 +384,11 @@ impl Step {
     /// Whether it's a place for settings: how nodes are arranged.
     pub fn is_settings(&self) -> bool {
         matches!(self, Self::Layout | Self::Timeline)
+    }
+
+    /// Whether it gives nodes more details.
+    pub fn makes_columns(&self) -> bool {
+        matches!(self, Self::Analyze(_) | Self::Table(_))
     }
 
     /// Whether one input takes any number of wires, for the nodes of all of them.
@@ -533,6 +542,23 @@ impl Filter {
         });
     }
 
+    /// The same tools and wires, but those that are off do nothing. They keep their places in
+    /// [`Filter::tools`].
+    pub fn in_use(&self) -> Self {
+        let mut filter = self.clone();
+        for tool in filter.tools.iter_mut().filter(|t| t.off) {
+            tool.color = None;
+            tool.step = match tool.step {
+                // Nothing comes from there.
+                Step::Data => Step::These(These::default()),
+                Step::Combine(_) => Step::Combine(Combine::Either),
+                // Without a folder, this lets everything through.
+                _ => Step::Folder(String::new()),
+            };
+        }
+        filter
+    }
+
     /// The systems whose history is asked for, by tools that something comes in to.
     pub fn histories(&self) -> Vec<&str> {
         let is_start = |i: &usize| self.tools[*i].step == Step::Data;
@@ -611,7 +637,7 @@ impl Filter {
     }
 
     /// Whether every node gets to a tool, whatever the nodes are.
-    fn gets_everything(&self, at: usize) -> bool {
+    pub fn gets_everything(&self, at: usize) -> bool {
         let wires: Vec<&Wire> = self.wires.iter().filter(|w| w.to == at).collect();
         wires.is_empty()
             || wires.iter().any(|w| match &self.tools[w.from].step {
@@ -1227,6 +1253,49 @@ mod tests {
             directed: 4,
             reversed: false,
         }
+    }
+
+    #[test]
+    fn nodes_go_through_tools_that_are_off() {
+        let network = network();
+        let place = |step| Placed::new([0.0; 2], step);
+        let only = Step::These(These {
+            what: "one".into(),
+            names: vec!["odd".into()],
+        });
+        let wire = |from, to| Wire { from, to, input: 0 };
+        let mut filter = Filter {
+            tools: vec![
+                place(Step::Data),
+                place(only),
+                place(Step::Invert),
+                place(Step::Show(Show::HideRest)),
+            ],
+            wires: vec![wire(0, 1), wire(1, 2), wire(2, 3)],
+        };
+        filter.tools[1].color = Some([1, 2, 3]);
+        let shown = |filter: &Filter| {
+            let filter = filter.in_use();
+            let effect = filter.effect(&filter.evaluate(&world(&network)));
+            (filter.has_result(), effect.shown)
+        };
+        assert_eq!(shown(&filter), (true, vec![true, true, true, true, false]));
+        filter.tools[2].off = true;
+        assert_eq!(
+            shown(&filter),
+            (true, vec![false, false, false, false, true])
+        );
+        filter.tools[1].off = true;
+        assert_eq!(shown(&filter), (true, vec![true; 5]));
+        assert_eq!(filter.in_use().tools[1].color, None);
+
+        // Without a beginning or an end, there's nothing to see.
+        filter.tools[0].off = true;
+        assert_eq!(shown(&filter), (false, vec![false; 5]));
+        filter.tools[0].off = false;
+        filter.tools[3].off = true;
+        assert!(!shown(&filter).0);
+        assert!(filter.check().is_ok());
     }
 
     #[test]

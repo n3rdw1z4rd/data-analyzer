@@ -26,6 +26,7 @@ use super::linkers;
 use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
 use super::removing::Present;
+use super::switching::switch;
 use super::tidy::{snap, tidy};
 use super::time::window;
 use super::words::with_commas;
@@ -100,6 +101,8 @@ pub(super) struct Tools {
     colors: HashMap<NodeId, [u8; 3]>,
     /// The tools that are drawn without their widest part.
     narrow: HashSet<NodeId>,
+    /// The tools that are switched off.
+    off: HashSet<NodeId>,
     /// Whether they have any effect.
     pub on: bool,
     /// How many nodes come out of each tool, or what's wrong with it.
@@ -272,7 +275,8 @@ fn from_the_top(filter: &Filter) -> Vec<usize> {
 
 /// Whether two filters do the same, wherever their tools are.
 fn same_logic(a: &Filter, b: &Filter) -> bool {
-    let is_same = |(a, b): (&Placed, &Placed)| (&a.step, a.color) == (&b.step, b.color);
+    let is_same =
+        |(a, b): (&Placed, &Placed)| (&a.step, a.color, a.off) == (&b.step, b.color, b.off);
     a.wires == b.wires
         && a.tools.len() == b.tools.len()
         && a.tools.iter().zip(&b.tools).all(is_same)
@@ -289,7 +293,8 @@ impl Tools {
         let snarl = to_snarl(&filter);
         Self {
             colors: colors_in(&snarl, &filter),
-            narrow: narrow_in(&snarl, &filter),
+            narrow: those_in(&snarl, &filter, |b| b.narrow),
+            off: those_in(&snarl, &filter, |b| b.off),
             snarl,
             on,
             outcomes: HashMap::new(),
@@ -324,6 +329,7 @@ impl Tools {
     /// purpose, so this is the one for analyses to change. It's added if there is none.
     pub fn first_look(&mut self) -> &mut Appearance {
         let (filter, ids) = self.filter();
+        let filter = filter.in_use();
         let depths = filter.depths();
         let all = filter.tools.iter().enumerate();
         let first = all
@@ -333,13 +339,7 @@ impl Tools {
             })
             // Without a wire, it does nothing.
             .filter(|(i, _)| filter.wires.iter().any(|w| w.to == *i))
-            .filter(|(i, _)| {
-                let out = OutPinId {
-                    node: ids[*i],
-                    output: 0,
-                };
-                is_everything(&self.snarl, out)
-            })
+            .filter(|(i, _)| filter.gets_everything(*i))
             .min_by_key(|&(i, is_same)| (is_same, depths[i]));
         let id = match first {
             Some((i, _)) => ids[i],
@@ -412,6 +412,7 @@ impl Tools {
         for (b, id) in filter.tools.iter_mut().zip(&ids) {
             b.color = self.colors.get(id).copied();
             b.narrow = self.narrow.contains(id);
+            b.off = self.off.contains(id);
         }
         (filter, ids)
     }
@@ -514,13 +515,16 @@ impl Tools {
             return false;
         }
         let step = pick.step();
-        self.last_filters().0.iter().any(|&b| self.snarl[b] == step)
+        let (filters, _) = self.last_filters();
+        let mut filters = filters.iter().filter(|b| !self.off.contains(b));
+        filters.any(|&b| self.snarl[b] == step)
     }
 
     /// The tool for a kind of thing, if there is one and it's in use.
     fn tool_for(&self, kind: &Pick) -> Option<&Step> {
         let (filters, _) = self.last_filters();
-        let mut steps = filters.into_iter().map(|b| &self.snarl[b]);
+        let filters = filters.into_iter().filter(|b| !self.off.contains(b));
+        let mut steps = filters.map(|b| &self.snarl[b]);
         steps.find(|step| self.on && kind.is_kind(step))
     }
 
@@ -553,6 +557,7 @@ impl Tools {
         let (filters, end) = self.last_filters();
         if let Some(&old) = filters.iter().find(|&&b| pick.is_kind(&self.snarl[b])) {
             self.snarl[old] = step;
+            self.off.remove(&old);
             return;
         }
         let end = end.unwrap_or_else(|| {
@@ -776,9 +781,12 @@ impl Tools {
     fn remember(&mut self, filter: &Filter, looks: Option<Looks>) {
         let same_looks = self.last_looks.is_none() || looks == self.last_looks;
         if !same_logic(filter, &self.last) || !same_looks {
+            let mut both = filter.tools.iter().zip(&self.last.tools);
+            let is_switched = both.any(|(new, old)| new.off != old.off);
             // Typing a word is one change, but a new tool is always one of its own.
             let is_new = filter.tools.len() != self.last.tools.len()
                 || filter.wires != self.last.wires
+                || is_switched
                 || self.changed.elapsed() > TOGETHER;
             if is_new {
                 self.keep_for_undo();
@@ -882,7 +890,8 @@ impl Tools {
         self.fit |= filter.tools.len() != self.last.tools.len();
         self.snarl = to_snarl(&filter);
         self.colors = colors_in(&self.snarl, &filter);
-        self.narrow = narrow_in(&self.snarl, &filter);
+        self.narrow = those_in(&self.snarl, &filter, |b| b.narrow);
+        self.off = those_in(&self.snarl, &filter, |b| b.off);
         self.wire_clicked = None;
         // Numbers of tools may stand for others now.
         self.sizes.clear();
@@ -936,7 +945,7 @@ impl Tools {
 
     /// What each tool for it looks for inside files.
     pub fn searches(&self) -> Vec<Search> {
-        let searches = self.snarl.nodes().filter_map(|step| match step {
+        let searches = self.used().filter_map(|step| match step {
             Step::Search(search) => Some(search.clone()),
             _ => None,
         });
@@ -958,7 +967,12 @@ impl Tools {
 
     /// Have a tool to look inside files, ready to type in.
     pub fn start_search(&mut self) {
-        if self.searches().is_empty() {
+        let mut steps = self.snarl.nodes_ids_data();
+        let is_search = |step: &Step| matches!(step, Step::Search(_));
+        let there = steps.find(|(_, b)| is_search(&b.value)).map(|(id, _)| id);
+        if let Some(there) = there.filter(|_| self.searches().is_empty()) {
+            self.off.remove(&there);
+        } else if there.is_none() {
             self.add(Step::Search(Search::default()));
         }
         (self.on, self.focus_search, self.fit) = (true, true, true);
@@ -977,9 +991,42 @@ impl Tools {
         has(&self.snarl, step)
     }
 
-    /// Have a tool for an analysis.
+    /// What the tools do that are on.
+    fn used(&self) -> impl Iterator<Item = &Step> {
+        let tools = self.snarl.nodes_ids_data();
+        let used = tools.filter(|(id, _)| !self.off.contains(id));
+        used.map(|(_, b)| &b.value)
+    }
+
+    /// Whether there's a tool that does exactly this, and is on.
+    pub fn uses(&self, step: &Step) -> bool {
+        self.used().any(|s| s == step)
+    }
+
+    /// Whether there's a tool that would do exactly this, but is switched off.
+    pub fn is_off(&self, step: &Step) -> bool {
+        self.has_step(step) && !self.uses(step)
+    }
+
+    /// Whether nothing shows because the first or the last tool is off.
+    pub fn is_end_off(&self) -> bool {
+        let is_end = |step: &Step| matches!(step, Step::Data | Step::Show(_));
+        self.off.iter().any(|&id| is_end(&self.snarl[id]))
+    }
+
+    /// Switch on a tool that does exactly this, if there's one that's off.
+    pub fn turn_on(&mut self, step: &Step) -> bool {
+        if !self.is_off(step) {
+            return false;
+        }
+        let mut tools = self.snarl.nodes_ids_data();
+        let found = tools.find(|(_, b)| b.value == *step).map(|(id, _)| id);
+        found.is_some_and(|id| self.off.remove(&id))
+    }
+
+    /// Have a tool for an analysis, and have it on.
     pub fn add_analysis(&mut self, analysis: Analysis) {
-        if !self.has_analysis(analysis) {
+        if !self.turn_on(&Step::Analyze(analysis)) && !self.has_analysis(analysis) {
             self.add(Step::Analyze(analysis));
         }
     }
@@ -1014,7 +1061,8 @@ impl Tools {
         groups: Option<&str>,
         maker: impl Fn(&str) -> Option<Analysis>,
     ) -> bool {
-        let before = self.before_analysis(analysis);
+        let mut before = self.before_analysis(analysis);
+        before.retain(|id| !self.off.contains(id));
         let tests = before.iter().filter_map(|&node| match &self.snarl[node] {
             Step::Where(test) => Some(test.tests()),
             _ => None,
@@ -1028,14 +1076,13 @@ impl Tools {
         // Results of analyses that come first are known before this one runs.
         makers.all(|from| {
             let step = Step::Analyze(from);
-            from != analysis
-                && (!self.has_analysis(from) || before.iter().any(|&b| self.snarl[b] == step))
+            from != analysis && (!self.uses(&step) || before.iter().any(|&b| self.snarl[b] == step))
         })
     }
 
     /// Every column that tools turn into something else, and into what.
     pub fn conversions(&self) -> Vec<(Convert, String)> {
-        let tables = self.snarl.nodes().filter_map(|step| match step {
+        let tables = self.used().filter_map(|step| match step {
             Step::Table(columns) => Some(columns),
             _ => None,
         });
@@ -1084,7 +1131,7 @@ impl Tools {
 
     /// Have a tool that says how nodes are arranged, since something is about to change that.
     pub fn have_layout(&mut self) {
-        if !has(&self.snarl, &Step::Layout) {
+        if !self.turn_on(&Step::Layout) && !has(&self.snarl, &Step::Layout) {
             self.add_first(Step::Layout);
         }
     }
@@ -1137,6 +1184,7 @@ impl Tools {
         // Its number may go to another tool.
         self.colors.remove(&node);
         self.narrow.remove(&node);
+        self.off.remove(&node);
         self.sizes.remove(&node);
     }
 
@@ -1178,12 +1226,15 @@ fn to_snarl(filter: &Filter) -> Snarl<Step> {
     snarl
 }
 
-/// The tools as the analysis knows them, and which each one is on screen.
-/// The tools that are drawn narrow, once they're in `snarl`.
-fn narrow_in(snarl: &Snarl<Step>, filter: &Filter) -> HashSet<NodeId> {
+/// The tools for which something `is_so`, once they're in `snarl`.
+fn those_in(
+    snarl: &Snarl<Step>,
+    filter: &Filter,
+    is_so: impl Fn(&Placed) -> bool,
+) -> HashSet<NodeId> {
     let ids = snarl.nodes_ids_data().map(|(id, _)| id);
     let all = ids.zip(&filter.tools);
-    all.filter(|(_, b)| b.narrow).map(|(id, _)| id).collect()
+    all.filter(|(_, b)| is_so(b)).map(|(id, _)| id).collect()
 }
 
 /// The colors that tools have, once they're in `snarl`.
@@ -1193,6 +1244,7 @@ fn colors_in(snarl: &Snarl<Step>, filter: &Filter) -> HashMap<NodeId, [u8; 3]> {
     all.filter_map(|(id, b)| Some((id, b.color?))).collect()
 }
 
+/// The tools as the analysis knows them, and which each one is on screen.
 fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
     let (mut tools, mut ids) = (Vec::new(), Vec::new());
     for (id, node) in snarl.nodes_ids_data() {
@@ -1224,6 +1276,7 @@ impl App {
         };
         let (filter, ids) = self.tools.filter();
         self.tools.remember(&filter, looks);
+        let filter = filter.in_use();
         // Working it all out again takes a moment, so only for what makes a difference.
         let uses = |field: Field| {
             filter.tools.iter().any(|b| match &b.step {
@@ -1328,9 +1381,14 @@ impl App {
             .iter()
             .map(|(_, look, nodes)| (look.size.clone(), nodes.to_vec()));
         let sizes: Vec<(SizeBy, Vec<bool>)> = sizes.collect();
-        let is_restyled = paint != self.paint || sizes != d.sizes;
+        // The column they go by may be back, with what an analysis found anew.
+        let is_new = |b: &Basis| !Arc::ptr_eq(&b.network, &basis.network);
+        let is_resized = sizes != d.sizes
+            || (self.tools.from.as_ref().is_some_and(is_new)
+                && sizes.iter().any(|(by, _)| matches!(by, SizeBy::Column(_))));
+        let is_restyled = paint != self.paint || is_resized;
         (self.tools.painted, self.paint) = (painted, paint);
-        if sizes != d.sizes {
+        if is_resized {
             d.sizes = sizes;
             d.resize();
         }
@@ -1425,7 +1483,7 @@ impl App {
         // Everything that an analysis found, next to the tools.
         let listed = self.analyses.listed;
         let is_there = |listed: &Listed| match *listed {
-            Listed::Analysis(analysis) => self.tools.has_analysis(analysis),
+            Listed::Analysis(analysis) => self.tools.uses(&Step::Analyze(analysis)),
             Listed::Search(node) => self.tools.search_in(node).is_some(),
             Listed::HiddenPairs => self.dataset.as_ref().is_some_and(|d| d.files.is_some()),
             Listed::Pins => self.dataset.is_some(),
@@ -1548,6 +1606,7 @@ impl App {
                 linking: self.linking.is_busy(),
                 refused: self.history_refused,
                 looks: looks.clone(),
+                resting: std::mem::take(&mut self.resting),
                 folders,
                 scrolled,
                 lists: Vec::new(),
@@ -1566,6 +1625,7 @@ impl App {
             passed: &tools.passed,
             colors: &mut tools.colors,
             narrow: &mut tools.narrow,
+            off: &mut tools.off,
             to_screen: &mut tools.to_screen,
             shift,
             fit: fits.then(|| fitting(tools.canvas, &tools.snarl, &tools.fitted)),
@@ -1612,6 +1672,7 @@ impl App {
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
         self.timeline = viewer.controls.timeline;
+        self.resting = viewer.controls.resting;
         self.legends_open = viewer.controls.legends_open;
         let lists = viewer.controls.lists.into_iter();
         tools.lists = lists.map(|list| tools.to_screen * list).collect();
@@ -1669,6 +1730,7 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let is_undo = go_back.is_some();
+        self.follow_switches(&before, &looks, is_undo);
         if let Some(before) = go_back {
             self.follow_undo();
             self.graph_opening = None;
@@ -1677,6 +1739,7 @@ impl App {
             self.update_values(&ctx);
             self.apply_looks(&ctx, &before, true);
         } else if chosen != looks {
+            self.forget_resting(&chosen, &looks);
             self.apply_looks(&ctx, &chosen, false);
         }
         if !is_undo {
@@ -1992,6 +2055,7 @@ struct Viewer<'a> {
     passed: &'a HashMap<NodeId, Vec<bool>>,
     colors: &'a mut HashMap<NodeId, [u8; 3]>,
     narrow: &'a mut HashSet<NodeId>,
+    off: &'a mut HashSet<NodeId>,
     to_screen: &'a mut TSTransform,
     /// How far the panel moved.
     shift: egui::Vec2,
@@ -2038,39 +2102,26 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) {
-        ui.strong(title(&snarl[node]));
-        if snarl[node].can_color() {
-            let mut color = self.colors.get(&node).copied();
-            if color_button(ui, &mut color) {
-                match color {
-                    Some(color) => self.colors.insert(node, color),
-                    None => self.colors.remove(&node),
-                };
-            }
-        }
-        if let Step::Where(test) = &mut snarl[node] {
-            let button = ui.small_button("+").on_hover_text("Add another test");
-            if button.clicked() {
-                // Most likely about the same thing.
-                test.more.push(Where {
-                    field: test.field.clone(),
-                    test: test.test,
-                    ..Where::default()
-                });
-                self.has_grown = true;
-            }
-        }
-        if let Step::Table(_) = snarl[node] {
-            let (sign, hint) = match self.narrow.contains(&node) {
-                true => ("»", "Show the new columns"),
-                false => ("«", "Hide the new columns, to save room"),
-            };
-            if ui.small_button(sign).on_hover_text(hint).clicked() && !self.narrow.remove(&node) {
-                self.narrow.insert(node);
-            }
-        }
-        if ui.small_button("×").on_hover_text("Delete it").clicked() {
-            self.removed.push(node);
+        let title = egui::RichText::new(title(&snarl[node])).strong();
+        let title = match self.off.contains(&node) {
+            true => ui.weak(title.strikethrough()),
+            false => ui.label(title),
+        };
+        let height = title.rect.height();
+        // The buttons go to the right. Only the room they need counts, or a tool that got wide
+        // once would stay like that.
+        let id = egui::Id::unique(("buttons of a tool", node));
+        let width = ui.data(|data| data.get_temp(id)).unwrap_or(60.0);
+        ui.add_space(6.0);
+        let (mut room, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+        room.max.x = room.max.x.max(ui.max_rect().right());
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(layout));
+        self.show_buttons(node, &mut buttons, snarl);
+        let needed = buttons.min_rect().width();
+        if needed != width {
+            ui.data_mut(|data| data.insert_temp(id, needed));
+            ui.ctx().request_repaint();
         }
     }
 
@@ -2099,6 +2150,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
             self.show_count(ui, *count);
         }
         let color = match &snarl[pin.id.node] {
+            _ if self.off.contains(&pin.id.node) => None,
             Step::Appearance(look) => match look.color {
                 ColorBy::Custom(color) => Some(color),
                 _ => None,
@@ -2128,6 +2180,11 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui.vertical(|ui| {
             // Tools grow with what's in them, so nothing has to go on a second line.
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let is_off = self.off.contains(&node);
+            if is_off {
+                // Nothing in there would have any effect.
+                ui.disable();
+            }
             match &mut snarl[node] {
                 Step::Data => self.controls.source(ui),
                 Step::Where(test) => self.show_tests(ui, test),
@@ -2154,6 +2211,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "combine", how, &choices);
                 }
                 Step::Invert => {}
+                step if is_off && step.is_settings() => self.show_resting(step, ui),
                 Step::Layout => self.controls.layout(ui),
                 Step::Timeline => self.controls.timeline_tool(ui),
                 Step::Analyze(analysis) => self.controls.analysis(ui, *analysis),
@@ -2284,7 +2342,18 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 if self.narrow.contains(&node) {
                     self.narrow.insert(copy);
                 }
+                if self.off.contains(&node) {
+                    self.off.insert(copy);
+                }
             }
+            ui.close();
+        }
+        let word = match self.off.contains(&node) {
+            true => "Switch On",
+            false => "Switch Off",
+        };
+        if ui.button(word).clicked() {
+            self.switch(node);
             ui.close();
         }
         if ui.button("Delete").clicked() {
@@ -2303,6 +2372,88 @@ impl SnarlViewer<Step> for Viewer<'_> {
 }
 
 impl Viewer<'_> {
+    /// The buttons in a tool's title, from right to left. The two that all tools have come
+    /// first, so they're always in the same place.
+    fn show_buttons(&mut self, node: NodeId, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
+        if ui.small_button("×").on_hover_text("Delete it").clicked() {
+            self.removed.push(node);
+        }
+        if switch(ui, !self.off.contains(&node)) {
+            self.switch(node);
+        }
+        if let Step::Table(_) = snarl[node] {
+            let (sign, hint) = match self.narrow.contains(&node) {
+                true => ("»", "Show the new columns"),
+                false => ("«", "Hide the new columns, to save room"),
+            };
+            if ui.small_button(sign).on_hover_text(hint).clicked() && !self.narrow.remove(&node) {
+                self.narrow.insert(node);
+            }
+        }
+        if let Step::Where(test) = &mut snarl[node] {
+            let button = ui.small_button("+").on_hover_text("Add another test");
+            if button.clicked() {
+                // Most likely about the same thing.
+                test.more.push(Where {
+                    field: test.field.clone(),
+                    test: test.test,
+                    ..Where::default()
+                });
+                self.has_grown = true;
+            }
+        }
+        if snarl[node].can_color() {
+            let mut color = self.colors.get(&node).copied();
+            if color_button(ui, &mut color) {
+                match color {
+                    Some(color) => self.colors.insert(node, color),
+                    None => self.colors.remove(&node),
+                };
+            }
+        }
+    }
+
+    /// Switch a tool off, or on again.
+    fn switch(&mut self, node: NodeId) {
+        if !self.off.remove(&node) {
+            self.off.insert(node);
+        }
+    }
+
+    /// Show where nodes were, or the time, in a tool for that that's off.
+    fn show_resting(&mut self, step: &Step, ui: &mut egui::Ui) {
+        let c = &mut self.controls;
+        let looks = c.looks.clone();
+        match step {
+            Step::Layout => {
+                if let Some(kept) = &c.resting.layout {
+                    c.looks = kept.clone();
+                }
+                c.layout(ui);
+            }
+            _ => {
+                let mut columns = c.dataset.network.columns.iter();
+                if let Some(kept) = &mut c.resting.time
+                    && let Some(at) = columns.position(|column| column.name == kept.column)
+                {
+                    c.looks.time = Some(kept.column.clone());
+                    c.timeline = kept.timeline.take();
+                    if let Some(t) = &mut c.timeline {
+                        t.column = at;
+                    }
+                }
+                c.timeline_tool(ui);
+                let shown = c.timeline.take();
+                if let Some(kept) = &mut c.resting.time
+                    && shown.is_some()
+                {
+                    kept.timeline = shown;
+                }
+            }
+        }
+        c.looks = looks;
+    }
+
     /// How many nodes come out.
     fn show_count(&self, ui: &mut egui::Ui, count: usize) {
         // As wide as the highest count, so tools keep their size as counts change.
@@ -3373,6 +3524,54 @@ mod tests {
         assert_eq!(wires(&tools).len(), 2);
         tools.undo();
         assert_eq!(to_filter(&tools.snarl).0, Filter::new());
+    }
+
+    #[test]
+    fn a_tool_that_is_off_stays_there() {
+        let mut tools = plain();
+        tools.add_analysis(Analysis::Communities);
+        let step = Step::Analyze(Analysis::Communities);
+        let mut nodes = tools.snarl.nodes_ids_data();
+        let node = nodes.find(|(_, b)| b.value == step).unwrap().0;
+        tools.remember(&tools.filter().0, None);
+        tools.off.insert(node);
+        assert!(tools.has_step(&step) && tools.is_off(&step) && !tools.uses(&step));
+
+        // It's a change of its own, that's saved and can be undone.
+        let again = Tools::restore(&view_of(&tools));
+        assert!(again.is_off(&step));
+        tools.remember(&tools.filter().0, None);
+        tools.undo();
+        assert!(tools.uses(&step));
+
+        // Asking for it anew switches it on, and adds no other.
+        let mut again = again;
+        again.add_analysis(Analysis::Communities);
+        assert!(again.uses(&step));
+        assert_eq!(again.filter().0.tools.len(), tools.filter().0.tools.len());
+    }
+
+    #[test]
+    fn a_pick_switches_its_tool_on() {
+        let mut tools = plain();
+        let pick = Pick::Folder("src".into());
+        tools.pick(&pick);
+        let node = tools.last_filters().0[0];
+        tools.off.insert(node);
+        assert!(!tools.is_picked(&pick));
+        tools.pick(&pick);
+        assert!(tools.is_picked(&pick));
+        assert_eq!(tools.last_filters().0, [node]);
+    }
+
+    #[test]
+    fn tables_that_are_off_convert_nothing() {
+        let mut tools = plain();
+        let columns = [("when".to_string(), Convert::Xy)].into_iter().collect();
+        let node = tools.add(Step::Table(columns));
+        assert_eq!(tools.conversions().len(), 1);
+        tools.off.insert(node);
+        assert!(tools.conversions().is_empty());
     }
 
     #[test]

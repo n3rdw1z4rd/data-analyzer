@@ -6,6 +6,7 @@ use da_core::{Values, time};
 const BARS: usize = 160;
 
 /// A column used as time, and the moment being looked at.
+#[derive(Clone)]
 pub struct Timeline {
     /// The column it's from.
     pub column: usize,

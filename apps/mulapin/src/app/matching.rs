@@ -455,7 +455,7 @@ impl App {
             Ok(())
         };
         let step = Step::Link(Linker::Same(same));
-        let is_there = self.tools.has_step(&step);
+        let is_there = self.tools.uses(&step);
         let title = if is_there {
             "Every node is linked like this"
         } else {
@@ -467,6 +467,7 @@ impl App {
         if button
             .on_disabled_hover_text(can.err().unwrap_or("A tool does that already"))
             .clicked()
+            && !self.tools.turn_on(&step)
         {
             self.tools.add_first(step);
         }

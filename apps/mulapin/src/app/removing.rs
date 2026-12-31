@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use da_analysis::filter::{Analysis, ColorBy, SizeBy, Step};
+use da_analysis::filter::{Analysis, ColorBy, Placed, SizeBy, Step};
 use eframe::egui;
 
 use super::App;
@@ -12,22 +12,31 @@ use crate::color::{best_column, best_measure};
 use crate::dataset::{Along, Arrangement, Dataset};
 use crate::timeline::Timeline;
 
-/// Which of the tools are there that there's only one of.
+/// Which tools are there that do more than keep or drop nodes.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Present {
-    layout: bool,
-    timeline: bool,
-    analyses: Vec<Analysis>,
+    /// Those that are on.
+    pub used: Vec<Step>,
+    /// Those that are switched off.
+    pub off: Vec<Step>,
 }
 
 impl Present {
     pub fn new(tools: &Tools) -> Self {
-        let analyses = Analysis::ALL.into_iter();
+        let counts = |step: &Step| step.is_settings() || step.makes_columns();
+        let (filter, _) = tools.filter();
+        let steps = filter.tools.into_iter().filter(|t| counts(&t.step));
+        let (off, used): (Vec<_>, Vec<_>) = steps.partition(|t| t.off);
+        let steps = |tools: Vec<Placed>| tools.into_iter().map(|t| t.step).collect();
         Self {
-            layout: tools.has_step(&Step::Layout),
-            timeline: tools.has_step(&Step::Timeline),
-            analyses: analyses.filter(|a| tools.has_analysis(*a)).collect(),
+            used: steps(used),
+            off: steps(off),
         }
+    }
+
+    /// Whether it's there, on or off.
+    fn has(&self, step: &Step) -> bool {
+        self.used.contains(step) || self.off.contains(step)
     }
 }
 
@@ -71,29 +80,35 @@ impl App {
         if now == *before {
             return;
         }
-        if before.timeline && !now.timeline {
+        let has_gone = |step: &Step| before.used.contains(step) && !now.used.contains(step);
+        if has_gone(&Step::Timeline) {
             self.stop_timeline();
         }
-        if before.layout
-            && !now.layout
+        if has_gone(&Step::Layout)
             && let Some(looks) = self.looks()
         {
             self.apply_looks(ctx, &looks.without_layout(), false);
         }
-        for &analysis in before.analyses.iter().filter(|a| !now.analyses.contains(a)) {
-            self.change_looks_back(analysis);
-        }
-        // Whoever adds a tool anew also decides when it starts.
-        let is_new = |a: &&Analysis| !before.analyses.contains(a);
-        for analysis in now.analyses.iter().filter(is_new) {
-            self.removed.analyses.remove(analysis);
+        for analysis in Analysis::ALL {
+            let step = Step::Analyze(analysis);
+            // While it's only off, colors and sizes wait for it.
+            if before.has(&step) && !now.has(&step) {
+                self.change_looks_back(analysis, before.off.contains(&step));
+            }
+            // Whoever adds a tool anew also decides when it starts.
+            if now.has(&step) && !before.has(&step) {
+                self.removed.analyses.remove(&analysis);
+            }
         }
     }
 
     /// Tools are back after Undo, so do again what they did.
     pub(super) fn follow_undo(&mut self) {
         let now = Present::new(&self.tools);
-        for analysis in now.analyses {
+        for step in now.used {
+            let Step::Analyze(analysis) = step else {
+                continue;
+            };
             if let Some(was_along) = self.removed.analyses.remove(&analysis) {
                 self.removed.again.insert(analysis);
                 self.analyses.wants_layers |= was_along && analysis == Analysis::Dependencies;
@@ -119,11 +134,13 @@ impl App {
         }
     }
 
-    /// Color and size nodes as they were before an analysis did.
-    fn change_looks_back(&mut self, analysis: Analysis) {
+    /// Color and size nodes as they were before an analysis did. If its tool `was_off`, what
+    /// it found is gone already.
+    fn change_looks_back(&mut self, analysis: Analysis, was_off: bool) {
         let Some(d) = &self.dataset else { return };
         let gone = d.found_columns(analysis);
-        let is_gone = |name: &String| gone.contains(name);
+        let there: HashSet<String> = d.network.columns.iter().map(|c| c.name.clone()).collect();
+        let is_gone = |name: &String| gone.contains(name) || (was_off && !there.contains(name));
         let groups = best_column(&d.network, &d.summaries).filter(|&c| {
             let name = &d.network.columns[c].name;
             d.maker(name).is_none()
@@ -149,7 +166,7 @@ impl App {
         if self.graph_opening.is_some() || self.bench.is_some() {
             return;
         }
-        let has_tool = |a: Analysis| self.tools.has_analysis(a);
+        let has_tool = |a: Analysis| self.tools.uses(&Step::Analyze(a));
         if self.finding.analysis().is_some_and(|a| !has_tool(a)) {
             self.finding.stop();
         }
@@ -268,11 +285,11 @@ mod tests {
     fn notices_which_tools_are_gone() {
         let mut tools = Tools::default();
         let before = Present::new(&tools);
-        assert!(before.layout && !before.timeline && before.analyses.is_empty());
+        assert!(before.used == [Step::Layout] && before.off.is_empty());
         tools.add_analysis(Analysis::KeyNodes);
         tools.add_timeline();
         let now = Present::new(&tools);
-        assert!(now.timeline);
-        assert_eq!(now.analyses, [Analysis::KeyNodes]);
+        assert!(now.used.contains(&Step::Timeline));
+        assert!(now.used.contains(&Step::Analyze(Analysis::KeyNodes)));
     }
 }

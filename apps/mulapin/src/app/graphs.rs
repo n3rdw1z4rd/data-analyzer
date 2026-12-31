@@ -9,6 +9,7 @@ use eframe::egui;
 use toml::{Table, Value};
 
 use super::looks::Looks;
+use super::switching::Resting;
 use super::tools::Tools;
 use super::work::Tab;
 use super::{App, older};
@@ -143,6 +144,7 @@ impl App {
         };
         let filter = self.tools.to_share(&mut put);
         looks.save(&mut put);
+        self.resting.save(&mut put);
         if let Some(t) = &self.timeline {
             put("time width", t.width.to_string());
             put("time builds up", t.building.to_string());
@@ -255,6 +257,7 @@ impl App {
             return;
         };
         let settings = &opening.settings;
+        self.resting = Resting::read(settings, now.clone());
         let looks = Looks::read(settings, now);
         let columns = looks.columns().into_iter().chain(self.tools.look_columns());
         // Tools that couldn't make theirs say so themselves.

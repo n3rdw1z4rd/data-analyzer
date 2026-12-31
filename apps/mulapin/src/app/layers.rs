@@ -186,6 +186,7 @@ impl App {
             return false;
         };
         self.tools.have_layout();
+        self.resting.layout = None;
         self.arrange_on_axes(ctx, along);
         true
     }

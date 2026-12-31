@@ -499,7 +499,7 @@ Lists of details show the first value next to each name, to tell what's in it.
 
 ### Several tests in one filter
 
-**+** in the corner of a **Filter** tool adds another test to it. A node has to pass all of them, like
+**+** at the right of a **Filter** tool's title adds another test to it. A node has to pass all of them, like
 "name contains `src/`" **and** "name does not contain `test/`". Click **and** to make it **or**: then one is
 enough. That goes for the whole tool, so for a mix of both, use several tools.
 
@@ -535,7 +535,7 @@ If several tools give a node a color or a size, one of them decides:
    also among a thousand others with another.
 3. **With as many nodes,** the lower tool in the graph does.
 
-**Filter** and other tools that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
+**Filter** and other tools that can leave nodes out or add some have a ring at the right of their title. Click it to choose a color for
 the nodes the tool passes on. The same rules go for those.
 
 - **Nodes left out further on** still fade or disappear.
@@ -608,6 +608,10 @@ the Inspector of a folder, chooses that folder in the **Folder** tool.
 - A tool added or clicked in before a **Result** with several wires takes over all of them.
 - **What a tool did goes with it** when you take it out: links, colors, positions, communities and so on. **Undo** brings
   back both. Without **Data**, or a wire into **Result**, there's nothing to see.
+- **The switch** next to a tool's **×** turns just that tool off. Nodes go through it as if it weren't there: a filter keeps
+  everything, links and communities go away, and nodes that were colored by them are gray. Its settings stay, and so does
+  everything that went by it. Switch it on, and it's all back. Projects keep which tools are off.
+  With **Data** or **Result** off, there's nothing to see.
 - Take a tool out with its **×**, or with **Delete** when you right-click it. The tools beside it are joined.
   **Delete** on a wire takes out just that wire.
 - **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the tools.
@@ -833,7 +837,7 @@ detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TI
 - Every row is read, wherever the tool is in the graph.
 - The new details go when you choose **as it is**, or take out the tool.
 - Point at the names of the new details to see their lowest and highest values.
-- **«** beside the tool's title hides the list of new details, so that the tool takes less room. **»** brings it back.
+- **«** at the right of the tool's title hides the list of new details, so that the tool takes less room. **»** brings it back.
 - For two things from the same column, add another **Table** tool.
 - Numbers can be anywhere in the text: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` only count as colors.
 - If **XY** gives points on Earth, **on a globe** in the **Layout** tool works too.

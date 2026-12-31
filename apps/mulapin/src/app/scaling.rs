@@ -40,6 +40,9 @@ impl App {
     /// Scale by scrolling over the 3D view: all of it, or if the axes aren't locked together
     /// the one that's closest to the pointer.
     pub(super) fn scale_by(&mut self, factor: f32, pointer: egui::Pos2, view: egui::Rect) {
+        if self.tools.is_off(&da_analysis::filter::Step::Layout) {
+            return;
+        }
         let axis = self.axis_near(pointer, view).unwrap_or(0);
         let Some(d) = &self.dataset else { return };
         let mut scale = d.scale;

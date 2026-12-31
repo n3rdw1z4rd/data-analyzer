@@ -120,7 +120,12 @@ impl App {
                     .filter(|_| !response.dragged() && ctx.input(|i| i.modifiers.shift));
                 let lit = pointer.and_then(|p| self.axis_near(p, rect));
                 if self.tools.is_empty {
-                    let hint = "Nothing to see: lead a wire from Data to Result in the node graph";
+                    let hint = match self.tools.is_end_off() {
+                        true => "Nothing to see: Data or Result is switched off in the node graph",
+                        false => {
+                            "Nothing to see: lead a wire from Data to Result in the node graph"
+                        }
+                    };
                     let color = ui.visuals().weak_text_color();
                     let font = egui::TextStyle::Body.resolve(ui.style());
                     painter.text(
