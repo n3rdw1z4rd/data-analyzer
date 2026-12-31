@@ -21,12 +21,12 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::analyses::{self, Listed, Nodes};
-use super::fourth::window;
 use super::histories;
 use super::linkers;
 use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
 use super::tidy::{snap, tidy};
+use super::time::window;
 use super::words::with_commas;
 use super::work::{Tab, any_size};
 use super::{App, scroll_both_ways};
@@ -130,6 +130,12 @@ pub(super) struct Tools {
     fitted_to: egui::Vec2,
     /// Where tools that are being dragged would be without the grid.
     loose: HashMap<NodeId, egui::Pos2>,
+    /// Whether tools were placed by hand before that began.
+    was_by_hand: bool,
+    /// The wire that a tool is held over, which goes into it when it's let go.
+    over_wire: Option<(OutPinId, InPinId)>,
+    /// The wire that was right-clicked last, if that wasn't the background.
+    wire_pressed: Option<(OutPinId, InPinId)>,
     /// Where lists in tools are on screen. Those scroll by themselves.
     lists: Vec<egui::Rect>,
     /// Where a menu was opened or a wire let go, among the tools. New tools go there.
@@ -299,6 +305,9 @@ impl Tools {
             fitted: HashMap::new(),
             fitted_to: egui::Vec2::ZERO,
             loose: HashMap::new(),
+            was_by_hand: false,
+            over_wire: None,
+            wire_pressed: None,
             lists: Vec::new(),
             menu_at: egui::Pos2::ZERO,
             wire_clicked: None,
@@ -585,21 +594,102 @@ impl Tools {
     /// Put a tool into the wire between `from` and `to`. Without `to`, it takes over every
     /// wire that leaves there.
     fn inject(&mut self, from: OutPinId, to: Option<InPinId>, step: Step) {
-        let info = |id| self.snarl.get_node_info(id);
-        let Some((left, before)) = info(from.node).map(|b| (b.pos, step_width(&b.value))) else {
-            return;
-        };
         let targets = match to {
             Some(to) => vec![to],
             None => self.snarl.out_pin(from).remotes,
         };
+        let Some(at) = self.make_way(from, &targets, &step) else {
+            return;
+        };
+        let node = self.snarl.insert_node(at, step);
+        self.lead_through(node, from, targets);
+    }
+
+    /// Put a tool that's there already into a wire.
+    fn move_into(&mut self, node: NodeId, from: OutPinId, to: InPinId) {
+        let step = self.snarl[node].clone();
+        let Some(at) = self.make_way(from, &[to], &step) else {
+            return;
+        };
+        if let Some(b) = self.snarl.get_node_info_mut(node) {
+            b.pos = at;
+        }
+        self.lead_through(node, from, vec![to]);
+    }
+
+    /// Have wires from one tool to others go through this one.
+    fn lead_through(&mut self, node: NodeId, from: OutPinId, targets: Vec<InPinId>) {
+        for to in targets {
+            self.snarl.disconnect(from, to);
+            self.snarl.connect(OutPinId { node, output: 0 }, to);
+        }
+        self.snarl.connect(from, InPinId { node, input: 0 });
+        self.fit = true;
+    }
+
+    /// The wire that a tool is over, if it isn't on one yet and could be. `pin` tells where
+    /// wires begin and end.
+    fn wire_under(
+        &self,
+        node: NodeId,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) -> Option<(OutPinId, InPinId)> {
+        let step = self.snarl.get_node(node)?;
+        let is_wired = |(from, to): (OutPinId, InPinId)| from.node == node || to.node == node;
+        if step.inputs() == 0 || !step.has_output() || self.snarl.wires().any(is_wired) {
+            return None;
+        }
+        // Close is enough, as the grid may keep it from touching.
+        let area =
+            egui::Rect::from_min_size(self.snarl.get_node_info(node)?.pos, self.size_of(node))
+                .expand(CLOSE);
+        let over = self.snarl.wires().filter_map(|(from, to)| {
+            let (a, b) = (pin(AnyPin::Out(from))?, pin(AnyPin::In(to))?);
+            let points = curve(a, b).into_iter().filter(|p| area.contains(*p));
+            let nearest = points.map(|p| p.distance(area.center())).reduce(f32::min)?;
+            Some((nearest, (from, to)))
+        });
+        over.min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, wire)| wire)
+    }
+
+    /// The wire closest to a place that isn't in a tool, if it's within `reach`.
+    fn wire_near(
+        &self,
+        at: egui::Pos2,
+        reach: f32,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) -> Option<(OutPinId, InPinId)> {
+        let is_in = |(id, b): (NodeId, &egui_snarl::Node<Step>)| {
+            egui::Rect::from_min_size(b.pos, self.size_of(id)).contains(at)
+        };
+        if self.snarl.nodes_ids_data().any(is_in) {
+            return None;
+        }
+        let near = self.snarl.wires().filter_map(|(from, to)| {
+            let points = curve(pin(AnyPin::Out(from))?, pin(AnyPin::In(to))?);
+            let parts = points.windows(2);
+            let nearest = parts.map(|p| away(at, p[0], p[1])).reduce(f32::min)?;
+            Some((nearest, (from, to)))
+        });
+        let closest = near.min_by(|a, b| a.0.total_cmp(&b.0));
+        closest
+            .filter(|(away, _)| *away <= reach)
+            .map(|(_, wire)| wire)
+    }
+
+    /// Where a tool goes that comes between one tool and others. Those move if there isn't
+    /// room.
+    fn make_way(&mut self, from: OutPinId, targets: &[InPinId], step: &Step) -> Option<egui::Pos2> {
+        let info = |id| self.snarl.get_node_info(id);
+        let (left, before) = info(from.node).map(|b| (b.pos, step_width(&b.value)))?;
         let next = targets.iter().filter_map(|to| info(to.node));
         let next = next.map(|b| b.pos).reduce(egui::Pos2::min);
         let mut at = left + egui::vec2(before, 0.0);
         match next {
             Some(next) if next.x > left.x => {
                 // Move what comes after along, if there isn't room.
-                let missing = at.x + step_width(&step) - next.x;
+                let missing = at.x + step_width(step) - next.x;
                 if missing > 0.0 {
                     let mut moved = self.after(from.node);
                     // Unless it's on another wire.
@@ -619,13 +709,7 @@ impl Tools {
             Some(next) => at = snap(left + (next - left) / 2.0),
             None => {}
         }
-        let node = self.snarl.insert_node(at, step);
-        for to in targets {
-            self.snarl.disconnect(from, to);
-            self.snarl.connect(OutPinId { node, output: 0 }, to);
-        }
-        self.snarl.connect(from, InPinId { node, input: 0 });
-        self.fit = true;
+        Some(at)
     }
 
     /// Put a tool after this one, or before it if nothing comes out of it.
@@ -746,7 +830,16 @@ impl Tools {
     }
 
     /// Keep tools on the grid while they're dragged. `before` is where they were drawn.
-    fn keep_on_grid(&mut self, before: &HashMap<NodeId, egui::Pos2>, is_held: bool) {
+    /// Letting one go over a wire puts it in there.
+    fn keep_on_grid(
+        &mut self,
+        before: &HashMap<NodeId, egui::Pos2>,
+        is_held: bool,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) {
+        if self.loose.is_empty() {
+            self.was_by_hand = self.by_hand;
+        }
         for (id, old) in before {
             let Some(b) = self.snarl.get_node_info_mut(*id) else {
                 continue;
@@ -759,8 +852,18 @@ impl Tools {
                 self.by_hand = true;
             }
         }
-        if !is_held {
-            self.loose.clear();
+        let mut dragged = self.loose.keys().copied();
+        let one = dragged.next().filter(|_| self.loose.len() == 1);
+        let wire = one.and_then(|node| Some((node, self.wire_under(node, pin)?)));
+        self.over_wire = wire.map(|(_, wire)| wire).filter(|_| is_held);
+        if is_held {
+            return;
+        }
+        self.loose.clear();
+        if let Some((node, (from, to))) = wire {
+            self.move_into(node, from, to);
+            // It has its place in the row now, so that can be tidied again.
+            self.by_hand = self.was_by_hand;
         }
     }
 
@@ -959,10 +1062,10 @@ impl Tools {
         self.last = self.filter().0;
     }
 
-    /// Have a tool for the fourth axis, and bring it into view.
-    pub fn add_fourth_axis(&mut self) {
-        if !has(&self.snarl, &Step::FourthAxis) {
-            self.add(Step::FourthAxis);
+    /// Have a tool to go through time, and bring it into view.
+    pub fn add_timeline(&mut self) {
+        if !has(&self.snarl, &Step::Timeline) {
+            self.add(Step::Timeline);
         }
         self.fit = true;
     }
@@ -1395,7 +1498,21 @@ impl App {
         }
         let places = tools.snarl.nodes_ids_data();
         let places: HashMap<NodeId, egui::Pos2> = places.map(|(id, b)| (id, b.pos)).collect();
+        // The library wants the pointer within two pixels of a wire, which is hard to do.
+        let ctx = ui.ctx().clone();
+        let pin = |pin| ctx.data(|data| data.get_temp(pin_place(pin)));
+        let hovered = ui.input(|i| i.pointer.hover_pos());
+        let near = hovered
+            .filter(|_| ui.rect_contains_pointer(tools.canvas))
+            .and_then(|p| {
+                let reach = REACH / tools.to_screen.scaling;
+                tools.wire_near(tools.to_screen.inverse() * p, reach, pin)
+            });
+        if ui.input(|i| i.pointer.secondary_pressed()) {
+            tools.wire_pressed = near;
+        }
         let mut viewer = Viewer {
+            is_on_wire: tools.wire_pressed.is_some(),
             network: &d.network,
             summaries: &d.summaries,
             controls: Controls {
@@ -1460,7 +1577,10 @@ impl App {
         let has_grown = viewer.has_grown;
         let was_placed = viewer.was_placed;
         let (mut removed, change) = (viewer.removed, viewer.change);
-        let wire_clicked = viewer.wire_clicked;
+        let is_click = ui.input(|i| i.pointer.secondary_clicked());
+        let wire_clicked = near
+            .filter(|wire| is_click && tools.wire_pressed == Some(*wire))
+            .or(viewer.wire_clicked);
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
         self.timeline = viewer.controls.timeline;
@@ -1468,7 +1588,17 @@ impl App {
         let lists = viewer.controls.lists.into_iter();
         tools.lists = lists.map(|list| tools.to_screen * list).collect();
 
-        tools.keep_on_grid(&places, ui.input(|i| i.pointer.any_down()));
+        tools.keep_on_grid(&places, ui.input(|i| i.pointer.any_down()), pin);
+        // The one to drop a tool on, whose menu is open, or that a right-click would be for.
+        let is_free = !ui.input(|i| i.pointer.any_down()) && !egui::Popup::is_any_open(&ctx);
+        let with_menu = tools.wire_clicked.map(|(from, to, _)| (from, to));
+        let marked = tools.over_wire.or(with_menu);
+        if let Some((from, to)) = marked.or(near.filter(|_| is_free))
+            && let (Some(a), Some(b)) = (pin(AnyPin::Out(from)), pin(AnyPin::In(to)))
+        {
+            let points = curve(a, b).into_iter().map(|p| tools.to_screen * p);
+            mark_wire(ui, tools.canvas, points.collect());
+        }
         // Someone chose where it goes.
         tools.by_hand |= was_placed;
         // Until tools were drawn once, how large they are is a guess.
@@ -1596,11 +1726,17 @@ fn room_for(step: &Step) -> egui::Vec2 {
         Step::Folder(_) => FOLDER_TOOL,
         Step::Data => DATA_TOOL,
         Step::Table(_) => TABLE_TOOL,
-        Step::FourthAxis => WIDE_TOOL,
+        Step::Timeline => WIDE_TOOL,
         Step::Where(test) => FILTER_TOOL + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => TOOL,
     }
 }
+
+/// How close to a wire a tool has to be let go to become part of it.
+const CLOSE: f32 = 12.0;
+
+/// How close to a wire the pointer has to be, on screen.
+const REACH: f32 = 12.0;
 
 /// How far after this tool the next one goes.
 fn step_width(step: &Step) -> f32 {
@@ -1694,7 +1830,7 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
             "What decides where nodes go: links, folders, or details for x, y and z",
         ),
         (
-            Step::FourthAxis,
+            Step::Timeline,
             "Play through a detail, such as a date, or through versions",
         ),
     ];
@@ -1787,7 +1923,7 @@ fn section(step: &Step) -> Section {
         | Step::Invert => Section::Nodes,
         Step::Link(_) => Section::Links,
         Step::Analyze(_) => Section::Patterns,
-        Step::Appearance(_) | Step::Layout | Step::FourthAxis | Step::Show(_) => Section::Display,
+        Step::Appearance(_) | Step::Layout | Step::Timeline | Step::Show(_) => Section::Display,
     }
 }
 
@@ -1806,7 +1942,7 @@ fn title(step: &Step) -> &'static str {
         Step::Table(_) => "Table",
         Step::Appearance(_) => "Appearance",
         Step::Layout => "Layout",
-        Step::FourthAxis => "4th Axis",
+        Step::Timeline => "Timeline",
         Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Link(linker) => linkers::title(linker),
         Step::History(system) => histories::title(system),
@@ -1826,6 +1962,8 @@ struct Viewer<'a> {
     to_screen: &'a mut TSTransform,
     /// How far the panel moved.
     shift: egui::Vec2,
+    /// The last right-click was on a wire, so the menu of the background stays closed.
+    is_on_wire: bool,
     /// Where tools go on screen, to bring them all into view.
     fit: Option<TSTransform>,
     /// How large each tool turns out.
@@ -1914,7 +2052,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
         if let Step::Combine(_) = snarl[pin.id.node] {
             ui.weak(["first", "second"][pin.id.input]);
         }
-        dot()
+        dot().of(AnyPin::In(pin.id))
     }
 
     #[allow(refining_impl_trait)]
@@ -1935,10 +2073,11 @@ impl SnarlViewer<Step> for Viewer<'_> {
             step if step.can_color() => self.colors.get(&pin.id.node).copied(),
             _ => None,
         };
-        match color {
+        let dot = match color {
             Some([r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
             None => dot(),
-        }
+        };
+        dot.of(AnyPin::Out(pin.id))
     }
 
     fn has_body(&mut self, step: &Step) -> bool {
@@ -1983,7 +2122,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 }
                 Step::Invert => {}
                 Step::Layout => self.controls.layout(ui),
-                Step::FourthAxis => self.controls.fourth_axis(ui),
+                Step::Timeline => self.controls.timeline_tool(ui),
                 Step::Analyze(analysis) => self.controls.analysis(ui, *analysis),
                 Step::Link(linker) => self.controls.linker(ui, linker),
                 Step::History(system) => self.controls.history(ui, system),
@@ -2028,7 +2167,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
     }
 
     fn has_graph_menu(&mut self, _: egui::Pos2, _: &mut Snarl<Step>) -> bool {
-        true
+        !self.is_on_wire
     }
 
     /// The place it's given is the menu's, which can be anywhere there's room for that.
@@ -2335,14 +2474,24 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, now: &mut T, all: &[
 }
 
 /// What wires are attached to.
-struct Dot(PinInfo);
+struct Dot(PinInfo, Option<AnyPin>);
+
+impl Dot {
+    /// Remember where it is, for tools that are dragged over its wires.
+    fn of(self, pin: AnyPin) -> Self {
+        Self(self.0, Some(pin))
+    }
+}
 
 fn dot() -> Dot {
     dot_in(egui::Color32::from_gray(170))
 }
 
 fn dot_in(color: egui::Color32) -> Dot {
-    Dot(PinInfo::circle().with_fill(color).with_wire_color(color))
+    Dot(
+        PinInfo::circle().with_fill(color).with_wire_color(color),
+        None,
+    )
 }
 
 impl SnarlPin for Dot {
@@ -2362,8 +2511,63 @@ impl SnarlPin for Dot {
                 ctx.data_mut(|data| data.insert_temp(wire_dragged(), true));
             }
         }
+        if let Some(pin) = self.1 {
+            ctx.data_mut(|data| data.insert_temp(pin_place(pin), rect.center()));
+        }
         self.0.draw(snarl_style, style, rect, painter)
     }
+}
+
+/// Either end of a wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AnyPin {
+    Out(OutPinId),
+    In(InPinId),
+}
+
+/// Under what the place of a dot is remembered.
+fn pin_place(pin: AnyPin) -> egui::Id {
+    egui::Id::unique(("place of a dot", pin))
+}
+
+/// Points along the wire between two dots, about where the library draws it.
+fn curve(from: egui::Pos2, to: egui::Pos2) -> Vec<egui::Pos2> {
+    // It leaves and arrives level, for a third of a tool or less if the dots are close.
+    let level = 45.0_f32.min(from.distance(to) / 6.0);
+    let (a, b) = (from + egui::vec2(level, 0.0), to - egui::vec2(level, 0.0));
+    let bend = if a.x <= b.x {
+        (b - a).normalized() * level
+    } else {
+        // To the next row, it first goes up or down.
+        egui::vec2(0.0, level * (b.y - a.y).signum())
+    };
+    let bends = [from, a, a + bend, b - bend, b, to];
+    let point = |i: usize| {
+        // Halfway between halfway points, and so on, or any other share: that's a Bézier curve.
+        let mut points = bends;
+        for left in (1..points.len()).rev() {
+            for k in 0..left {
+                points[k] = points[k].lerp(points[k + 1], i as f32 / 64.0);
+            }
+        }
+        points[0]
+    };
+    (0..=64).map(point).collect()
+}
+
+/// How far a place is from the line between two others.
+fn away(at: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
+    let along = b - a;
+    let share = (at - a).dot(along) / along.length_sq().max(f32::MIN_POSITIVE);
+    at.distance(a + along * share.clamp(0.0, 1.0))
+}
+
+/// Mark a wire. It goes over tools, or it couldn't be seen behind one that's dragged onto it.
+fn mark_wire(ui: &egui::Ui, canvas: egui::Rect, points: Vec<egui::Pos2>) {
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("marked wire"));
+    let painter = ui.ctx().layer_painter(layer).with_clip_rect(canvas);
+    let color = ui.visuals().selection.stroke.color;
+    painter.line(points, egui::Stroke::new(4.0, color));
 }
 
 /// Where to remember that a wire is being dragged.
@@ -2664,11 +2868,11 @@ mod tests {
         tools.inject(out(0), Some(input(1)), Step::Layout);
         assert_eq!(wires(&tools), [(2, 1, 0), (3, 1, 0), (0, 2, 0), (0, 3, 0)]);
         // After a tool, and so into all of its wires.
-        tools.inject_beside(ids[0], Step::FourthAxis);
+        tools.inject_beside(ids[0], Step::Timeline);
         let all = [(2, 1, 0), (3, 1, 0), (4, 2, 0), (4, 3, 0), (0, 4, 0)];
         assert_eq!(wires(&tools), all);
         // Nothing comes after the result, so that goes before it.
-        tools.inject_beside(ids[1], Step::FourthAxis);
+        tools.inject_beside(ids[1], Step::Timeline);
         assert_eq!(tools.snarl.in_pin(input(1)).remotes.len(), 1);
         assert_eq!(tools.filter().0.wires.len(), 6);
         // A tool without wires gets one to the new tool.
@@ -2751,7 +2955,7 @@ mod tests {
         let mut drag = |x: f32, is_held| {
             let before = HashMap::from([(id, place(&tools))]);
             tools.snarl.get_node_info_mut(id).unwrap().pos.x += x;
-            tools.keep_on_grid(&before, is_held);
+            tools.keep_on_grid(&before, is_held, |_| None);
             (place(&tools).x, tools.by_hand)
         };
         // Small steps add up.
@@ -2760,6 +2964,71 @@ mod tests {
         assert_eq!(drag(6.0, false), (20.0, true));
         // After letting go, it begins again from there.
         assert_eq!(drag(9.0, true), (20.0, true));
+    }
+
+    #[test]
+    fn tools_go_into_the_wire_they_are_dropped_on() {
+        let mut tools = plain();
+        let wired = wires(&tools).len();
+        let (from, to) = tools.snarl.wires().next().unwrap();
+        let at = |tools: &Tools, id| tools.snarl.get_node_info(id).unwrap().pos;
+        let (a, b) = (at(&tools, from.node), at(&tools, to.node));
+        // Any other wire is out of reach.
+        let pin = move |pin| match pin {
+            AnyPin::Out(p) if p == from => Some(a),
+            AnyPin::In(p) if p == to => Some(b),
+            _ => None,
+        };
+        let far = egui::pos2(0.0, 5_000.0);
+        let new = tools.snarl.insert_node(far, Step::Invert);
+        let drag = |tools: &mut Tools, id, to: egui::Pos2, is_held| {
+            let before = HashMap::from([(id, at(tools, id))]);
+            tools.snarl.get_node_info_mut(id).unwrap().pos = to;
+            tools.keep_on_grid(&before, is_held, pin);
+        };
+        drag(&mut tools, new, far + egui::vec2(40.0, 0.0), true);
+        assert_eq!(tools.over_wire, None);
+        drag(&mut tools, new, a, true);
+        assert_eq!(tools.over_wire, Some((from, to)));
+        assert_eq!(
+            wires(&tools).len(),
+            wired,
+            "nothing changes until it's let go"
+        );
+        drag(&mut tools, new, a, false);
+        assert_eq!((tools.over_wire, tools.by_hand), (None, false));
+        assert_eq!(wires(&tools).len(), wired + 1);
+        assert_eq!(tools.snarl.in_pin(to).remotes[0].node, new);
+        // One that's on a wire stays on it.
+        drag(&mut tools, new, a + egui::vec2(60.0, 0.0), true);
+        assert_eq!(tools.over_wire, None);
+    }
+
+    #[test]
+    fn wires_are_found_from_nearby() {
+        let mut tools = plain();
+        let (from, to) = tools.snarl.wires().next().unwrap();
+        // Apart from all tools, and slanted.
+        let (a, b) = (egui::pos2(0.0, 5_000.0), egui::pos2(600.0, 5_200.0));
+        let pin = |pin| match pin {
+            AnyPin::Out(p) if p == from => Some(a),
+            AnyPin::In(p) if p == to => Some(b),
+            _ => None,
+        };
+        let middle = a.lerp(b, 0.5);
+        let below = |y| middle + egui::vec2(0.0, y);
+        assert_eq!(tools.wire_near(below(8.0), 12.0, pin), Some((from, to)));
+        assert_eq!(tools.wire_near(below(40.0), 12.0, pin), None);
+        // A tool on top of it is what's meant.
+        tools
+            .snarl
+            .insert_node(middle - egui::vec2(5.0, 5.0), Step::Invert);
+        assert_eq!(tools.wire_near(below(8.0), 12.0, pin), None);
+        // Wires begin and end at their dots, also those that go back.
+        for (a, b) in [(a, b), (b, a)] {
+            let points = curve(a, b);
+            assert_eq!((points[0], points[64]), (a, b));
+        }
     }
 
     #[test]
@@ -3023,16 +3292,16 @@ mod tests {
         )
         .unwrap();
         let steps: Vec<&Step> = filter.tools.iter().map(|b| &b.step).collect();
-        assert_eq!(steps, [&Step::Layout, &Step::FourthAxis]);
+        assert_eq!(steps, [&Step::Layout, &Step::Timeline]);
     }
 
     #[test]
     fn one_tool_for_each_kind_of_setting() {
         let mut tools = Tools::default();
         assert!(can_add(&tools.snarl, &Step::Where(Where::default())));
-        assert!(can_add(&tools.snarl, &Step::FourthAxis) && can_add(&tools.snarl, &Step::Invert));
-        tools.add_fourth_axis();
-        tools.add_fourth_axis();
+        assert!(can_add(&tools.snarl, &Step::Timeline) && can_add(&tools.snarl, &Step::Invert));
+        tools.add_timeline();
+        tools.add_timeline();
         assert_eq!(to_filter(&tools.snarl).0.tools.len(), 5);
     }
 

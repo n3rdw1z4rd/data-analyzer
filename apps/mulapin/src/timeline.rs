@@ -124,6 +124,13 @@ impl Timeline {
         self.at = self.low + (self.high - self.low) * share.clamp(0.0, 1.0) as f64;
     }
 
+    /// Have the slice begin at a share of the whole. It still ends at the moment.
+    pub fn begin_at_share(&mut self, share: f32) {
+        let begin = self.low + (self.high - self.low) * share.clamp(0.0, 1.0) as f64;
+        let widths = self.widths();
+        self.width = (self.at - begin).clamp(*widths.start(), *widths.end());
+    }
+
     /// Look at a moment, as near as there is one.
     pub fn go_to(&mut self, at: f64) {
         self.at = at.clamp(self.low, self.high);
@@ -207,6 +214,11 @@ mod tests {
         t.width = 20.0;
         assert_eq!(shown(&t), [1]);
         assert_eq!(t.describe(), "40.0 to 60.0");
+        t.begin_at_share(0.1);
+        assert!((t.width - 50.0).abs() < 0.001);
+        // It can't begin after it ends.
+        t.begin_at_share(0.9);
+        assert_eq!(t.width, 0.1);
     }
 
     #[test]

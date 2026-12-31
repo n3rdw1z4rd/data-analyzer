@@ -29,7 +29,6 @@ mod details;
 mod files;
 mod finding;
 mod flight;
-mod fourth;
 mod gradients;
 mod graphs;
 mod histories;
@@ -51,6 +50,7 @@ mod searching;
 mod several;
 mod source;
 mod tidy;
+mod time;
 mod tools;
 mod unsaved;
 pub mod values;
@@ -72,7 +72,7 @@ use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
 
 use crate::bench::Bench;
-use crate::color::{FADED, Paint, best_column};
+use crate::color::{FADED, Paint, best_column, best_measure};
 use crate::dataset::{Arrangement, Dataset, PROJECT, Source, UNDIRECTED};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
@@ -744,8 +744,8 @@ impl App {
         }
         if dataset.several_versions().is_some() {
             // That's where to go through them.
-            self.tools.add_fourth_axis();
-            self.tools.make_room(&da_analysis::filter::Step::FourthAxis);
+            self.tools.add_timeline();
+            self.tools.make_room(&da_analysis::filter::Step::Timeline);
             self.tools.settle();
         }
         let is_again = dataset.is_again;
@@ -773,7 +773,8 @@ impl App {
             return;
         }
         let best = || {
-            let column = best_column(&dataset.network, &dataset.summaries)?;
+            let groups = best_column(&dataset.network, &dataset.summaries);
+            let column = groups.or_else(|| best_measure(&dataset.network, dataset.coordinates))?;
             Some(ColorBy::Column(
                 dataset.network.columns[column].name.clone(),
             ))

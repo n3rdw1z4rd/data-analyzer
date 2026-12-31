@@ -341,29 +341,20 @@ impl Controls<'_> {
         }
         if looks.arrangement == Arrangement::Axes {
             ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
+            return;
         }
-        ui.add_space(4.0);
-        ui.strong("position scale");
-        for (axis, name) in DIRECTIONS.into_iter().enumerate() {
-            ui.horizontal(|ui| {
+        ui.horizontal(|ui| {
+            ui.label("Scale");
+            // Each direction has its own once they aren't locked.
+            let shown = if looks.scale.locked { 1 } else { 3 };
+            for (axis, name) in DIRECTIONS.into_iter().enumerate().take(shown) {
+                if shown > 1 {
+                    ui.weak(name);
+                }
                 scale_value(ui, &mut looks.scale, axis);
-                ui.label(name);
-            });
-        }
-        let mut locked = looks.scale.locked;
-        let hint = "Keeps the scales of x, y and z equal. Unlocked, scrolling with Shift in the \
-                    3D view changes the one closest to the pointer.";
-        let lock = ui.checkbox(&mut locked, "lock").on_hover_text(hint);
-        if lock.changed() {
-            looks.scale.lock(locked);
-        }
-        // Other arrangements already keep nodes apart.
-        if looks.arrangement == Arrangement::Axes {
-            let hint = "Moves nodes at exactly the same spot a little away from each other, so \
-                        that each can be seen";
-            let button = egui::Checkbox::new(&mut looks.spread, "separate overlapping nodes");
-            ui.add_enabled(!self.busy, button).on_hover_text(hint);
-        }
+            }
+        });
+        lock(ui, &mut looks.scale);
     }
 
     /// Choosing the color and size of the nodes that come in.
@@ -574,8 +565,27 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
 fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
     for (i, name) in DIRECTIONS.into_iter().enumerate() {
         let mut along = d.read_along(&looks.along[i]);
-        ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i));
+        ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i, &mut looks.scale));
         looks.along[i] = d.write_along(along);
+    }
+    ui.horizontal(|ui| {
+        lock(ui, &mut looks.scale);
+        ui.checkbox(&mut looks.spread, "separate overlapping nodes")
+            .on_hover_text(
+                "Moves nodes at exactly the same spot a little away from each other, so that \
+                 each can be seen",
+            );
+    });
+}
+
+/// Whether x, y and z have the same scale.
+fn lock(ui: &mut egui::Ui, scale: &mut Scale) {
+    let mut locked = scale.locked;
+    let hint = "Keeps the scales of x, y and z equal. Unlocked, scrolling with Shift in the \
+                3D view changes the one closest to the pointer.";
+    let lock = ui.checkbox(&mut locked, "lock scales").on_hover_text(hint);
+    if lock.changed() {
+        scale.lock(locked);
     }
 }
 
@@ -597,7 +607,14 @@ fn scale_value(ui: &mut egui::Ui, scale: &mut Scale, axis: usize) {
 }
 
 /// A picker for what decides one axis.
-fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i: usize) {
+fn axis_choice(
+    ui: &mut egui::Ui,
+    d: &Dataset,
+    name: &str,
+    choice: &mut Along,
+    i: usize,
+    scale: &mut Scale,
+) {
     let title = |column: usize, part: Part| {
         let name = &d.network.columns[column].name;
         match part {
@@ -663,6 +680,9 @@ fn axis_choice(ui: &mut egui::Ui, d: &Dataset, name: &str, choice: &mut Along, i
         });
     if let Some(picked) = picked {
         *choice = picked;
+    }
+    if *choice != Along::Flat {
+        scale_value(ui, scale, i);
     }
     if let Along::Column { column, log, .. } = choice
         && matches!(d.network.columns[*column].values, Values::Number(_))

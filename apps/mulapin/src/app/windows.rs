@@ -3,7 +3,6 @@
 use eframe::egui;
 
 use super::App;
-use super::bars::VERSION;
 use super::menu::GUIDE;
 
 /// Where the source code is.
@@ -70,10 +69,14 @@ impl App {
 /// What this is, and where to find more.
 fn about(ui: &mut egui::Ui) {
     ui.strong("mul.apin");
-    ui.weak(VERSION);
     ui.add_space(6.0);
     ui.label(
         "Finds what isn't obvious in large networks: clusters, odd links, dependencies and change.",
+    );
+    ui.add_space(6.0);
+    ui.label(
+        "Named after MUL.APIN, a Babylonian catalog of stars and constellations from about 3,000 \
+         years ago: people looked at scattered points, and saw how they belong together.",
     );
     ui.add_space(6.0);
     ui.hyperlink_to("Source code on GitHub", REPOSITORY);

@@ -104,7 +104,7 @@ pub enum Step {
     Layout,
     /// Where the app shows what to play through, such as time. Nodes just pass through.
     #[serde(rename = "Axes")]
-    FourthAxis,
+    Timeline,
     /// Decide how the nodes look that come in. They all pass through.
     Appearance(Appearance),
     /// Where the app looks for something among the nodes, and says what it found. They
@@ -379,7 +379,7 @@ impl Step {
 
     /// Whether it's a place for settings: how nodes are arranged.
     pub fn is_settings(&self) -> bool {
-        matches!(self, Self::Layout | Self::FourthAxis)
+        matches!(self, Self::Layout | Self::Timeline)
     }
 
     /// Whether one input takes any number of wires, for the nodes of all of them.
@@ -930,7 +930,7 @@ impl Step {
             }
             Self::Appearance(_)
             | Self::Layout
-            | Self::FourthAxis
+            | Self::Timeline
             | Self::Analyze(_)
             | Self::Link(_)
             | Self::History(_)

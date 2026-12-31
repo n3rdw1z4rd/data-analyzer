@@ -282,7 +282,7 @@ Real data often has no links. Finding them comes before analyzing them.
      analysis works on whatever is wired into it, and a project keeps how it got its results.
      - **Done:** the layout for it. Tabs at the bottom, an Inspector with a line to the selected node, a
        legend that chooses the colors, and names only for nodes that can be seen.
-     - **Done:** the legend and the timeline are in the **Appearance** and **4th Axis** tools.
+     - **Done:** the legend and the timeline are in the **Appearance** and **Timeline** tools.
      - **Done:** files and folders are in the **Folder** tool, and the Work Panel with the node graph goes at any
        side of the window.
      - **Done:** the Network tab is gone. What's open is in the **Data** tool, where everything begins.
@@ -393,7 +393,7 @@ After the node graph, because most of this is tools in it too.
 2. Then WebSockets, Kafka and MQTT.
 
 New nodes have to appear without moving the others much, old ones have to leave so that memory
-doesn't run out, and analyses have to keep up without starting over. The 4th Axis tool can hold a
+doesn't run out, and analyses have to keep up without starting over. The Timeline tool can hold a
 stream still and go back in it.
 
 ## Milestones

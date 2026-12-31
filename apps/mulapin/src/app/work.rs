@@ -249,10 +249,10 @@ impl App {
         ui.weak("·");
         if ui
             .small_button(now)
-            .on_hover_text("Show the 4th Axis tool")
+            .on_hover_text("Show the Timeline tool")
             .clicked()
         {
-            self.tools.add_fourth_axis();
+            self.tools.add_timeline();
             self.show_tab(Tab::Graph);
         }
     }

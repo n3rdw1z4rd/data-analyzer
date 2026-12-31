@@ -198,7 +198,7 @@ impl App {
         let has_versions = |d: &crate::dataset::Dataset| d.several_versions().is_some();
         if self.dataset.as_ref().is_some_and(has_versions) {
             // That's where to go through them.
-            self.tools.add_fourth_axis();
+            self.tools.add_timeline();
             self.tools.settle();
         }
         self.legends_open.clear();

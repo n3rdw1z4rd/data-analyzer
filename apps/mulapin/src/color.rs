@@ -69,6 +69,21 @@ pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
     varied.or(groups.first().copied())
 }
 
+/// If nothing sorts nodes into groups, the column to color by at first: the first that measures
+/// something. Whole numbers are more often years, counts or what a thing is called.
+pub fn best_measure(network: &Network, coordinates: Option<(usize, usize)>) -> Option<usize> {
+    let is_place = |i| coordinates.is_some_and(|(a, b)| i == a || i == b);
+    let mut columns = network.columns.iter().enumerate();
+    let found = columns.find(|(i, column)| {
+        let Values::Number(numbers) = &column.values else {
+            return false;
+        };
+        let has_fraction = |n: &f64| n.is_finite() && n.fract() != 0.0;
+        !is_place(*i) && numbers.iter().flatten().any(has_fraction)
+    });
+    found.map(|(i, _)| i)
+}
+
 /// The values that a gradient runs from and to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ramp {
@@ -371,6 +386,25 @@ mod tests {
         );
         let same = Coloring::by_numbers(None, &[Some(3.0)], (3.0, 3.0), false, &g);
         assert_eq!(same.of(0), g.table()[128]);
+    }
+
+    #[test]
+    fn measures_come_first_if_there_are_no_groups() {
+        let mut n = network(&["a", "b"]);
+        let mut add = |name: &str, numbers: [f64; 2]| {
+            n.columns.push(Column {
+                name: name.into(),
+                values: Values::Number(numbers.map(Some).to_vec()),
+            });
+        };
+        add("id", [7.0, 8.0]);
+        add("lat", [1.5, 2.5]);
+        add("lon", [3.5, 4.5]);
+        add("temp", [20.0, 21.5]);
+        assert_eq!(best_measure(&n, Some((2, 3))), Some(4));
+        assert_eq!(best_measure(&n, None), Some(2));
+        n.columns.truncate(2);
+        assert_eq!(best_measure(&n, None), None);
     }
 
     #[test]

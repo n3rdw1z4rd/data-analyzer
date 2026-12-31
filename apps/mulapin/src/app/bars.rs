@@ -9,7 +9,7 @@ use crate::dataset::{Along, Arrangement, Dataset};
 use crate::jobs::LayoutJob;
 
 /// The version, and the commit it was built from.
-pub(super) const VERSION: &str = env!("DA_VERSION");
+const VERSION: &str = env!("DA_VERSION");
 
 impl App {
     /// What's open, what's going on, and what went wrong.
