@@ -292,7 +292,7 @@ What you find elsewhere is still about the version you're looking at, without wh
 
 Select a node and press **More** in the Inspector to see everything known about it. Behind each detail is the
 number of other nodes that share it. Check one, and lines go to all of them, in the color
-of that detail's name.
+of that detail's name. That also [pins](#pin-what-you-find) the node, so you find it again by its gold ring.
 
 - **Words** match when they're the same, whatever their capitals.
 - **Dates, numbers and places** match when they're near. How near is up to you: check one
@@ -544,7 +544,8 @@ settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
-- There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the tool back.
+- There's one of each at most. Taking out **Layout** scatters the nodes at random, and taking out **Timeline** shows every
+  moment at once.
 - They follow along when something else changes a setting, like **Dependencies**.
 - **Undo** takes back those changes too. **Use it** switches the filtering off, and the colors that only some
   nodes get.
@@ -601,6 +602,8 @@ the Inspector of a folder, chooses that folder in the **Folder** tool.
 - Other inputs take one wire, so a new one replaces it. For nodes that are in both of two sets, or
   only in one, use **Combine**.
 - A tool added or clicked in before a **Result** with several wires takes over all of them.
+- **What a tool did goes with it** when you take it out: links, colors, positions, communities and so on. **Undo** brings
+  back both. Without **Data**, or a wire into **Result**, there's nothing to see.
 - Take a tool out with its **×**, or with **Delete** when you right-click it. The tools beside it are joined.
   **Delete** on a wire takes out just that wire.
 - **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the tools.

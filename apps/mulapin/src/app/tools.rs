@@ -25,6 +25,7 @@ use super::histories;
 use super::linkers;
 use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
+use super::removing::Present;
 use super::tidy::{snap, tidy};
 use super::time::window;
 use super::words::with_commas;
@@ -118,6 +119,8 @@ pub(super) struct Tools {
     /// From places among the tools to places on screen.
     to_screen: TSTransform,
     canvas: egui::Rect,
+    /// Nothing arrives at a result, so there's nothing to see.
+    pub is_empty: bool,
     /// Bring all tools into view when they're drawn next.
     fit: bool,
     /// Tools are where someone put them, so they're not to be tidied.
@@ -306,6 +309,7 @@ impl Tools {
             fitted_to: egui::Vec2::ZERO,
             loose: HashMap::new(),
             was_by_hand: false,
+            is_empty: false,
             over_wire: None,
             wire_pressed: None,
             lists: Vec::new(),
@@ -960,6 +964,14 @@ impl Tools {
         (self.on, self.focus_search, self.fit) = (true, true, true);
     }
 
+    /// How every tool for that says nodes look.
+    pub fn appearances(&mut self) -> impl Iterator<Item = &mut Appearance> {
+        self.snarl.nodes_mut().filter_map(|step| match step {
+            Step::Appearance(look) => Some(look),
+            _ => None,
+        })
+    }
+
     /// Whether there's a tool that does exactly this.
     pub fn has_step(&self, step: &Step) -> bool {
         has(&self.snarl, step)
@@ -1068,6 +1080,13 @@ impl Tools {
             self.add(Step::Timeline);
         }
         self.fit = true;
+    }
+
+    /// Have a tool that says how nodes are arranged, since something is about to change that.
+    pub fn have_layout(&mut self) {
+        if !has(&self.snarl, &Step::Layout) {
+            self.add_first(Step::Layout);
+        }
     }
 
     /// All tools that a tool leads to, directly or through others.
@@ -1317,7 +1336,15 @@ impl App {
         }
         let effect = Some(basis.filter.effect(&outcomes));
         let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
-        let effect = effect.unwrap_or_default();
+        let is_empty = basis.on && !basis.filter.has_result();
+        let effect = match is_empty {
+            true => Effect {
+                shown: vec![false; basis.absent.len()],
+                ..Effect::default()
+            },
+            false => effect.unwrap_or_default(),
+        };
+        self.tools.is_empty = is_empty;
         let count = |nodes: Vec<bool>| nodes.iter().filter(|is_in| **is_in).count();
         let counts = outcomes.into_iter().map(|o| o.map(count));
         self.tools.outcomes = ids.into_iter().zip(counts).collect();
@@ -1350,6 +1377,7 @@ impl App {
         let Some(looks) = self.looks() else { return };
         let (choices, summaries) = (self.choices(), self.summaries());
         let can_run = self.can_find();
+        let before = Present::new(&self.tools);
         let mut go_back = None;
         let tools = &mut self.tools;
         self.work.bar(ui, |ui| {
@@ -1640,7 +1668,9 @@ impl App {
             self.recolor();
         }
         let ctx = ui.ctx().clone();
+        let is_undo = go_back.is_some();
         if let Some(before) = go_back {
+            self.follow_undo();
             self.graph_opening = None;
             self.message = None;
             // They may be about numbers from a tool that's back.
@@ -1648,6 +1678,9 @@ impl App {
             self.apply_looks(&ctx, &before, true);
         } else if chosen != looks {
             self.apply_looks(&ctx, &chosen, false);
+        }
+        if !is_undo {
+            self.follow_removals(&ctx, &before);
         }
         // Those in the list may have changed too, so only if these did.
         if new_choices != choices {

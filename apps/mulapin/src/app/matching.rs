@@ -14,6 +14,7 @@ use super::App;
 use super::linkers::nearness;
 use crate::color::{COLORS, GONE_LINK, NEW_LINK, OTHER};
 use crate::dataset::Dataset;
+use crate::pins::Spot;
 
 /// Most lines drawn to matches. More would only make a solid blob.
 const MAX_LINES: usize = 2_000;
@@ -199,6 +200,17 @@ fn color(place: Option<usize>) -> [u8; 3] {
 }
 
 impl App {
+    /// There may be more or less to match on now. What's checked stays checked.
+    pub(super) fn match_again(&mut self) {
+        let Some(d) = &self.dataset else { return };
+        let mut checked = BTreeMap::new();
+        self.matching.save(|name, value| {
+            checked.insert(name.to_string(), value);
+        });
+        self.matching = Matching::new(d);
+        self.matching.restore(&checked);
+    }
+
     /// Compare the selected node with the others, and draw what's checked.
     pub(super) fn scan(&mut self) {
         if let Some(d) = &self.dataset {
@@ -297,11 +309,12 @@ impl App {
     /// Everything known about the selected node, each detail with a check tool to
     /// connect it to others.
     pub(super) fn details(&mut self, ui: &mut egui::Ui, node: u32) {
-        let Some(d) = &self.dataset else { return };
-        let network = &d.network;
         if self.matching.choices.is_empty() {
+            self.pins_on(ui, Spot::Node(node));
             return;
         }
+        let Some(d) = &self.dataset else { return };
+        let network = &d.network;
         ui.weak("Check a detail to connect nodes that share it.");
         let mut checks = None;
         // Which detail got another idea of "near".
@@ -389,6 +402,12 @@ impl App {
                 self.fit();
             }
         }
+        // The lines are about this node, so it should be easy to come back to.
+        if checks.is_some_and(|(_, on)| on) {
+            self.pin(Spot::Node(node));
+        }
+        // Below the checks, or they'd move away from the pointer when that adds a pin.
+        self.pins_on(ui, Spot::Node(node));
         self.matches(ui);
     }
 

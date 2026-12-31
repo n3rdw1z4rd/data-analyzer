@@ -44,6 +44,7 @@ impl App {
         let Some(d) = &self.dataset else { return };
         let mut scale = d.scale;
         scale.set(axis, scale.along(axis) * factor);
+        self.tools.have_layout();
         self.set_scale(scale);
         self.scaled = Some((Instant::now(), axis));
     }

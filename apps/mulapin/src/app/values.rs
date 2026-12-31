@@ -13,9 +13,9 @@ use eframe::egui;
 use super::App;
 use super::details;
 use super::looks::Controls;
-use super::matching::Matching;
+use super::removing::Along3;
 use crate::columns;
-use crate::dataset::{Along, Arrangement, Dataset};
+use crate::dataset::{Along, Dataset};
 
 /// Where a project says which columns are from such tools.
 fn key(how: Convert) -> String {
@@ -93,7 +93,7 @@ impl Dataset {
 
     /// Take out columns. Whatever used them does without, and `moved` says where each of
     /// the others is now.
-    fn drop_columns(&mut self, names: &[String]) -> Vec<Option<usize>> {
+    pub(super) fn drop_columns(&mut self, names: &[String]) -> Vec<Option<usize>> {
         let mut left = 0;
         let mut moved = Vec::new();
         for column in &self.network.columns {
@@ -166,58 +166,19 @@ impl App {
             return;
         }
 
-        let along = d.along;
-        let written = along.map(|a| d.write_along(a));
-        let (arrangement, coordinates) = (d.arrangement, d.coordinates);
+        let before = Along3::new(d);
         let gone: Vec<String> = old
             .iter()
             .flat_map(|text| d.extracted.remove(text).unwrap_or_default())
             .collect();
         if !gone.is_empty() {
-            let moved = d.drop_columns(&gone);
-            let to = |place: usize| moved[place];
-            self.odd_by = self.odd_by.and_then(to);
-            self.timeline = self.timeline.take().and_then(|mut t| {
-                t.column = to(t.column)?;
-                Some(t)
-            });
-            if let Some(table) = &mut self.table {
-                table.columns_moved(&moved);
-            }
+            self.drop_columns(&gone);
         }
+        let Some(d) = &mut self.dataset else { return };
         for (how, name) in &new {
             d.extract(*how, name);
         }
-        // Something like x can be from another tool now, or be back with a z.
-        for (axis, before) in written.iter().enumerate() {
-            if along[axis] != Along::Flat && d.along[axis] == Along::Flat {
-                d.along[axis] = d.read_along(before);
-            }
-        }
-
-        // Nodes can't stay along something that's gone.
-        let is_flat = |all: [Along; 3]| all.map(|a| a == Along::Flat);
-        let lost_axis = arrangement == Arrangement::Axes && is_flat(along) != is_flat(d.along);
-        let lost_globe =
-            arrangement == Arrangement::Globe && coordinates.is_some() && d.coordinates.is_none();
-        let now = d.along;
-        if let Some(table) = &mut self.table {
-            table.update(&d.network);
-        }
-        // There may be more to match on now. What's checked stays checked.
-        let mut checked = BTreeMap::new();
-        self.matching.save(|name, value| {
-            checked.insert(name.to_string(), value);
-        });
-        self.matching = Matching::new(d);
-        self.matching.restore(&checked);
-        if lost_axis && now != [Along::Flat; 3] {
-            self.arrange_on_axes(ctx, now);
-        } else if lost_axis || lost_globe {
-            self.scatter();
-        }
-        self.recolor();
-        self.scan();
+        self.columns_replaced(ctx, &before);
     }
 }
 

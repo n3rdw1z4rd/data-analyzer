@@ -119,7 +119,20 @@ impl App {
                     .hover_pos()
                     .filter(|_| !response.dragged() && ctx.input(|i| i.modifiers.shift));
                 let lit = pointer.and_then(|p| self.axis_near(p, rect));
-                self.draw_axes(&painter, rect, lit);
+                if self.tools.is_empty {
+                    let hint = "Nothing to see: lead a wire from Data to Result in the node graph";
+                    let color = ui.visuals().weak_text_color();
+                    let font = egui::TextStyle::Body.resolve(ui.style());
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        hint,
+                        font,
+                        color,
+                    );
+                } else {
+                    self.draw_axes(&painter, rect, lit);
+                }
                 self.draw_pins(&painter, rect);
                 self.look(&ctx, input);
                 (self.sight.folders, self.sight.names) = self.names(&painter, rect);

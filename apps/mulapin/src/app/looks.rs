@@ -398,6 +398,17 @@ impl Controls<'_> {
     }
 }
 
+impl Looks {
+    /// The same without what a Layout tool decides.
+    pub fn without_layout(&self) -> Self {
+        Self {
+            arrangement: Arrangement::Random,
+            scale: Scale::default(),
+            ..self.clone()
+        }
+    }
+}
+
 impl App {
     /// The settings as they are now.
     pub(super) fn looks(&self) -> Option<Looks> {
@@ -448,8 +459,19 @@ impl App {
             }
         }
         if new.time != now.time {
+            let kept = self.removed.timeline.take_if(|_| undoing);
             match &new.time {
                 None => self.set_time(None),
+                // As it was, with the same slice.
+                Some(name) if kept.as_ref().is_some_and(|(kept, _)| kept == name) => {
+                    let column = self.column_named(name);
+                    self.timeline = kept.zip(column).map(|((_, mut t), column)| {
+                        t.column = column;
+                        t.playing = false;
+                        t
+                    });
+                    self.recolor();
+                }
                 Some(name) => {
                     if let Some(column) = self.column_named(name) {
                         self.set_time(Some(column));

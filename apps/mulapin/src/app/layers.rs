@@ -185,6 +185,7 @@ impl App {
         let Some(along) = self.dataset.as_ref().and_then(layers_along) else {
             return false;
         };
+        self.tools.have_layout();
         self.arrange_on_axes(ctx, along);
         true
     }

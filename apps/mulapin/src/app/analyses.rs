@@ -172,6 +172,23 @@ impl Dataset {
         read.or_else(|| self.maker(column).map(title))
     }
 
+    /// What the columns are called that an analysis added.
+    pub fn found_columns(&self, analysis: Analysis) -> Vec<String> {
+        let columns = self.network.columns.iter().map(|c| &c.name);
+        let made = columns.filter(|name| self.maker(name) == Some(analysis));
+        made.cloned().collect()
+    }
+
+    /// Leave out what an analysis found. Its columns are still there.
+    pub fn forget(&mut self, analysis: Analysis) {
+        match analysis {
+            Analysis::Communities => self.groups = None,
+            Analysis::KeyNodes => self.keys = None,
+            Analysis::Odd => self.oddities = None,
+            Analysis::Dependencies => self.layering = None,
+        }
+    }
+
     /// The analysis that added a column.
     pub fn maker(&self, column: &str) -> Option<Analysis> {
         let place = self.network.columns.iter().position(|c| c.name == column)?;
@@ -279,14 +296,24 @@ impl App {
             }
             return;
         }
+        let has_groups = self.odd_groups().is_some();
         let Some(d) = &self.dataset else { return };
+        let is_back = |a: &Analysis| {
+            self.removed.again.contains(a)
+                && self.analyses.wired.contains_key(a)
+                && suits(*a, d, has_groups).is_ok()
+        };
+        if let Some(analysis) = Analysis::ALL.into_iter().find(is_back) {
+            self.removed.again.remove(&analysis);
+            self.analyze(ctx, analysis, true);
+            return;
+        }
         // Wait until things settle: every step of playing or dragging would start one.
         let is_playing = d.versions.as_ref().is_some_and(|v| v.playing)
             || self.timeline.as_ref().is_some_and(|t| t.playing);
         if is_playing || ctx.egui_is_using_pointer() || !self.tools.on {
             return;
         }
-        let has_groups = self.odd_groups().is_some();
         let groups = self.odd_groups().map(|c| d.network.columns[c].name.clone());
         let is_due = |&a: &Analysis| {
             self.analyses.quick.contains(&a)

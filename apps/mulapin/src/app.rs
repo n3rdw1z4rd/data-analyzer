@@ -45,6 +45,7 @@ mod odd;
 pub mod older;
 mod panel;
 mod pins;
+mod removing;
 mod scaling;
 mod searching;
 mod several;
@@ -121,6 +122,8 @@ pub struct App {
     timeline: Option<Timeline>,
     /// Which details connect the selected node to others.
     matching: matching::Matching,
+    /// What tools did that were taken out, for Undo.
+    removed: removing::Removed,
     /// Links for everyone, being worked out.
     linking: linkers::Linking,
     /// The folder couldn't be read with or without its history, as tools ask for.
@@ -283,6 +286,7 @@ impl App {
             paint: Paint::default(),
             timeline: None,
             matching: matching::Matching::default(),
+            removed: removing::Removed::default(),
             linking: linkers::Linking::default(),
             history_refused: false,
             finding: finding::Finding::default(),
@@ -715,6 +719,7 @@ impl App {
         self.stale = true;
         let view = dataset.view.clone();
         self.matching = matching::Matching::new(&dataset);
+        self.removed = removing::Removed::default();
         if !dataset.is_again {
             self.tools = tools::Tools::restore(&view);
             self.graph_opening = None;
@@ -1034,6 +1039,7 @@ impl eframe::App for App {
 
         self.update_searches(&ctx);
         self.update_values(&ctx);
+        self.drop_findings(&ctx);
         self.update_tools();
         self.refresh_history(&ctx);
         self.refresh_links(&ctx);

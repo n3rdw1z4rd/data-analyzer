@@ -747,6 +747,14 @@ impl Filter {
         done[i] = Some(step.apply(world, inputs));
     }
 
+    /// Whether there's something that nodes come from, and a result that gets any. Without
+    /// both, there's nothing to see.
+    pub fn has_result(&self) -> bool {
+        let is_result = |i: usize| matches!(self.tools[i].step, Step::Show(_));
+        let mut starts = self.tools.iter().filter(|t| t.step.inputs() == 0);
+        starts.next().is_some() && self.wires.iter().any(|w| is_result(w.to))
+    }
+
     /// How many tools come before each, at most.
     pub fn depths(&self) -> Vec<usize> {
         let mut depths = vec![0; self.tools.len()];
@@ -1752,6 +1760,28 @@ mod tests {
         let mut broken = example(Show::HideRest);
         broken.tools[1].step = Step::Where(column("gone", Test::Is, "x"));
         assert!(effect(&broken).is_nothing(world.absent));
+        // Without its first tool, the result, or the wire to that, nothing arrives.
+        assert!(!broken.has_result() && !Filter::default().has_result());
+        assert!(Filter::new().has_result());
+        let result = Step::Show(Show::FadeRest);
+        for (start, end, is_there) in [
+            (Step::Data, &result, true),
+            (Step::Data, &Step::Invert, false),
+            (Step::Invert, &result, false),
+        ] {
+            let mut two = broken.clone();
+            two.tools.truncate(2);
+            two.tools[0].step = start;
+            two.tools[1].step = end.clone();
+            two.wires = vec![Wire {
+                from: 0,
+                to: 1,
+                input: 0,
+            }];
+            assert_eq!(two.has_result(), is_there);
+            two.wires.clear();
+            assert!(!two.has_result(), "the wire is gone");
+        }
         assert!(effect(&Filter::new()).is_nothing(world.absent));
         assert!(effect(&Filter::default()).is_nothing(world.absent));
     }
