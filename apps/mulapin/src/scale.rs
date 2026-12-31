@@ -5,8 +5,6 @@ use std::collections::BTreeMap;
 
 use glam::Vec3;
 
-use crate::dataset::Arrangement;
-
 /// Scales stay between these.
 pub const LEAST: f32 = 0.05;
 pub const MOST: f32 = 200.0;
@@ -55,13 +53,9 @@ impl Scale {
         self.set(0, self.by[0]);
     }
 
-    /// What it does to places. Only along axes do the three directions mean anything, so
-    /// otherwise x counts for all.
-    pub fn stretch(&self, arrangement: Arrangement) -> Vec3 {
-        match arrangement {
-            Arrangement::Axes => self.by.into(),
-            _ => Vec3::splat(self.by[0]),
-        }
+    /// What it does to places.
+    pub fn stretch(&self) -> Vec3 {
+        self.by.into()
     }
 
     /// Write it down for a project.
@@ -102,8 +96,7 @@ mod tests {
         scale.lock(false);
         scale.set(1, 5.0);
         assert_eq!(scale.by, [3.0, 5.0, 3.0]);
-        assert_eq!(scale.stretch(Arrangement::Axes), Vec3::new(3.0, 5.0, 3.0));
-        assert_eq!(scale.stretch(Arrangement::Links), Vec3::splat(3.0));
+        assert_eq!(scale.stretch(), Vec3::new(3.0, 5.0, 3.0));
         scale.lock(true);
         assert_eq!(scale.by, [3.0; 3]);
         scale.set(0, f32::NAN);

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use da_analysis::filter::{Filter, Step};
 use eframe::egui;
 
 use super::App;
@@ -13,6 +14,8 @@ use crate::rescue::{self, Aside, Kept, Sessions};
 
 /// Look for changes this often at most.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// What the settings about the node graph begin with, and the graph itself is called.
+const GRAPH: &str = "node graph";
 /// What a project keeps that's only about where someone is looking, or how they like
 /// the app. Nobody would miss it.
 const PASSING: [&str; 8] = [
@@ -90,6 +93,14 @@ impl App {
     pub(super) fn start_noticing(&mut self) {
         self.unsaved.saved = self.worth_keeping();
         self.unsaved.looked = None;
+    }
+
+    /// If all that changed is that a Git tool was added, that's nothing to save.
+    pub(super) fn forget_git_tool(&mut self) {
+        let now = self.worth_keeping();
+        if is_same_without_git(&now, &self.unsaved.saved) {
+            self.start_noticing();
+        }
     }
 
     /// Whether anything would be lost.
@@ -250,6 +261,28 @@ impl App {
     }
 }
 
+/// Whether two sessions differ in nothing but a Git tool, and where tools are.
+fn is_same_without_git(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> bool {
+    let is_graph = |name: &str| name.starts_with(GRAPH);
+    let rest = |view: &BTreeMap<String, String>| {
+        let mut view = view.clone();
+        view.retain(|name, _| !is_graph(name));
+        view
+    };
+    let steps = |view: &BTreeMap<String, String>| {
+        let filter: Option<Filter> = view.get(GRAPH).and_then(|text| toml::from_str(text).ok());
+        let filter = filter.unwrap_or_default();
+        let is_git = |step: &Step| matches!(step, Step::History(_));
+        let (git, others): (Vec<_>, Vec<_>) =
+            filter.tools.into_iter().partition(|t| is_git(&t.step));
+        let others = others.into_iter().map(|t| (t.step, t.color));
+        // A tool put into a wire makes one more of it.
+        let wires = filter.wires.len().saturating_sub(git.len());
+        (others.collect::<Vec<_>>(), wires)
+    };
+    rest(a) == rest(b) && steps(a) == steps(b)
+}
+
 /// How long ago something was, roughly.
 pub(super) fn ago(at: SystemTime) -> String {
     let seconds = at.elapsed().map_or(0, |e| e.as_secs());
@@ -284,6 +317,45 @@ mod tests {
         assert_eq!(before, view(&moved));
         assert_ne!(before, view(&[("color by", "folder")]));
         assert_ne!(before, view(&[("color by", "area"), ("pin 0", "a")]));
+    }
+
+    #[test]
+    fn adding_git_is_no_change() {
+        use da_analysis::filter::{Placed, Wire};
+
+        let view = |steps: &[Step], wires: usize, scale: &str| {
+            let wire = Wire {
+                from: 0,
+                to: 1,
+                input: 0,
+            };
+            let filter = Filter {
+                tools: steps
+                    .iter()
+                    .map(|s| Placed::new([0.0; 2], s.clone()))
+                    .collect(),
+                wires: vec![wire; wires],
+            };
+            BTreeMap::from([
+                (GRAPH.to_string(), toml::to_string(&filter).unwrap()),
+                ("scale".to_string(), scale.to_string()),
+            ])
+        };
+        let before = view(&[Step::Data, Step::Layout], 1, "1");
+        let git = Step::History("Git".into());
+        let same = |now| is_same_without_git(&now, &before);
+        assert!(same(view(&[Step::Data, Step::Layout, git.clone()], 2, "1")));
+        assert!(!same(view(
+            &[Step::Data, Step::Layout, git.clone()],
+            2,
+            "3"
+        )));
+        assert!(!same(view(
+            &[Step::Data, Step::Layout, git.clone()],
+            1,
+            "1"
+        )));
+        assert!(!same(view(&[Step::Data, git], 2, "1")));
     }
 
     #[test]

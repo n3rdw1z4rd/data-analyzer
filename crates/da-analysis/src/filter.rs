@@ -8,6 +8,7 @@ use da_core::{Network, Values};
 use serde::{Deserialize, Serialize};
 
 use crate::extract::Convert;
+use crate::gradient::Gradient;
 use crate::layers::{Dependencies, Toward};
 use crate::linking::{Linker, Making};
 
@@ -153,6 +154,12 @@ pub struct Appearance {
     pub color: ColorBy,
     /// What decides their sizes.
     pub size: SizeBy,
+    /// Colors that were chosen for words: by the name of their column, then by the word.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub chosen: BTreeMap<String, BTreeMap<String, [u8; 3]>>,
+    /// The colors of numbers and dates.
+    #[serde(skip_serializing_if = "Gradient::is_usual")]
+    pub gradient: Gradient,
 }
 
 impl Appearance {
@@ -166,6 +173,7 @@ impl Appearance {
         Self {
             color: ColorBy::Nothing,
             size: SizeBy::Links,
+            ..Self::default()
         }
     }
 }
@@ -180,6 +188,8 @@ pub enum ColorBy {
     Nothing,
     /// What's different from the version it's compared with.
     Change,
+    /// How many links they have.
+    Links,
     /// A column, by its name.
     Column(String),
     /// All get this one: red, green and blue.
@@ -772,7 +782,11 @@ impl Filter {
                 step => b.color.filter(|_| step.can_color())?,
             };
             let (color, size) = (ColorBy::Custom(color), SizeBy::Same);
-            Some(Appearance { color, size })
+            Some(Appearance {
+                color,
+                size,
+                ..Appearance::default()
+            })
         };
         let tools = self.tools.iter().enumerate();
         let mut left: Vec<_> = tools
@@ -1621,6 +1635,7 @@ mod tests {
         Step::Appearance(Appearance {
             color: ColorBy::Custom([color, 0, 0]),
             size: SizeBy::Same,
+            ..Appearance::default()
         })
     }
 

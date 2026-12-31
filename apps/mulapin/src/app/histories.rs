@@ -9,6 +9,9 @@ use super::looks::{Controls, Wish};
 use super::words::count_of;
 use crate::dataset::{Again, Dataset, Source};
 
+/// The only system that a single file's versions are read from.
+pub(super) const GIT: &str = "Git";
+
 /// What the tool for a system is called.
 pub(super) fn title(system: &str) -> &'static str {
     let known = SYSTEMS.iter().find(|name| **name == system);
@@ -27,7 +30,7 @@ impl Controls<'_> {
     /// What a history says, or why it can't be read.
     pub fn history(&mut self, ui: &mut egui::Ui, system: &str) {
         let Some(files) = &self.dataset.files else {
-            ui.weak("Only for a repository or folder");
+            self.versions_of_file(ui);
             return;
         };
         if files.system() == Some(system) {
@@ -56,31 +59,41 @@ impl Controls<'_> {
             }
         }
     }
+}
 
-    /// A button to load what came before, if there's something.
-    pub fn earlier(&mut self, ui: &mut egui::Ui) {
+impl Controls<'_> {
+    /// The versions of a single file, or a button to read them.
+    fn versions_of_file(&mut self, ui: &mut egui::Ui) {
         let d = self.dataset;
-        if !can_load(d) {
-            return;
+        if let Some(versions) = &d.versions {
+            ui.label(count_of(versions.count(), "version"));
+            let all = &versions.history.versions;
+            if let (Some(first), Some(last)) = (
+                all.iter().find_map(|v| v.time),
+                all.iter().rev().find_map(|v| v.time),
+            ) {
+                let day = |time| da_core::time::format(time)[..10].to_string();
+                ui.weak(format!("{} to {}", day(first), day(last)));
+            }
+        } else if can_load(d) {
+            let hint = "Reads every version of this file from its Git repository, and opens \
+                        them instead. That begins a new session.";
+            let button = ui.add_enabled(!self.busy, egui::Button::new("Load Its History"));
+            if button.on_hover_text(hint).clicked() {
+                self.wish = Some(Wish::LoadVersions);
+            }
+        } else {
+            ui.weak("Only for a folder or file in a repository");
         }
-        let control = d.files.as_ref().and_then(|f| f.control);
-        let (title, hint) = match control {
-            Some(control) => (
-                format!("Add {}", control.system),
-                format!(
-                    "Shows only the files that {} keeps, with who changed them and when",
-                    control.system
-                ),
-            ),
-            None => (
-                "Load its history".into(),
-                "Reads every version of this file from its Git repository".into(),
-            ),
-        };
-        let button = ui.add_enabled(!self.busy, egui::Button::new(title));
-        if button.on_hover_text(hint).clicked() {
-            self.wish = Some(Wish::LoadHistory);
-        }
+    }
+}
+
+/// What **Add** offers for a single file in a Git repository.
+pub(super) fn offers(d: &Dataset) -> Vec<Step> {
+    match &d.files {
+        Some(files) => files.offers(),
+        None if d.in_git.is_some() => vec![Step::History(GIT.into())],
+        None => Vec::new(),
     }
 }
 
@@ -97,8 +110,19 @@ impl App {
             } else {
                 self.tools.add_first(step);
             }
-        } else if let Some(path) = d.in_git.clone() {
+        } else {
+            self.load_versions(ctx);
+        }
+    }
+
+    /// Read every version of the open file from its Git repository.
+    pub(super) fn load_versions(&mut self, ctx: &egui::Context) {
+        let Some(d) = self.dataset.as_ref().filter(|d| can_load(d)) else {
+            return;
+        };
+        if let Some(path) = d.in_git.clone() {
             let choice = d.table_choice();
+            self.forget_git_tool();
             self.load(ctx, Source::Git(path, choice));
         }
     }

@@ -3,6 +3,11 @@
 use eframe::egui;
 
 use super::App;
+use super::bars::VERSION;
+use super::menu::GUIDE;
+
+/// Where the source code is.
+const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// A small window that can be open. There's one at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,17 +15,24 @@ pub(super) enum Window {
     Settings,
     Sample,
     Controls,
+    About,
 }
 
 impl Window {
     #[cfg(test)]
-    pub const ALL: [Window; 3] = [Window::Settings, Window::Sample, Window::Controls];
+    pub const ALL: [Window; 4] = [
+        Window::Settings,
+        Window::Sample,
+        Window::Controls,
+        Window::About,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             Window::Settings => "Settings",
             Window::Sample => "Generate Sample Data",
             Window::Controls => "Mouse and Keys",
+            Window::About => "About mul.apin",
         }
     }
 }
@@ -47,11 +59,31 @@ impl App {
                 }
                 Window::Sample => self.sample_section(ui),
                 Window::Controls => controls(ui),
+                Window::About => about(ui),
             });
         if !is_open {
             self.window = None;
         }
     }
+}
+
+/// What this is, and where to find more.
+fn about(ui: &mut egui::Ui) {
+    ui.strong("mul.apin");
+    ui.weak(VERSION);
+    ui.add_space(6.0);
+    ui.label(
+        "Finds what isn't obvious in large networks: clusters, odd links, dependencies and change.",
+    );
+    ui.add_space(6.0);
+    ui.hyperlink_to("Source code on GitHub", REPOSITORY);
+    ui.hyperlink_to("Guide on the web", GUIDE);
+    ui.hyperlink_to(
+        "Report a problem",
+        concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"),
+    );
+    ui.add_space(6.0);
+    ui.weak("Free software under the AGPL 3.0 license");
 }
 
 /// How to move around and select.

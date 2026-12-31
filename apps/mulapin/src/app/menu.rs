@@ -13,7 +13,7 @@ use super::work::Tab;
 use crate::dataset::{EXAMPLES, Source};
 
 /// Where the guide is.
-const GUIDE: &str = "https://n3rdw1z4rd.github.io/mulapin/";
+pub(super) const GUIDE: &str = "https://n3rdw1z4rd.github.io/mulapin/";
 
 /// Something to do, from a menu or with a shortcut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +127,15 @@ const MENUS: &[(&str, &[Item])] = &[
             Do(C::ListPins),
         ],
     ),
-    ("Help", &[Do(C::Show(Window::Controls)), Do(C::Guide)]),
+    (
+        "Help",
+        &[
+            Do(C::Show(Window::Controls)),
+            Do(C::Guide),
+            Line,
+            Do(C::Show(Window::About)),
+        ],
+    ),
 ];
 
 impl Command {
@@ -160,6 +168,7 @@ impl Command {
             },
             C::Tab(tab) => tab.title(),
             C::Show(Window::Settings) => "Settings…",
+            C::Show(Window::About) => "About mul.apin",
             C::Show(Window::Sample) => "Generate Sample Data…",
             C::Show(window) => window.title(),
             C::Guide => "Guide on the Web",
@@ -342,7 +351,7 @@ impl App {
             | C::Guide
             | C::Tab(_)
             | C::Toggle(_)
-            | C::Show(Window::Controls | Window::Settings) => {
+            | C::Show(Window::Controls | Window::Settings | Window::About) => {
                 return Ok(());
             }
             C::Open | C::OpenFolder | C::Show(Window::Sample) => {

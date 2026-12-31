@@ -20,7 +20,6 @@ impl Controls<'_> {
         let title = egui::RichText::new(&d.title).strong();
         ui.add(egui::Label::new(title).truncate());
         self.table_choice(ui);
-        self.earlier(ui);
         if d.arrangement == Arrangement::Scattered {
             ui.weak("Scattered at random")
                 .on_hover_text("There are no links or coordinates to place nodes by");

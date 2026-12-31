@@ -72,6 +72,7 @@ impl App {
             Arrangement::Globe => self.arrange_on_globe(),
             Arrangement::Axes => self.arrange_on_axes(ctx, along),
             Arrangement::Scattered => self.scatter(),
+            Arrangement::Random => self.arrange_at_random(),
             Arrangement::Folders => self.arrange_in_folders(),
             Arrangement::Orbits => self.arrange_on_orbits(),
         }
@@ -83,6 +84,15 @@ impl App {
         let Some(d) = &mut self.dataset else { return };
         let from = d.positions.clone();
         d.scatter();
+        self.start_moving(from);
+    }
+
+    /// Scatter the nodes because someone wants that.
+    pub(super) fn arrange_at_random(&mut self) {
+        let Some(d) = &mut self.dataset else { return };
+        let from = d.positions.clone();
+        d.place_at_random();
+        self.layout = None;
         self.start_moving(from);
     }
 

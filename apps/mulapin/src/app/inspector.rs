@@ -12,7 +12,7 @@ use crate::color::swatch;
 use crate::pins::Spot;
 
 /// How wide the inspector is, small and with everything.
-const SMALL: f32 = 230.0;
+const SMALL: f32 = 320.0;
 const LARGE: f32 = 320.0;
 /// Details on the small inspector, and their longest length.
 const MAX_DETAILS: usize = 4;
@@ -181,7 +181,7 @@ impl App {
     }
 
     fn inspector_buttons(&mut self, ui: &mut egui::Ui, what: Option<Spot>) {
-        let mut clear = false;
+        let (mut clear, mut linked) = (false, false);
         ui.horizontal(|ui| {
             let word = if self.inspector.open { "Less" } else { "More" };
             let hint = "Everything there is to know, and all links";
@@ -201,9 +201,17 @@ impl App {
                 // That's where the note of a single one is.
                 self.inspector.open |= what.is_some();
             }
+            if !matches!(what, Some(Spot::Folder(_))) {
+                let hint = "Adds every node that a line leads to: by a link, or as a match";
+                let button = ui.button("Select Linked").on_hover_text(hint);
+                linked = button.clicked();
+            }
             let hint = "Select nothing (Esc)";
             clear = ui.button("Clear").on_hover_text(hint).clicked();
         });
+        if linked {
+            self.select_linked();
+        }
         if clear {
             self.clear_selection();
         }

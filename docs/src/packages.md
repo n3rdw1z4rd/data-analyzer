@@ -29,9 +29,14 @@ apps/mulapin/mac-image.sh
 
 That makes `target/packages/mulapin-mac.dmg`. Open it, and drag the app to Applications.
 
-A package you made yourself opens like any app. It isn't signed by a registered developer, so a Mac refuses
-one that was downloaded, until you allow it under **System Settings > Privacy & Security**. Signing takes
-a paid Apple developer account.
+A package you made yourself opens like any app. It isn't signed by a registered developer, which takes a paid
+Apple account, so a Mac refuses one that was downloaded. To allow it:
+
+1. Open the app once. The Mac says that it wasn't opened. Press **Done**.
+2. Open **System Settings > Privacy & Security** and scroll down to **Security**.
+3. Press **Open Anyway** next to the message about mul.apin, and confirm.
+
+That's needed once for each version you download.
 
 ## Windows
 

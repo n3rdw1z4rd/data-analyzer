@@ -30,6 +30,7 @@ mod files;
 mod finding;
 mod flight;
 mod fourth;
+mod gradients;
 mod graphs;
 mod histories;
 mod inspector;
@@ -724,7 +725,7 @@ impl App {
                 self.tools.have_folders(&view);
             }
         }
-        self.tools.offers = dataset.files.as_ref().map_or(Vec::new(), |f| f.offers());
+        self.tools.offers = histories::offers(&dataset);
         self.linking = linkers::Linking::default();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
@@ -734,6 +735,13 @@ impl App {
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
+        let is_new = !view.contains_key(tools::HAS_APPEARANCE);
+        if is_new && dataset.in_git.is_some() && dataset.versions.is_some() {
+            // It says where they're from.
+            let step = da_analysis::filter::Step::History(histories::GIT.into());
+            self.tools.add_first(step);
+            self.tools.settle();
+        }
         if dataset.several_versions().is_some() {
             // That's where to go through them.
             self.tools.add_fourth_axis();

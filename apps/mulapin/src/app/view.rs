@@ -269,14 +269,11 @@ impl App {
         {
             let size = Vec2::from(size.map(|v| v as f32));
             let eye = camera.eye();
-            let is_globe = d.arrangement == Arrangement::Globe;
             let is_seen = |&(node, share): &(u32, f32)| {
                 let Some((at, scale)) = camera.to_screen(d.place(node), size) else {
                     return false;
                 };
-                // There's no ground on the globe to hide its far side.
-                let place = d.place(node);
-                if is_globe && place.dot(eye) < place.length_squared() {
+                if d.is_behind_globe(node, eye) {
                     return false;
                 }
                 let radius = d.radii[node as usize] * node_scale * scale;

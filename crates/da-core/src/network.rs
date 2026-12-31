@@ -2,6 +2,7 @@
 //! of details about the nodes.
 
 use std::collections::HashSet;
+use std::ops::RangeInclusive;
 
 use rayon::prelude::*;
 
@@ -12,6 +13,8 @@ use crate::words::Words;
 
 /// Words with at most this many different values are a [`Kind::Category`].
 const MAX_CATEGORIES: usize = 500;
+/// Longitudes that make sense. Some count from -180 to 180, and others from 0 to 360.
+pub const LONGITUDES: RangeInclusive<f64> = -180.0..=360.0;
 
 /// A graph and what is known about it.
 #[derive(Clone, Debug, PartialEq)]
@@ -226,7 +229,7 @@ impl Network {
     /// The columns that hold latitude and longitude, if there are any.
     pub fn coordinates(&self) -> Option<(usize, usize)> {
         // "start_lat" counts as well as "Latitude".
-        let find = |wanted: &[&str], limit: f64| {
+        let find = |wanted: &[&str], real: RangeInclusive<f64>| {
             self.columns.iter().position(|column| {
                 let Values::Number(values) = &column.values else {
                     return false;
@@ -234,15 +237,15 @@ impl Network {
                 let name = column.name.to_lowercase();
                 let mut words = name.split(|c: char| !c.is_alphanumeric());
                 let known = || values.iter().flatten();
-                let on_earth = known().filter(|v| v.abs() <= limit).count();
+                let on_earth = known().filter(|v| real.contains(v)).count();
                 // A few typos are fine, but not a column of something else.
                 words.any(|word| wanted.contains(&word))
                     && on_earth > 0
                     && on_earth * 10 >= known().count() * 9
             })
         };
-        let latitude = find(&["latitude", "lat"], 90.0)?;
-        let longitude = find(&["longitude", "long", "lon", "lng"], 180.0)?;
+        let latitude = find(&["latitude", "lat"], -90.0..=90.0)?;
+        let longitude = find(&["longitude", "long", "lon", "lng"], LONGITUDES)?;
         Some((latitude, longitude))
     }
 
@@ -363,6 +366,9 @@ mod tests {
             found(&[("Longitude", 170.0), ("Latitude", 5.0)]),
             Some((1, 0))
         );
+        // Oceans are often counted all the way around.
+        assert_eq!(found(&[("lat", 5.0), ("lon", 275.0)]), Some((0, 1)));
+        assert_eq!(found(&[("lat", 5.0), ("lon", 999.0)]), None);
         assert_eq!(
             found(&[("start_lat", 5.0), ("start_lng", 5.0)]),
             Some((0, 1))

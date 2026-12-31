@@ -25,17 +25,19 @@ struct Part {
     /// Its outline, in order.
     outline: Vec<Vec3>,
     name: String,
+    /// Which way it is, such as `+x`. Blank for corners.
+    axis: &'static str,
 }
 
 /// Six sides, and the eight corners between them.
 fn parts() -> Vec<Part> {
     let sides = [
-        (Vec3::Z, "Front"),
-        (Vec3::NEG_Z, "Back"),
-        (Vec3::X, "Right"),
-        (Vec3::NEG_X, "Left"),
-        (Vec3::Y, "Top"),
-        (Vec3::NEG_Y, "Bottom"),
+        (Vec3::Z, "Front", "+z"),
+        (Vec3::NEG_Z, "Back", "−z"),
+        (Vec3::X, "Right", "+x"),
+        (Vec3::NEG_X, "Left", "−x"),
+        (Vec3::Y, "Top", "+y"),
+        (Vec3::NEG_Y, "Bottom", "−y"),
     ];
     let k = 1.0 - CUT;
     // A square without its corners.
@@ -50,7 +52,7 @@ fn parts() -> Vec<Part> {
         (-k, 1.0),
     ];
     let mut parts: Vec<Part> = Vec::new();
-    for (side, name) in sides {
+    for (side, name, axis) in sides {
         // Any two directions along the side will do.
         let across = side.yzx();
         let along = side.cross(across);
@@ -58,6 +60,7 @@ fn parts() -> Vec<Part> {
             side,
             outline: around.map(|(x, y)| side + across * x + along * y).to_vec(),
             name: name.into(),
+            axis,
         });
     }
     for (z, front) in [(1.0, "front"), (-1.0, "back")] {
@@ -73,6 +76,7 @@ fn parts() -> Vec<Part> {
                     side,
                     outline: cut.map(|c| c * side).to_vec(),
                     name: format!("{top}, {front} and {right}"),
+                    axis: "",
                 });
             }
         }
@@ -148,13 +152,13 @@ impl App {
             }
             let is_corner = part.outline.len() == 3;
             if !is_corner && facing > READABLE {
-                painter.text(
-                    place(&part.side),
-                    egui::Align2::CENTER_CENTER,
-                    &part.name,
-                    egui::FontId::monospace(11.0),
-                    visuals.strong_text_color(),
-                );
+                let (middle, color) = (place(&part.side), visuals.strong_text_color());
+                let write = |text: &str, down: f32| {
+                    let (at, font) = (egui::vec2(0.0, down), egui::FontId::monospace(11.0));
+                    painter.text(middle + at, egui::Align2::CENTER_CENTER, text, font, color);
+                };
+                write(&part.name, -6.0);
+                write(part.axis, 7.0);
             }
             if is_pointed {
                 pointed = Some(part);
@@ -163,7 +167,11 @@ impl App {
         self.flight_button(ui, area);
         let Some(part) = pointed else { return };
         response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        if response.on_hover_text(&part.name).clicked() {
+        let hint = match part.axis {
+            "" => part.name,
+            axis => format!("{} ({axis})", part.name),
+        };
+        if response.on_hover_text(hint).clicked() {
             self.look_from(part.side);
         }
     }

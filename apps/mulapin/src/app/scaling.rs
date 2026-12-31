@@ -6,7 +6,6 @@ use eframe::egui;
 use glam::{Vec2, Vec3};
 
 use super::App;
-use crate::dataset::Arrangement;
 use crate::scale::Scale;
 
 /// The scale shows next to the pointer for this long after it changed.
@@ -52,7 +51,7 @@ impl App {
     /// The axis closest to the pointer, if each has a scale of its own.
     pub(super) fn axis_near(&self, pointer: egui::Pos2, view: egui::Rect) -> Option<usize> {
         let d = self.dataset.as_ref()?;
-        if d.scale.locked || d.arrangement != Arrangement::Axes {
+        if d.scale.locked {
             return None;
         }
         let size = Vec2::new(view.width(), view.height());
@@ -61,7 +60,17 @@ impl App {
             Some(view.min + egui::vec2(at.x, at.y))
         };
         let distance = |axis: usize| {
-            let line: Vec<_> = d.axis_line(axis, PIECES)?.map(on_screen).collect();
+            let line: Vec<_> = match d.axis_line(axis, PIECES) {
+                Some(line) => line.map(on_screen).collect(),
+                // No axis is drawn, so it's one through the middle of the view.
+                None => {
+                    let mut along = Vec3::ZERO;
+                    along[axis] = self.camera.distance / PIECES as f32;
+                    let middle = self.camera.focus;
+                    let line = (-PIECES / 2..=PIECES / 2).map(|k| middle + along * k as f32);
+                    line.map(on_screen).collect()
+                }
+            };
             let pieces = line
                 .windows(2)
                 .filter_map(|ends| Some([ends[0]?, ends[1]?]));
@@ -84,11 +93,9 @@ impl App {
         let Some(at) = painter.ctx().input(|i| i.pointer.latest_pos()) else {
             return;
         };
-        let is_each = !d.scale.locked && d.arrangement == Arrangement::Axes;
-        let name = if is_each {
-            ["x ", "y ", "z "][axis]
-        } else {
-            ""
+        let name = match d.scale.locked {
+            true => "",
+            false => ["x ", "y ", "z "][axis],
         };
         let text = format!("{name}×{:.2}", d.scale.along(axis));
         let font = egui::FontId::monospace(13.0);

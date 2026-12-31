@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use da_core::Pcg32;
 use da_core::hash::purpose;
+use da_core::network::LONGITUDES;
 
 const BALL: u64 = purpose("place in a ball");
 const LINE: u64 = purpose("place along a line");
@@ -52,7 +53,21 @@ pub fn on_globe(latitude: &[Option<f64>], longitude: &[Option<f64>]) -> Places {
 
 /// Whether these are real coordinates.
 pub fn is_on_earth(latitude: f64, longitude: f64) -> bool {
-    latitude.abs() <= 90.0 && longitude.abs() <= 180.0
+    latitude.abs() <= 90.0 && LONGITUDES.contains(&longitude)
+}
+
+/// Longitudes for a flat map. Those that aren't real become unknown. If some are west of 0,
+/// the map goes from -180 to 180, and otherwise as far as 360.
+pub fn for_map(longitude: &[Option<f64>]) -> Vec<Option<f64>> {
+    let real = longitude
+        .iter()
+        .map(|d| d.filter(|d| LONGITUDES.contains(d)));
+    let mut real: Vec<Option<f64>> = real.collect();
+    if real.iter().flatten().any(|&d| d < 0.0) {
+        let east = real.iter_mut().flatten().filter(|d| **d > 180.0);
+        east.for_each(|d| *d -= 360.0);
+    }
+    real
 }
 
 /// Where the nth node at one spot goes, relative to the first: a ball that grows
@@ -105,6 +120,17 @@ pub fn in_ball(count: usize, seed: u64) -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn longitudes_go_either_way_around() {
+        let globe = |lon| on_globe(&[Some(10.0)], &[Some(lon)]).at[0];
+        let (west, east) = (globe(-85.0), globe(275.0));
+        assert!((0..3).all(|i| (west[i] - east[i]).abs() < 1e-3));
+        assert!(is_on_earth(0.0, 360.0) && !is_on_earth(0.0, 361.0) && !is_on_earth(0.0, -181.0));
+        let map = |all: &[f64]| for_map(&all.iter().copied().map(Some).collect::<Vec<_>>());
+        assert_eq!(map(&[0.0, 275.0, 999.0]), [Some(0.0), Some(275.0), None]);
+        assert_eq!(map(&[-10.0, 275.0]), [Some(-10.0), Some(-85.0)]);
+    }
 
     #[test]
     fn places_at_random_fill_the_line() {

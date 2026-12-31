@@ -22,6 +22,7 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 - **The menus** hold every command. Point at a gray one to see why it can't be used now.
 - **The Inspector** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
+- **Help > About** has the version, and links to the source code and this guide.
 - **The cube** at the lower left of the 3D view turns along with it. Click a side to look from there, or
   one of its flat corners for a view at an angle. Drag it to orbit.
 - **The Work Panel** has two tabs. **Table** lists the nodes; point at a column's name to see what kind of
@@ -107,7 +108,7 @@ what each column holds. Point at its name in the **Table** tab to see that:
 - **Date**: `2020-03-04`, `3/4/2020 5:30 PM`, `4.3.2020` and similar, with a four-digit
   year. If day and month could be either way around in the whole column, it's read as
   month first, and the app says so.
-- **Place**: columns called latitude and longitude (or lat, lon, lng).
+- **Place**: columns called latitude and longitude (or lat, lon, lng). Longitude can go from -180 to 180 or from 0 to 360.
 - **Category**: words that repeat, like countries. Good for colors.
 - **Text**: everything else.
 
@@ -170,8 +171,8 @@ file becomes a node, just as it is on your disk. Tools add the rest:
 
 - **A tool for each language**, such as **Rust** or **TypeScript**, links its files to those they import, include, copy or
   call. They're there from the start. With over four languages, a single **Imports** tool does it for all of them.
-- **Git**, **Mercurial**, **Subversion** or **CVS** adds the history: who changed what, and when. Press **Add Git** in
-  the **Data** tool, or choose it under **Add**. Then only files that Git keeps are shown, so what was built or
+- **Git**, **Mercurial**, **Subversion** or **CVS** adds the history: who changed what, and when. Choose it under
+  **Add**. Then only files that Git keeps are shown, so what was built or
   ignored is gone. Delete the tool or its wire to see the folder as it is again.
 - **Changed Together**, under **Add**, joins files that the same commits keep changing, stronger the more often. It
   needs a history. Commits with over 30 files are left out, since they say nothing about which belong together.
@@ -248,8 +249,8 @@ each commit's message. Think of that before you share one. Email addresses aren'
 
 A network can have several versions, such as a project's dependencies over the years.
 
-- **From Git:** open a `Cargo.lock`, a table or a network that's in a Git repository, then choose
-  **File > Load Its History**. Every commit that changed the file is a version, and so is the file
+- **From Git:** open a `Cargo.lock`, a table or a network that's in a Git repository, then add
+  a **Git** tool and press **Load Its History** in it. **File > Load Its History** does it right away. Every commit that changed the file is a version, and so is the file
   as it is now if that isn't committed. This needs Git on your computer.
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
@@ -477,7 +478,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Invert** | Passes on what didn't come in |
 | **Links from File**, **Link by ID or Name**, **Link by Similarity**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
 | **Appearance** | Gives the nodes that come in a [color and size](#color-and-size), and passes them all on. Takes any number of wires. |
-| **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
+| **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, along axes of your choice, or at random |
 | **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
 | **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | Look for [patterns](#find-patterns) among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
@@ -505,10 +506,19 @@ An **Appearance** tool says how the nodes that come in look, and leaves others a
 one right after a **Filter** to give what that keeps its own color and size, or lead several wires into one to
 make them all look the same. A network opens with one that gets every node.
 
-- **Color by** a detail, or choose **custom color** and pick one below it.
+- **Color by** any detail, or by links. Or choose **custom color** and pick one below it.
+- **Words** get a color each. Click one in the tool to choose another, and **Reset** there to go back.
+- **Numbers and dates** run from blue, the lowest, through orange to red, the highest. Nodes without a value are gray.
 - **Size by** links or a detail, or choose **custom value** and set it below. 1 is the size of nodes without links.
 - **leave as is** keeps what a tool before it decided. New tools begin with that.
 - **Communities** and the like change the **Appearance** tool that gets every node, and add one if there is none.
+
+To change the colors of numbers and dates, use the bar in the tool:
+
+- **Click the bar** to add a point there, up to 16.
+- **Drag a point** to move it, for example to give more colors to where most values are.
+- **Click a point** to choose its color, type its value, or remove it.
+- **Reset colors** brings back the usual ones.
 
 It also tells what the colors mean. It shows the main ones until you click **more**, and then up to 60. While you
 filter, those with nothing left are faded and come last.
@@ -632,7 +642,7 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
 - **log** makes each power of ten equally long, for numbers that run from tiny to huge.
   It's checked for you when a column needs it, and leaves out anything that isn't above 0.
 - **Nodes without a value** for one of the axes are hidden and counted.
-- **pull apart** moves nodes at the same spot slightly, so you can see how many there
+- **separate overlapping nodes** moves nodes at the same spot slightly, so you can see how many there
   are. Uncheck it for exact places.
 
 ### Make room between nodes
@@ -640,12 +650,12 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
 When everything sits on top of each other, stretch it out: hold Shift and scroll in the 3D view. Nodes stay as large
 as they are and only their distances change, which isn't the same as zooming in. What's in the middle of the view stays there.
 
-The **Layout** tool has the same as numbers, from ×0.05 to ×200: one for each axis, or a single one when nodes aren't placed
-along axes. Drag a number, or click it and type. ×1 is the usual size.
+The **Layout** tool has the same as numbers, from ×0.05 to ×200, under **position scale**: one each for x, y and z,
+however nodes are arranged. Drag a number, or click it and type. ×1 is the usual size.
 
-- **lock scales** keeps x, y and z equal. It's checked to begin with.
-- Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer, which lights up while you
-  hold Shift.
+- **lock** keeps x, y and z equal. It's checked to begin with.
+- Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer. If axes are
+  drawn, that one lights up while you hold Shift.
 - Projects keep the scales, and so does a node graph saved by itself. **Undo** takes a change back.
 
 ## Move through time
@@ -731,6 +741,8 @@ click the first row and Shift-click the last. A folder adds all its files.
 The view waits until you let go of the key, then moves to show them all, and turns around their middle.
 The Inspector says how many links they have, between them and to others, and what they all have in common.
 
+- **Select Linked** adds every node that a line leads to: by a link, or as a match for a detail you checked. It's there
+  for a single node too. Press it again to go one step further.
 - **More** lists them. Click one to select only that, or its **×** to leave it out.
 - **Only these** adds a tool to the node graph that fades the rest.
 - **What they need** and **What needs them** follow links from all of them.

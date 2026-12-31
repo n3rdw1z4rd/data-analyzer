@@ -47,7 +47,6 @@ impl Controls<'_> {
         if d.network.columns.iter().all(|c| is_text(&c.values)) {
             ui.weak("There are no dates or numbers. A Table tool reads dates in text.");
         }
-        self.earlier(ui);
     }
 
     /// Going through versions, and choosing which to compare.

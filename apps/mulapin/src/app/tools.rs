@@ -340,7 +340,8 @@ impl Tools {
 
     /// Say how nodes look, for what's from before tools did.
     pub fn dress(&mut self, color: ColorBy, size: SizeBy) {
-        *self.first_look() = Appearance { color, size };
+        let look = self.first_look();
+        (look.color, look.size) = (color, size);
         self.settle();
     }
 
@@ -1578,7 +1579,7 @@ fn paint(
     let mut painted = Vec::new();
     let mut layers = Vec::new();
     for (i, look, nodes) in looks {
-        if let Some(coloring) = d.coloring_by(&look.color) {
+        if let Some(coloring) = d.coloring_by(look) {
             painted.push(ids[*i]);
             layers.push((coloring, *nodes));
         }
@@ -2774,13 +2775,21 @@ mod tests {
         let mut tools = Tools::default();
         let (color, size) = (ColorBy::Column("kind".into()), SizeBy::Links);
         tools.dress(color.clone(), size.clone());
-        let dressed = Appearance { color, size };
+        let dressed = Appearance {
+            color,
+            size,
+            ..Appearance::default()
+        };
         assert_eq!(looks(&tools), std::slice::from_ref(&dressed));
         // A new one changes nothing yet, and analyses go on with the first.
         tools.add(Step::Appearance(Appearance::default()));
         tools.first_look().size = SizeBy::Custom(2.0);
         assert_eq!(looks(&tools)[0].size, SizeBy::Custom(2.0));
         assert_eq!(looks(&tools)[1], Appearance::default());
+        // Chosen colors are kept too, whatever a group is called.
+        let own = BTreeMap::from([("".into(), [1, 2, 3]), ("a \"b\".c".into(), [4, 5, 6])]);
+        tools.first_look().chosen.insert("kind of [x]".into(), own);
+        tools.first_look().gradient.add(0.25);
         let opened = Tools::restore(&view_of(&tools));
         assert_eq!(looks(&opened), looks(&tools));
 
@@ -2790,6 +2799,7 @@ mod tests {
         let red = Appearance {
             color: ColorBy::Custom([255, 0, 0]),
             size: SizeBy::Same,
+            ..Appearance::default()
         };
         tools.add(only(Field::Selected));
         tools.add(Step::Appearance(red.clone()));
