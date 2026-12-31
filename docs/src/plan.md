@@ -322,8 +322,6 @@ No new features before it, only fixes. The app is called **mul.apin** now, and w
 2. Write down what's in it, and what isn't yet.
 3. The version number, the tag and the release itself, which the maintainer does by hand.
 
-The repository and the address of the docs still have the old name, data-analyzer. Changing that is a separate choice.
-
 Right after it: several **Layout** tools, where each places only the nodes that reach it.
 
 ## Before milestone 6: the node graph in charge
