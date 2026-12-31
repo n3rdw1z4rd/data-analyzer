@@ -1,4 +1,4 @@
-# data-analyzer: plan
+# mul.apin: plan
 
 Status: milestones 0, 1 and 2 are done. Moving through 100,000 nodes and 500,000 links
 runs at 60 FPS on the reference machine, by drawing fewer links until it stops.
@@ -59,7 +59,7 @@ crates/da-analysis   layout, structure, communities, anomalies, change
 crates/da-quantum    quantum walk simulation, small QAOA experiments
 crates/da-repo       repositories: Git, Mercurial, Subversion, CVS; imports
 crates/da-render     wgpu: nodes, edges, picking, camera
-apps/data-analyzer   egui app: panels, selection, jobs
+apps/mulapin         egui app: panels, selection, jobs
 ```
 
 `da-` is a placeholder prefix.
@@ -267,7 +267,7 @@ Real data often has no links. Finding them comes before analyzing them.
    the build machine. Details of links have no place yet, except for strength.
 3. Nested JSON, and other tables, which are part of milestone 6.
    - Nested JSON as containers: objects and arrays that hold others, like folders hold files.
-     They get the same circles, card, links, pins and filters, so what's made for folders has to
+     They get the same circles, Inspector, links, pins and filters, so what's made for folders has to
      become general first.
 4. **Done:** menus. The left panel had grown too long, so it shows one tool at a time, and
    every command is in one list that menus and shortcuts share. A menu bar drawn by macOS
@@ -280,14 +280,14 @@ Real data often has no links. Finding them comes before analyzing them.
      tools, so there's one filter instead of two.
    - Nearly everything about the data moves in there: analyses, colors and arranging become tools, so an
      analysis works on whatever is wired into it, and a project keeps how it got its results.
-     - **Done:** the layout for it. Tabs at the bottom, a card with a line to the selected node, a
+     - **Done:** the layout for it. Tabs at the bottom, an Inspector with a line to the selected node, a
        legend that chooses the colors, and names only for nodes that can be seen.
      - **Done:** the legend and the timeline are in the **Appearance** and **4th Axis** tools.
      - **Done:** files and folders are in the **Folder** tool, and the Work Panel with the node graph goes at any
        side of the window.
      - **Done:** the Network tab is gone. What's open is in the **Data** tool, where everything begins.
        A right-click puts a tool into a wire or after another.
-     - **Done:** every link comes from a tool, and a node's card says which tool made each.
+     - **Done:** every link comes from a tool, and the Inspector says which tool made each.
      - **Done:** an **Appearance** tool gives the nodes that come in a color and size, and a **Filter** can keep what's
        selected or pinned.
      - **Done:** a **Table** tool lists every column, and turns text into x and y, colors, times and more.
@@ -316,24 +316,25 @@ Real data often has no links. Finding them comes before analyzing them.
 
 ## The first release, 0.1.0
 
-What's left before it, after several **Layout** tools:
+No new features before it, only fixes. The app is called **mul.apin** now, and what's left is:
 
-1. Check whether others use the name **Steve**, or else **Mulapin**: apps, packages, websites and trademarks.
-2. Give the app that name everywhere: the window, menus, icons, packages, docs, and the folder with its settings. What was saved under the
-   old name still has to open. The repository's own name is a separate choice, since it changes the addresses of the docs.
-3. Make the packages for all three systems, and try each one.
-4. Write down what's in it, and what isn't yet.
-5. The version number, the tag and the release itself, which the maintainer does by hand.
+1. Make the packages for all three systems, and try each one.
+2. Write down what's in it, and what isn't yet.
+3. The version number, the tag and the release itself, which the maintainer does by hand.
+
+The repository and the address of the docs still have the old name, data-analyzer. Changing that is a separate choice.
+
+Right after it: several **Layout** tools, where each places only the nodes that reach it.
 
 ## Before milestone 6: the node graph in charge
 
 If you see it, a tool put it there. Until now the graph has mostly been a filter over a network that
 was there already. Instead, nodes, links and details travel along the wires, and the 3D view, the
-cards and the table show what reaches **Result**.
+Inspector and the table show what reaches **Result**.
 
 1. **Done:** large tables, since those are what will travel. See below.
 2. **Done:** the data gives only its rows. Every link comes from a tool, several of which can work
-   side by side, and a node's card says which tool made a link. Analyses and filters still see all links, not only those made
+   side by side, and the Inspector says which tool made a link. Analyses and filters still see all links, not only those made
    before them in the graph.
 3. **Done:** the table shows the name first, then the data's own columns, then what tools worked out, marked with
    the tool. A dot in each row has the color that the graph gives its node.

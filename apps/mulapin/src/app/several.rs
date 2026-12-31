@@ -1,4 +1,4 @@
-//! Several nodes selected together: picking them in the 3D view, and what their card
+//! Several nodes selected together: picking them in the 3D view, and what their inspector
 //! says.
 
 use da_analysis::layers::Toward;
@@ -12,10 +12,10 @@ use super::{App, panel};
 use crate::dataset::Arrangement;
 use crate::pins::Spot;
 
-/// Shared details on the small card, and their longest length.
+/// Shared details on the small inspector, and their longest length.
 const MAX_DETAILS: usize = 4;
 const MAX_DETAIL: usize = 40;
-/// Nodes listed on the card.
+/// Nodes listed in the inspector.
 const MAX_LISTED: usize = 300;
 /// Pinning more than this at once is probably a mistake.
 pub(super) const MAX_PINS: usize = 50;
@@ -125,6 +125,7 @@ impl App {
             None => self.chosen_nodes(),
         };
         self.choose_nodes(combine(selected, more));
+        self.show_inspector();
         self.look_later = true;
     }
 
@@ -249,7 +250,7 @@ impl App {
             return;
         }
         ui.weak("All have:");
-        let most = if self.card.open {
+        let most = if self.inspector.open {
             s.shared.len()
         } else {
             MAX_DETAILS

@@ -1,11 +1,13 @@
 [package]
-name = "data-analyzer"
+name = "mulapin"
 description = "Desktop app for investigating large networks."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license-file = "../../LICENSE"
+# Not `license-file`: then installers would ask people to agree to it, which the AGPL doesn't
+# need for running a program.
+license = "AGPL-3.0-only"
 homepage = "https://n3rdw1z4rd.github.io/data-analyzer/"
 repository = "https://github.com/n3rdw1z4rd/data-analyzer"
 
@@ -29,17 +31,18 @@ winresource = "0.1.34"
 
 # What `cargo packager` puts in packages: docs/src/packages.md.
 [package.metadata.packager]
-product-name = "Data Analyzer"
+product-name = "mul.apin"
 # Systems tell apps apart by this, so it should never change.
-identifier = "io.github.n3rdw1z4rd.data-analyzer"
+identifier = "io.github.n3rdw1z4rd.mulapin"
 description = "Explore large networks in 3D"
 long-description = "Load networks, tables and codebases, and find communities, key nodes, odd ones out, dependencies and changes over time."
 publisher = "n3rdw1z4rd"
 authors = ["n3rdw1z4rd"]
 copyright = "Copyright n3rdw1z4rd. Licensed under the AGPL, version 3."
 category = "DeveloperTool"
-license-file = "../../LICENSE"
-before-packaging-command = "cargo build --release --locked -p data-analyzer"
+# The license goes along with the app instead.
+resources = [{ src = "../../LICENSE", target = "LICENSE" }]
+before-packaging-command = "cargo build --release --locked -p mulapin"
 out-dir = "../../target/packages"
 icons = [
     "icons/icon.icns",
@@ -55,8 +58,9 @@ icons = [
 minimum-system-version = "11.0"
 
 [package.metadata.packager.deb]
+package-name = "mulapin"
 section = "science"
-files = { "../../LICENSE" = "usr/share/doc/data-analyzer/copyright" }
+files = { "../../LICENSE" = "usr/share/doc/mulapin/copyright" }
 # These are looked for while the app runs, so nothing else would notice they're missing.
 depends = ["libc6", "libvulkan1", "libwayland-client0", "libx11-6", "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0"]
 

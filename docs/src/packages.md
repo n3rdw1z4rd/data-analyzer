@@ -12,16 +12,22 @@ A package is for the system it's made on. All of them end up in `target/packages
 ## Mac
 
 ```bash
-cargo packager --release -p data-analyzer --formats app
+cargo packager --release -p mulapin --formats app
 ```
 
-That builds the app and makes `Data Analyzer.app`. Copy it to Applications:
+That builds the app and makes `mul.apin.app`. Copy it to Applications:
 
 ```bash
-cp -R "target/packages/Data Analyzer.app" /Applications/
+cp -R "target/packages/mul.apin.app" /Applications/
 ```
 
-Use `--formats app,dmg` for a disk image as well.
+To give it to someone else, make a disk image of it:
+
+```bash
+apps/mulapin/mac-image.sh
+```
+
+That makes `target/packages/mulapin-mac.dmg`. Open it, and drag the app to Applications.
 
 A package you made yourself opens like any app. It isn't signed by a registered developer, so a Mac refuses
 one that was downloaded, until you allow it under **System Settings > Privacy & Security**. Signing takes
@@ -30,7 +36,7 @@ a paid Apple developer account.
 ## Windows
 
 ```bash
-cargo packager --release -p data-analyzer --formats nsis
+cargo packager --release -p mulapin --formats nsis
 ```
 
 That makes an installer. Windows may warn that it doesn't know who made it, since that isn't signed
@@ -39,7 +45,7 @@ either. The installed app has no console, so it can't print its `--help`.
 ## Linux
 
 ```bash
-cargo packager --release -p data-analyzer --formats deb
+cargo packager --release -p mulapin --formats deb
 ```
 
 That's for Debian and Ubuntu. Use `appimage` for a file that runs on most others.
@@ -52,8 +58,8 @@ and Windows if you check them. They're under **Artifacts** at the bottom of the 
 
 ## The icon
 
-`apps/data-analyzer/icons` has two drawings: `icon.svg`, and `small.svg` with fewer parts for
+`apps/mulapin/icons` has two drawings: `icon.svg`, and `small.svg` with fewer parts for
 small sizes. After changing one, `make.py` in the same folder makes all the files that
 systems need from them.
 
-The name, version and description in packages come from `apps/data-analyzer/Cargo.toml`.
+The name, version and description in packages come from `apps/mulapin/Cargo.toml`.

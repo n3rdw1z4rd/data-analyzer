@@ -259,7 +259,7 @@ impl Scratch {
         use std::sync::atomic::{AtomicU32, Ordering};
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("data-analyzer-{}-{number}", std::process::id());
+        let name = format!("mulapin-{}-{number}", std::process::id());
         let folder = std::env::temp_dir().join(name);
         // Fails if it's there already, so it can't be somebody else's.
         std::fs::create_dir(&folder).map_err(|e| format!("can't make a temporary folder: {e}"))?;

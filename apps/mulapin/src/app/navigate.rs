@@ -6,7 +6,7 @@ use eframe::egui;
 use glam::Vec3;
 
 use super::App;
-use super::card::Free;
+use super::inspector::Free;
 use crate::dataset::Dataset;
 
 /// With more connections than this, the farthest few may fall outside the view.
@@ -43,7 +43,7 @@ impl App {
     pub(super) fn fit(&mut self) {
         let Some(d) = &self.dataset else { return };
         let mut camera = self.camera;
-        // Only what the card leaves free.
+        // Only what the inspector leaves free.
         let aspect = self.aspect * self.free.share;
         if let Some(node) = self.selected {
             let radius = reach(d, node, self.settings.node_scale, &self.matching.alike);
@@ -99,6 +99,7 @@ impl App {
     /// Select a node and look at it.
     pub(super) fn go_to(&mut self, node: u32) {
         self.select(Some(node));
+        self.show_inspector();
         self.look_at_selection();
     }
 
@@ -132,10 +133,10 @@ impl App {
         self.glide.is_some() || self.turn.is_some() || !is_aside
     }
 
-    /// Keep what's selected in the middle of what the card leaves free. Returns whether
+    /// Keep what's selected in the middle of what the inspector leaves free. Returns whether
     /// that changed.
-    pub(super) fn make_room(&mut self, rect: egui::Rect, card: Option<egui::Rect>) -> bool {
-        let free = card.map_or(Free::default(), |card| Free::beside(card, rect));
+    pub(super) fn make_room(&mut self, rect: egui::Rect, inspector: Option<egui::Rect>) -> bool {
+        let free = inspector.map_or(Free::default(), |inspector| Free::beside(inspector, rect));
         if self.free == free {
             return false;
         }

@@ -45,7 +45,7 @@ impl Saved {
         let settings = settings.map(|(name, value)| (name.clone(), Value::String(value.clone())));
         all.insert("settings".into(), Value::Table(settings.collect()));
         let text = toml::to_string(&all).map_err(|e| e.to_string())?;
-        Ok(format!("# A node graph from data-analyzer.\n\n{text}"))
+        Ok(format!("# A node graph from mul.apin.\n\n{text}"))
     }
 
     fn read(text: &str) -> Result<Self, String> {

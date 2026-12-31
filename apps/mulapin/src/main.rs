@@ -1,4 +1,4 @@
-//! data-analyzer: explore large networks in 3D.
+//! mul.apin: explore large networks in 3D.
 
 // Windows would open a console next to the window otherwise.
 #![cfg_attr(
@@ -47,9 +47,9 @@ const ICON: &[u8] = if cfg!(target_os = "macos") {
 };
 
 const HELP: &str = "\
-data-analyzer: explore large networks in 3D
+mul.apin: explore large networks in 3D
 
-Usage: data-analyzer [options] [files]
+Usage: mulapin [options] [files]
 
 A file is a saved .network, a table (.csv, .tsv), a workbook (.xlsx, .xls, .ods), an SQLite
 database (.db, .sqlite), a network from another program (.graphml, .gexf, .json) or a
@@ -141,20 +141,22 @@ fn main() -> eframe::Result {
         }
     };
 
+    rescue::move_in();
+
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     // No OpenGL: it lacks the storage buffers the renderer needs.
     setup.instance_descriptor.backends =
         wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY);
     setup.device_descriptor = Arc::new(|adapter| wgpu::DeviceDescriptor {
-        label: Some("data-analyzer"),
+        label: Some("mulapin"),
         required_features: adapter.features() & NetworkRenderer::OPTIONAL_FEATURES,
         ..Default::default()
     });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("data-analyzer")
+            .with_title("mul.apin")
             // Linux finds the menu entry, and so the icon, by this name.
-            .with_app_id("data-analyzer")
+            .with_app_id("mulapin")
             .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
             .with_inner_size([1440.0, 900.0]),
         wgpu_options: egui_wgpu::WgpuConfiguration {
@@ -164,7 +166,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "data-analyzer",
+        "mul.apin",
         options,
         Box::new(move |cc| {
             Ok(Box::new(app::App::new(

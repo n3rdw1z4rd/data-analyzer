@@ -1,4 +1,4 @@
-//! What the panels and the card about a node have in them.
+//! What the panels and the inspector about a node have in them.
 
 use da_core::Kind;
 use da_core::sample::MOST_ROWS;

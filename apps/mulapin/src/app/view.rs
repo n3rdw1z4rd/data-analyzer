@@ -110,7 +110,7 @@ impl App {
         }
         if self.bench.is_none() {
             let painter = ui.painter_at(rect);
-            // Under everything else, but only known once the card is there.
+            // Under everything else, but only known once the inspector is there.
             let line = painter.add(egui::Shape::Noop);
             // While nodes move, nobody is where the dataset says yet.
             if self.moving.is_none() {
@@ -132,12 +132,12 @@ impl App {
             }
             self.draw_area(&painter);
             self.draw_scale(&painter);
-            let card = self.selection_card(ui, rect);
-            if self.make_room(rect, card) {
+            let inspector = self.draw_inspector(ui, rect);
+            if self.make_room(rect, inspector) {
                 ctx.request_repaint();
             }
-            if let Some(card) = card
-                && let Some(shape) = self.card_line(rect, card)
+            if let Some(inspector) = inspector
+                && let Some(shape) = self.inspector_lines(rect, inspector)
             {
                 painter.set(line, shape);
             }

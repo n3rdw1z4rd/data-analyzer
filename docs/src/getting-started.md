@@ -5,7 +5,7 @@
 Install Rust with [rustup](https://rustup.rs), clone the repository, then:
 
 ```bash
-cargo run --release -p data-analyzer -- Cargo.lock
+cargo run --release -p mulapin -- Cargo.lock
 ```
 
 That opens the network of packages this app is built from. Without a file, it makes up
@@ -20,7 +20,7 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 ## Find your way around
 
 - **The menus** hold every command. Point at a gray one to see why it can't be used now.
-- **The card** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
+- **The Inspector** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
 - **The cube** at the lower left of the 3D view turns along with it. Click a side to look from there, or
   one of its flat corners for a view at an angle. Drag it to orbit.
@@ -42,8 +42,8 @@ Names appear on nodes that nothing covers, as far as there's room. Zoom in to se
 when the view stops moving. Click a name to select its node, or a folder's name to select the
 folder.
 
-The small **×** in the corner of a panel or the card closes it. The **View** menu brings it
-back, and hides names too.
+The small **×** in the corner of a panel or the Inspector closes it. The **View** menu brings it
+back, and hides names too. The Inspector also comes back when you select something.
 
 **File > Settings…**, or `Cmd+,` (Mac) and `Ctrl+,`, has how things are drawn, and measures how fast.
 
@@ -197,13 +197,13 @@ Nothing in a repository is run or changed.
   a folder to show only what's in it, and again to show everything. To bring this arrangement back after
   another one, choose **by folder** in the **Layout** tool.
 - **A folder is a node too.** Click its name in the 3D view to select it. The view turns around it, and the links
-  that lead out of it stand out. Its card counts those links. **More** lists the folders and
+  that lead out of it stand out. The Inspector counts those links. **More** lists the folders and
   files they go to, and its commits. **Only this** fades everything outside it. **What it needs** and
   **What needs it** follow the links of all its files. You can pin a folder and write a note, too.
 - **Hidden pairs**, in the **Folder** tool once there's a history, change together although neither imports the other. Click one to see
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
-- **The card** of a file lists, under **More**, what it imports, what imports it, and its commits.
+- **The Inspector** lists for a file, under **More**, what it imports, what imports it, and its commits.
 - **Play**, in the **4th Axis** tool, which comes with a history, replays it by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
@@ -260,7 +260,7 @@ wherever you are. Nodes stay in the same place, so you can see what comes and go
 
 Everything else is about the version you're looking at: the table, the links and what you
 find. When you go to another one, what you found is marked as out of date; find it again
-to see how it differs. **More** on a node's card tells in which versions a node was.
+to see how it differs. **More** in the Inspector tells in which versions a node was.
 
 - From Git it follows the branch you're on. What came in with a merge is one version.
 - A file that was renamed has its history only since then.
@@ -289,7 +289,7 @@ What you find elsewhere is still about the version you're looking at, without wh
 
 ## Find connections
 
-Select a node and press **More** on its card to see everything known about it. Behind each detail is the
+Select a node and press **More** in the Inspector to see everything known about it. Behind each detail is the
 number of other nodes that share it. Check one, and lines go to all of them, in the color
 of that detail's name.
 
@@ -332,7 +332,7 @@ links go. Choose one under **Add**:
   it makes no links.
 - **Analyses and filters see all links**, wherever they are in the graph. So a tool that makes links can't come after one
   that depends on links, such as **Near Selection** or a filter on what an analysis found. It then says so.
-- **The card of a node** lists its links by the tool that makes them. In the **Table**, the columns that count links come
+- **The Inspector** lists the links of a node by the tool that makes them. In the **Table**, the columns that count links come
   last, in a weaker color, because they aren't in your data. So do details that a tool worked out, with its name
   next to them. The dot in front of each name has the color of its node.
 
@@ -399,7 +399,7 @@ The **Key Nodes** tool ranks nodes in three ways, and lists the links that somet
 - **Cuts off:** how many nodes would lose touch with the rest if this one were gone.
 - **Links:** the same for a single connection between two nodes.
 
-Click a line to go to that node. The node's card then says how much depends on it.
+Click a line to go to that node. The Inspector then says how much depends on it.
 Nodes are sized by paths afterward; **Size by**, in an **Appearance** tool, changes that to links or any
 column of numbers.
 
@@ -417,7 +417,7 @@ The **Anomalies** tool looks for what doesn't fit, and says why.
   listed under Asia that flies almost only to Europe.
 
 Choose the **groups** to compare with: communities you found, or any category in your data.
-Click a line to go there; the reason is on the node's card, under **More**. The table gets two
+Click a line to go there; the reason is in the Inspector, under **More**. The table gets two
 columns, *odd links* and *oddness*, blank for everything that's normal.
 
 These are leads to check, not verdicts: there may be a good reason for them. The app only
@@ -574,7 +574,7 @@ that on your computer, and asks with **Choose Folder** if it doesn't know.
 **Clicks elsewhere add tools too.** Choosing a community, a circle, **What it needs** or
 **What needs it** adds a tool right before the result. Another community changes that tool, and
 other choices join it, to show only what's in both. The same click again takes the tool out. **Only this**, on
-a folder's card, chooses that folder in the **Folder** tool.
+the Inspector of a folder, chooses that folder in the **Folder** tool.
 
 **Working with tools:**
 
@@ -686,14 +686,15 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd+S` or `Ctrl+S` | Save. With Shift, save as another file. |
 | `Cmd+Shift+F` or `Ctrl+Shift+F` | Search inside files |
 | `Cmd+B` or `Ctrl+B` | Close or open the Work Panel |
+| `Cmd+I` or `Ctrl+I` | Close or open the Inspector |
 | `Cmd+,` or `Ctrl+,` | Settings |
 
 The view turns and zooms around the selected node, or around the center of the network
 when nothing is selected. Panning moves it aside until you press `F` or select something
 else.
 
-While the card is there, what's selected is in the middle of the room beside it, so the card doesn't cover it.
-Drag the card to the other side and the view follows.
+While the Inspector is there, what's selected is in the middle of the room beside it, so it stays in sight.
+Drag the Inspector to the other side and the view follows.
 
 Selecting a node also moves in or out to show its direct connections. For a node with
 more than 20, that's the nearest nine in ten. Turn off **View > Frame the Selection** to keep
@@ -728,7 +729,7 @@ none that are hidden or faded. In the table, Shift-click takes every row in betw
 click the first row and Shift-click the last. A folder adds all its files.
 
 The view waits until you let go of the key, then moves to show them all, and turns around their middle.
-The card says how many links they have, between them and to others, and what they all have in common.
+The Inspector says how many links they have, between them and to others, and what they all have in common.
 
 - **More** lists them. Click one to select only that, or its **×** to leave it out.
 - **Only these** adds a tool to the node graph that fades the rest.
@@ -844,7 +845,7 @@ Things to try:
 ## Options
 
 ```bash
-cargo run --release -p data-analyzer -- --nodes 20000 --links 60000 --seed 7
+cargo run --release -p mulapin -- --nodes 20000 --links 60000 --seed 7
 ```
 
 That makes up a network with links, to measure speed with. `--rows 5000` makes up sample data instead.

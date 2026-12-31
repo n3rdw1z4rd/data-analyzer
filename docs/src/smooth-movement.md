@@ -15,7 +15,7 @@ always draw everything.
 ## Measure it
 
 ```bash
-cargo run --release -p data-analyzer -- --bench
+cargo run --release -p mulapin -- --bench
 ```
 
 This orbits for about a minute, prints a table and quits. Keep the window in front.

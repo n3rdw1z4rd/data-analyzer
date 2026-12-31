@@ -112,7 +112,7 @@ impl App {
         self.unsaved.found = self.has_changes();
         let Some(d) = &self.dataset else { return };
         let mark = if self.unsaved.found { "• " } else { "" };
-        let title = format!("{mark}{} - data-analyzer", d.title);
+        let title = format!("{mark}{} - mul.apin", d.title);
         if self.unsaved.title != title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.unsaved.title = title;

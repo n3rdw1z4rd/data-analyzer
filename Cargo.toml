@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo", "apps/data-analyzer"]
+members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo", "apps/mulapin"]
 # Plain `cargo test` skips the app, so everyday work never compiles egui.
 default-members = ["crates/da-core", "crates/da-io", "crates/da-analysis", "crates/da-render", "crates/da-repo"]
 

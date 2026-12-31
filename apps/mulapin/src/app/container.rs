@@ -1,4 +1,4 @@
-//! Folders as nodes of their own: selecting one, and what its card says.
+//! Folders as nodes of their own: selecting one, and what its inspector says.
 
 use da_analysis::layers::Toward;
 use da_core::time;
@@ -49,6 +49,7 @@ impl App {
     /// Select something and look at it.
     pub(super) fn go_to_spot(&mut self, what: Spot) {
         self.choose(Some(what));
+        self.show_inspector();
         self.look_at_selection();
         if let (Some(node), Some(table)) = (self.selected, &mut self.table) {
             table.scroll_to(node);
@@ -231,7 +232,7 @@ impl App {
     }
 }
 
-/// A list on the card that can be folded away. Nothing at all when it's empty.
+/// A list in the inspector that can be folded away. Nothing at all when it's empty.
 fn section(
     ui: &mut egui::Ui,
     name: &str,
