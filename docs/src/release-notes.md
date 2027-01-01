@@ -31,7 +31,7 @@ Windows may warn that it doesn't know who made the app: choose **More info**, th
 - **Codebases:** files, folders and imports in over 25 languages, with the history from Git, Mercurial, Subversion or CVS.
 - **Evidence:** pin nodes, links and folders with notes, and save everything in one project file.
 - **Flying** through the network with mouse and keys.
-- **The solar system** as an example, with about 3,900 bodies, and made-up sample data of any size up to a million rows.
+- **Examples:** 6,000 years of global trade, with a timeline to play, and the solar system with about 3,900 bodies. There's also made-up sample data of any size up to a million rows.
 
 ### What isn't in it yet
 

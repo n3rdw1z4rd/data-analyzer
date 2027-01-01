@@ -34,6 +34,27 @@ About half of the rows are close together in time. In every 2,000 rows there are
 
 The other rows are anywhere in those six years.
 
+## Global trade
+
+**File > Examples > Global Trade** opens it: about 6,000 years of trade as one network. Caravan roads, sea lanes, canals, railways,
+pipelines and flights are linked to the places, goods, empires, companies and events they had to do with.
+
+![Trade on a globe up to 1496, with the Silk Road selected and lines to what it joined. Below it, the Timeline in the node graph.](images/global-trade.webp)
+
+Things to try:
+
+- Press **Play** in the **Timeline** tool and watch the network grow, from a few Bronze Age routes to the whole globe.
+- Find `Silk Road` in the **Table** and select it. The Inspector lists every city, good and empire on it, and **source** is where to read on.
+- Add a **Filter**, check **not**, and set it to **kind** `is` `airport`. Press **+** and do the same for `Roman town`. What's left is the
+  history by itself.
+- After that, choose **by links** in **Layout**. Goods show up too, since they have no place on a globe, and
+  sit between the routes that carried them.
+- In **Appearance**, color by **mode** to tell caravans from ships and trains, or by **period**.
+
+Years below 0 are BCE, and early ones are rough. Flights are from 2014. It's a selection, not a complete history:
+[About this data](https://github.com/n3rdw1z4rd/mulapin/blob/main/examples/global-trade/README.md) has the sources, their
+licenses and how far to trust it.
+
 ## The solar system
 
 **File > Examples > Solar System** opens it: the Sun, its

@@ -342,7 +342,7 @@ Inspector and the table show what reaches **Result**.
    imports. Plugins should be able to add such tools too. That needs an interface, which comes with
    plugins.
 5. **Done:** new sample data to open with instead of the random network: rows of numbers and text without
-   links, with 42 as the default seed. The solar system is under **File > Examples**. A tool makes its links
+   links, with 42 as the default seed. The solar system is under **File > Examples**, and so is global trade since. A tool makes its links
    from the `orbits` column.
    - **Done:** tools that read numbers and times out of text, like x and y from `Point(12.5, -3)`.
 6. **Several sources in one graph**, after 0.1.0. **Data** becomes **Data Source**, and there can be any
