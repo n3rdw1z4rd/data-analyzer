@@ -114,7 +114,7 @@ fn controls(ui: &mut egui::Ui) {
             "Shift-click in the table".into(),
             "select every row up to there",
         ),
-        ("F".into(), "fit the selection, or everything"),
+        ("F".into(), "bring everything into view"),
         ("Shift+F".into(), "fly, until Esc"),
         ("Esc".into(), "clear the selection"),
         ("Left and right arrow".into(), "go to another version"),

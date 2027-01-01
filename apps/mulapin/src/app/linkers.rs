@@ -398,7 +398,6 @@ impl App {
         match d.arrangement {
             Arrangement::Links | Arrangement::Scattered if has_links => {
                 self.arrange_by_links(ctx);
-                self.fit();
             }
             Arrangement::Links => self.scatter(),
             Arrangement::Orbits if !d.has_orbits() => self.scatter(),

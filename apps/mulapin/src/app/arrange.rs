@@ -67,7 +67,6 @@ impl App {
         match arrangement {
             Arrangement::Links => {
                 self.arrange_by_links(ctx);
-                self.fit();
             }
             Arrangement::Globe => self.arrange_on_globe(),
             Arrangement::Axes => self.arrange_on_axes(ctx, along),
@@ -168,7 +167,12 @@ impl App {
         self.sight.forget();
         self.picked_at = None;
         self.recolor();
-        self.fit();
+        if self.following {
+            self.fit();
+        } else {
+            // What's in the middle stays there, wherever that goes.
+            self.look_at_selection();
+        }
     }
 
     /// Move gliding nodes a bit farther. Returns whether they're still going.

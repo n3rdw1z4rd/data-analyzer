@@ -168,10 +168,8 @@ pub struct App {
     glide: Option<(Vec3, f32)>,
     /// The yaw and pitch that the camera turns to.
     turn: Option<(f32, f32)>,
-    /// The view is as [`Self::fit`] left it, so it follows a running layout.
+    /// Something was just opened, so everything is kept in view while it gets arranged.
     following: bool,
-    /// Bring a selected node's connections into view.
-    auto_frame: bool,
     /// The part of the 3D view that the inspector leaves free.
     free: inspector::Free,
     /// Width over height of the 3D view.
@@ -309,7 +307,6 @@ impl App {
             glide: None,
             turn: None,
             following: false,
-            auto_frame: true,
             free: inspector::Free::default(),
             aspect: 1.5,
             settings: Settings::default(),
@@ -492,7 +489,6 @@ impl App {
         put("link width", self.settings.link_width.to_string());
         put("node size", self.settings.node_scale.to_string());
         put("names", self.show_names.to_string());
-        put("frame selection", self.auto_frame.to_string());
         if let Some(d) = &self.dataset {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
@@ -566,9 +562,7 @@ impl App {
         s.link_opacity = number("link opacity", 0.0, 1.0).unwrap_or(s.link_opacity);
         s.link_width = number("link width", 0.5, 4.0).unwrap_or(s.link_width);
         s.node_scale = number("node size", 0.2, 5.0).unwrap_or(s.node_scale);
-        let checked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
-        self.show_names = checked("names", self.show_names);
-        self.auto_frame = checked("frame selection", self.auto_frame);
+        self.show_names = view.get("names").map_or(self.show_names, |v| v != "false");
         if let Some(camera) = view.get("camera").and_then(|text| read_camera(text)) {
             self.camera = camera;
             self.glide = None;
@@ -755,7 +749,12 @@ impl App {
         }
         let is_again = dataset.is_again;
         self.dataset = Some(dataset);
-        self.jump_to_fit();
+        if is_again && !self.following {
+            // The same file, read another way.
+            self.look_at_selection();
+        } else {
+            self.jump_to_fit();
+        }
         self.restore_view(&view);
         if let Some(now) = self.looks().filter(|_| !is_again) {
             self.resting = switching::Resting::read(&view, now);
@@ -1007,6 +1006,7 @@ impl eframe::App for App {
         self.receive(&ctx);
         self.receive_links(&ctx);
         self.receive_finding(&ctx);
+        self.stop_following(&ctx);
         self.shortcuts(&ctx);
         self.look_when_ready(&ctx);
         self.menu_open = egui::Popup::is_any_open(&ctx);

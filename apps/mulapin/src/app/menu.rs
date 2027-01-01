@@ -36,6 +36,7 @@ pub(super) enum Command {
     /// List the pins beside the node graph.
     ListPins,
     Fit,
+    FitSelection,
     /// Move through the network instead of around it.
     Fly,
     Toggle(Switch),
@@ -53,7 +54,6 @@ pub(super) enum Switch {
     Work,
     Fill,
     Names,
-    FrameSelection,
     Orbit,
 }
 
@@ -113,9 +113,9 @@ const MENUS: &[(&str, &[Item])] = &[
         "View",
         &[
             Do(C::Fit),
+            Do(C::FitSelection),
             Do(C::Fly),
             Do(C::Toggle(Switch::Orbit)),
-            Do(C::Toggle(Switch::FrameSelection)),
             Line,
             Do(C::Toggle(Switch::Selection)),
             Do(C::Toggle(Switch::Work)),
@@ -156,14 +156,14 @@ impl Command {
             C::BringBackPin => "Bring Back Last Pin",
             C::CopyPins => "Copy Pins and Notes",
             C::ListPins => "Pins and Notes",
-            C::Fit => "Fit",
+            C::Fit => "Fit All",
+            C::FitSelection => "Fit the Selection",
             C::Fly => "Fly",
             C::Toggle(switch) => match switch {
                 Switch::Selection => "Inspector",
                 Switch::Work => "Work Panel",
                 Switch::Fill => "Fill the Window With It",
                 Switch::Names => "Names",
-                Switch::FrameSelection => "Frame the Selection",
                 Switch::Orbit => "Orbit",
             },
             C::Tab(tab) => tab.title(),
@@ -336,7 +336,6 @@ impl App {
             Switch::Work => self.work.shown,
             Switch::Fill => self.work.fills,
             Switch::Names => self.show_names,
-            Switch::FrameSelection => self.auto_frame,
             Switch::Orbit => self.turning,
         }
     }
@@ -367,7 +366,9 @@ impl App {
             }
             C::Toggle(_) => need(d.files.is_some(), "Only for a folder or repository")?,
             C::SearchFiles => need(d.files.is_some(), "Only for a folder or repository")?,
-            C::ClearSelection => need(self.has_selection(), "Nothing is selected")?,
+            C::ClearSelection | C::FitSelection => {
+                need(self.has_selection(), "Nothing is selected")?;
+            }
             C::PinSelection => {
                 need(self.has_selection(), "Select a node or folder first")?;
                 let count = self.several.nodes.len();
@@ -427,6 +428,7 @@ impl App {
                 }
             }
             C::Fit => self.fit(),
+            C::FitSelection => self.fit_selection(),
             C::Fly => self.take_off(ctx),
             C::Toggle(switch) => {
                 let on = match switch {
@@ -434,7 +436,6 @@ impl App {
                     Switch::Work => &mut self.work.shown,
                     Switch::Fill => &mut self.work.fills,
                     Switch::Names => &mut self.show_names,
-                    Switch::FrameSelection => &mut self.auto_frame,
                     Switch::Orbit => &mut self.turning,
                 };
                 *on = !*on;

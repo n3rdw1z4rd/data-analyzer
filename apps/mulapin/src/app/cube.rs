@@ -209,13 +209,6 @@ impl App {
         let (yaw, pitch) = self.camera.from_side(side);
         self.turning = false;
         self.turn = Some((yaw, pitch));
-        if self.following {
-            // How far away to be depends on the side.
-            let now = (self.camera.yaw, self.camera.pitch);
-            (self.camera.yaw, self.camera.pitch) = (yaw, pitch);
-            self.fit();
-            (self.camera.yaw, self.camera.pitch) = now;
-        }
     }
 }
 

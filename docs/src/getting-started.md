@@ -490,7 +490,8 @@ and passes on others, and shows how many. The network changes as you build.
 tools a new wire replaces the old one. While you drag a wire, it's in front of the
 tools, and afterward behind them, where it's a faint dotted line.
 
-**Fit All** brings every tool back into view, and so does a double-click on the background.
+**Fit All** zooms so that every tool is in view. Nothing else does, once a graph is open: when you add a tool with
+**Add**, the graph only moves over as far as it takes to see it.
 
 Tools arrange themselves in rows to suit the panel, until you move one. From then on they stay where you put them,
 on a grid. **Tidy Up** puts them in order again, and **Undo** takes that back.
@@ -645,6 +646,9 @@ In the node graph, choose **along axes** in the **Layout** tool. Each of x, y an
 The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
 words, where it begins.
 
+Nodes on a globe, at random, or arranged in any other way have x, y and z too. Choose something for one of them,
+and nodes go along axes from then on.
+
 You can mix them. With a date along x and the rest from links, clusters spread out along
 a timeline. For places on Earth, **on a globe** and **on a flat map** set all three at once.
 
@@ -662,8 +666,8 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
 When everything sits on top of each other, stretch it out: hold Shift and scroll in the 3D view. Nodes stay as large
 as they are and only their distances change, which isn't the same as zooming in. What's in the middle of the view stays there.
 
-The **Layout** tool has the same as numbers, from ×0.05 to ×200, however nodes are arranged: one next to
-each axis, or a single one for all. Drag a number, or click it and type. ×1 is the usual size.
+The **Layout** tool has the same as numbers, from ×0.05 to ×200, next to x, y and z. They're there however nodes are
+arranged, so you can also stretch a globe, or nodes at random. Drag a number, or click it and type. ×1 is the usual size.
 
 - **lock scales** keeps x, y and z equal. It's checked to begin with.
 - Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer. If axes are
@@ -700,7 +704,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd`-drag (Mac) or `Ctrl`-drag in the 3D view | Select more nodes by dragging around them |
 | Shift-click a row in the table | Select every row from the last one clicked |
 | Click a column's name | Sort by it; again to reverse |
-| `F` | Fit the selected node and its connections, several nodes, the selected folder, or the whole network in view |
+| `F` | Bring everything into view |
 | `Shift+F`, or **Fly** beside the cube | [Fly through the network](#fly-through-the-network) |
 | `Esc` | Stop flying, or clear the selection |
 | Left and right arrow | Go to the version before or after |
@@ -713,15 +717,15 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd+,` or `Ctrl+,` | Settings |
 
 The view turns and zooms around the selected node, or around the center of the network
-when nothing is selected. Panning moves it aside until you press `F` or select something
-else.
+when nothing is selected. Selecting something brings it to the middle without zooming. Panning
+moves it aside until you select something else or press `F`.
 
 While the Inspector is there, what's selected is in the middle of the room beside it, so it stays in sight.
 Drag the Inspector to the other side and the view follows.
 
-Selecting a node also moves in or out to show its direct connections. For a node with
-more than 20, that's the nearest nine in ten. Turn off **View > Frame the Selection** to keep
-the same distance instead.
+The view only zooms by itself when you open something. To see all of it again, press `F` or choose **View > Fit All**.
+**View > Fit the Selection** shows what's selected up close: a node with its direct connections (for more than 20,
+the nearest nine in ten), several nodes, or a folder.
 
 A search looks in names and details, and fades everything it doesn't find.
 Links fade toward those nodes, and so do folders, colors in the legend and lines in the lists that

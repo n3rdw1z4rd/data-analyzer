@@ -37,13 +37,29 @@ impl App {
         Some(self.selected.map_or(around, |node| d.place(node)))
     }
 
-    /// Bring the selected node and its connections into view, or the whole
-    /// network when nothing is selected. The view then keeps up with a running
-    /// layout, until it's moved by hand.
+    /// Bring the whole network into view. Apart from opening something, this only happens
+    /// when it's asked for.
     pub(super) fn fit(&mut self) {
         let Some(d) = &self.dataset else { return };
         let mut camera = self.camera;
         // Only what the inspector leaves free.
+        let aspect = self.aspect * self.free.share;
+        camera.focus = d.center;
+        let nodes = d.shown_places();
+        let share = d.nearly_all();
+        let nodes = camera.distance_to_see(d.center, nodes, share, aspect);
+        // The axes have to fit as well, with their titles.
+        let axes = d.axis_ends().into_iter();
+        let axes = camera.distance_to_see(d.center, axes, 1.0, aspect);
+        let distance = nodes.unwrap_or(0.0).max(axes.unwrap_or(0.0));
+        camera.distance = distance.max(SMALLEST) * MARGIN;
+        self.glide = Some((camera.focus, camera.distance));
+    }
+
+    /// Bring what's selected into view. For a node, that's with its connections.
+    pub(super) fn fit_selection(&mut self) {
+        let Some(d) = &self.dataset else { return };
+        let mut camera = self.camera;
         let aspect = self.aspect * self.free.share;
         if let Some(node) = self.selected {
             let radius = reach(d, node, self.settings.node_scale, &self.matching.alike);
@@ -58,22 +74,16 @@ impl App {
             let radius = (radius * SEVERAL_ROOM + size).max(size * ROOM);
             camera.frame(center, radius, aspect);
         } else {
-            camera.focus = d.center;
-            let nodes = d.shown_places();
-            let share = d.nearly_all();
-            let nodes = camera.distance_to_see(d.center, nodes, share, aspect);
-            // The axes have to fit as well, with their titles.
-            let axes = d.axis_ends().into_iter();
-            let axes = camera.distance_to_see(d.center, axes, 1.0, aspect);
-            let distance = nodes.unwrap_or(0.0).max(axes.unwrap_or(0.0));
-            camera.distance = distance.max(SMALLEST) * MARGIN;
+            return;
         }
         self.glide = Some((camera.focus, camera.distance));
-        self.following = true;
+        self.following = false;
     }
 
-    /// Like [`Self::fit`], but at once.
+    /// Like [`Self::fit`], but at once, and keep it up while what was opened gets its first
+    /// arrangement.
     pub(super) fn jump_to_fit(&mut self) {
+        self.following = true;
         self.fit();
         if let Some((focus, distance)) = self.glide.take() {
             self.camera.focus = focus;
@@ -81,17 +91,38 @@ impl App {
         }
     }
 
-    /// Glide to what's selected now, or back to the center of the network.
+    /// Once what was opened has settled, and someone does something, leave the view and the
+    /// node graph as large as they are.
+    pub(super) fn stop_following(&mut self, ctx: &egui::Context) {
+        let has_settled = self.layout.is_none() && self.moving.is_none() && !self.linking.is_busy();
+        let is_used = ctx.input(|i| {
+            let is_key = |e: &egui::Event| matches!(e, egui::Event::Key { pressed: true, .. });
+            i.pointer.any_pressed()
+                || i.smooth_scroll_delta() != egui::Vec2::ZERO
+                || i.zoom_delta() != 1.0
+                || i.events.iter().any(is_key)
+        });
+        if has_settled && is_used {
+            self.following = false;
+            self.tools.stop_following();
+        }
+    }
+
+    /// Glide to what's selected now, or back to the center of the network. Only sideways, so
+    /// nothing gets larger or smaller.
     pub(super) fn look_at_selection(&mut self) {
         if self.is_flying() {
             // Whoever flies decides where to look.
             return;
         }
-        if self.auto_frame {
-            self.fit();
-        } else if let Some(anchor) = self.anchor() {
-            let distance = self.glide.map_or(self.camera.distance, |(_, d)| d);
-            self.glide = Some((anchor, distance));
+        if let Some(anchor) = self.anchor() {
+            // Turn around something that's as deep in the picture from now on, which looks
+            // the same.
+            let depth = (anchor - self.camera.eye()).dot(self.camera.forward());
+            if depth > self.closest() {
+                self.camera.reach_to(depth);
+            }
+            self.glide = Some((anchor, self.camera.distance));
             self.following = false;
         }
     }
@@ -159,15 +190,20 @@ impl App {
         self.following = false;
     }
 
+    /// How close the eye may get to what's selected.
+    fn closest(&self) -> f32 {
+        match (self.selected, &self.dataset) {
+            (Some(n), Some(d)) => d.radii[n as usize] * self.settings.node_scale * CLOSEST,
+            _ => 0.0,
+        }
+    }
+
     /// Zoom by hand, without going inside a selected node.
     pub(super) fn zoom(&mut self, factor: f32) {
         if factor == 1.0 {
             return;
         }
-        let closest = match (self.selected, &self.dataset) {
-            (Some(n), Some(d)) => d.radii[n as usize] * self.settings.node_scale * CLOSEST,
-            _ => 0.0,
-        };
+        let closest = self.closest();
         // Whatever the glide was heading for is zoomed too, so scrolling while
         // it moves has the same effect as afterward.
         if let Some((_, distance)) = &mut self.glide {

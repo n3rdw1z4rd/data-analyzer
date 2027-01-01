@@ -410,9 +410,6 @@ impl App {
         if changed {
             self.matching.combine(network.names.len());
             self.connect();
-            if self.auto_frame {
-                self.fit();
-            }
         }
         // The lines are about this node, so it should be easy to come back to.
         if checks.is_some_and(|(_, on)| on) {

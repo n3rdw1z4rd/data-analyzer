@@ -83,10 +83,12 @@ const MORE_ROOM: f32 = 75.0;
 const GRID_LINES: f32 = 100.0;
 /// How small the tools can get. Too small to read, but then dozens of them still fit.
 const SMALLEST: f32 = 0.1;
-/// Fit the tools again when their panel grows or shrinks by this much at once.
-const MUCH_LARGER: f32 = 150.0;
-/// The same for tools that keep themselves in order, since they were last put there.
+/// Put tools in order again when their panel has grown or shrunk by this much since.
 const RESIZED: f32 = 40.0;
+/// With a change this large at once, the panel went to another side or fills the window.
+const DOCKED: f32 = 150.0;
+/// New tools have their size after this long.
+const SETTLES: Duration = Duration::from_millis(400);
 /// Changes within this time of each other are undone together.
 const TOGETHER: Duration = Duration::from_millis(1_000);
 /// Most changes that can be undone.
@@ -122,8 +124,14 @@ pub(super) struct Tools {
     canvas: egui::Rect,
     /// Nothing arrives at a result, so there's nothing to see.
     pub is_empty: bool,
-    /// Bring all tools into view when they're drawn next.
+    /// Zoom so that all tools are in view when they're drawn next.
     fit: bool,
+    /// Something changed, so put them in order then, unless someone placed them by hand.
+    untidy: bool,
+    /// They were just opened, so they're kept in view while they get their sizes.
+    following: bool,
+    /// A new tool to move into view, without zooming, and since when.
+    reveal: Option<(NodeId, Instant)>,
     /// Tools are where someone put them, so they're not to be tidied.
     by_hand: bool,
     /// How large each tool is, once it was drawn.
@@ -306,6 +314,9 @@ impl Tools {
             to_screen: TSTransform::IDENTITY,
             canvas: egui::Rect::ZERO,
             fit: true,
+            untidy: false,
+            following: true,
+            reveal: None,
             by_hand: false,
             sizes: HashMap::new(),
             rects: HashMap::new(),
@@ -589,7 +600,7 @@ impl Tools {
             self.snarl.connect(wire, input(node));
         }
         self.snarl.connect(OutPinId { node, output: 0 }, input(end));
-        self.fit = true;
+        self.untidy = true;
         node
     }
 
@@ -626,7 +637,7 @@ impl Tools {
             self.snarl.connect(OutPinId { node, output: 0 }, to);
         }
         self.snarl.connect(from, InPinId { node, input: 0 });
-        self.fit = true;
+        self.untidy = true;
     }
 
     /// The wire that a tool is over, if it isn't on one yet and could be. `pin` tells where
@@ -808,7 +819,26 @@ impl Tools {
         self.last = self.filter().0;
         self.keep_for_undo();
         self.by_hand = false;
-        self.fit = true;
+        self.untidy = true;
+    }
+
+    /// Leave the graph as large as it is from now on.
+    pub fn stop_following(&mut self) {
+        self.following = false;
+    }
+
+    /// How far the graph has to move for a new tool to be in view.
+    fn way_to_new(&mut self) -> egui::Vec2 {
+        // A tool needs a few frames to get its size.
+        self.reveal.take_if(|(_, since)| since.elapsed() > SETTLES);
+        let place = |(id, _): &(NodeId, Instant)| {
+            let at = self.snarl.get_node_info(*id)?.pos;
+            Some(egui::Rect::from_min_size(at, *self.sizes.get(id)?))
+        };
+        let Some(rect) = self.reveal.as_ref().and_then(place) else {
+            return egui::Vec2::ZERO;
+        };
+        into_view(self.to_screen * rect, self.canvas)
     }
 
     /// About how large a tool is.
@@ -817,16 +847,20 @@ impl Tools {
         known.unwrap_or_else(|| room_for(&self.snarl[id]))
     }
 
-    /// Get ready to bring all tools into view: put them in order first, unless someone
-    /// did that by hand.
-    fn prepare_fit(&mut self) {
+    /// Put the tools in order, unless someone did that by hand. The data stays where it is,
+    /// and the others go around it.
+    fn put_in_order(&mut self) {
         let (filter, ids) = self.filter();
         let sizes: Vec<egui::Vec2> = ids.iter().map(|id| self.size_of(*id)).collect();
         if !self.by_hand {
             let places = tidy(&sizes, &filter.depths(), self.canvas.size());
+            let is_data = |id: &NodeId| self.snarl[*id] == Step::Data;
+            let first = ids.iter().position(is_data).unwrap_or(0);
+            let now = ids.get(first).and_then(|id| self.snarl.get_node_info(*id));
+            let shift = now.map_or(egui::Vec2::ZERO, |b| snap(b.pos) - places[first]);
             for (id, at) in ids.iter().zip(places) {
                 if let Some(b) = self.snarl.get_node_info_mut(*id) {
-                    b.pos = at;
+                    b.pos = at + shift;
                 }
             }
         }
@@ -880,7 +914,7 @@ impl Tools {
             by_hand,
         } = self.undo.pop()?;
         self.by_hand = by_hand;
-        self.fit |= filter.tools.len() != self.last.tools.len();
+        self.untidy |= filter.tools.len() != self.last.tools.len();
         self.snarl = to_snarl(&filter);
         self.colors = colors_in(&self.snarl, &filter);
         self.narrow = those_in(&self.snarl, &filter, |b| b.narrow);
@@ -933,7 +967,7 @@ impl Tools {
             self.snarl.connect(OutPinId { node, output: 0 }, to);
         }
         self.snarl.connect(from, InPinId { node, input: 0 });
-        self.fit = true;
+        self.untidy = true;
         node
     }
 
@@ -966,10 +1000,10 @@ impl Tools {
         let there = steps.find(|(_, b)| is_search(&b.value)).map(|(id, _)| id);
         if let Some(there) = there.filter(|_| self.searches().is_empty()) {
             self.off.remove(&there);
-        } else if there.is_none() {
-            self.add(Step::Search(Search::default()));
         }
-        (self.focus_search, self.fit) = (true, true);
+        let node = there.unwrap_or_else(|| self.add(Step::Search(Search::default())));
+        self.reveal = Some((node, Instant::now()));
+        (self.focus_search, self.untidy) = (true, true);
     }
 
     /// How every tool for that says nodes look.
@@ -1107,7 +1141,7 @@ impl Tools {
                 b.pos.x += missing;
             }
         }
-        self.fit = true;
+        self.untidy = true;
     }
 
     /// Count the tools as they are now as nothing to undo.
@@ -1117,10 +1151,12 @@ impl Tools {
 
     /// Have a tool to go through time, and bring it into view.
     pub fn add_timeline(&mut self) {
-        if !has(&self.snarl, &Step::Timeline) {
-            self.add(Step::Timeline);
-        }
-        self.fit = true;
+        let mut steps = self.snarl.nodes_ids_data();
+        let there = steps.find(|(_, b)| b.value == Step::Timeline);
+        let there = there.map(|(id, _)| id);
+        let node = there.unwrap_or_else(|| self.add(Step::Timeline));
+        self.reveal = Some((node, Instant::now()));
+        self.untidy = true;
     }
 
     /// Have a tool that says how nodes are arranged, since something is about to change that.
@@ -1171,7 +1207,7 @@ impl Tools {
                         b.pos.x -= gap;
                     }
                 }
-                self.fit = true;
+                self.untidy = true;
             }
         }
         self.snarl.remove_node(node);
@@ -1433,10 +1469,12 @@ impl App {
                     match step {
                         // Tools that come after it can use what it reads.
                         Step::Table(_) | Step::Folder(_) | Step::Link(_) | Step::History(_) => {
-                            tools.add_first(step);
+                            let node = tools.add_first(step);
+                            tools.reveal = Some((node, Instant::now()));
                         }
                         step => {
-                            tools.add(step);
+                            let node = tools.add(step);
+                            tools.reveal = Some((node, Instant::now()));
                         }
                     }
                 }
@@ -1447,7 +1485,7 @@ impl App {
             if undo.clicked() || (!busy && !typing && ui.input_mut(|i| i.consume_shortcut(&keys))) {
                 go_back = tools.undo();
             }
-            let hint = "Brings every tool into view. Double-clicking the background does too.";
+            let hint = "Zooms so that every tool is in view";
             let fit = ui.add_enabled(
                 tools.snarl.nodes().next().is_some(),
                 egui::Button::new("Fit All"),
@@ -1538,20 +1576,25 @@ impl App {
         let moment = window(self.timeline.as_ref());
         let were_open = self.legends_open.clone();
         let canvas = ui.available_rect_before_wrap();
-        // Filling the window, a list next to it, or not anymore. Dragging an edge goes
-        // in smaller steps.
-        let change = canvas.size() - tools.canvas.size();
-        let is_resized = change.abs().max_elem() > MUCH_LARGER;
-        // Tools go along with the panel, or they'd stay behind when it moves.
-        let shift = canvas.min - tools.canvas.min;
-        tools.fit |= is_resized || shift.abs().max_elem() > MUCH_LARGER;
-        // In order, they also follow an edge that's dragged slowly.
+        // In order, they follow an edge that's dragged, or a list that opens next to them.
         let change = canvas.size() - tools.fitted_to;
-        tools.fit |= !tools.by_hand && change.abs().max_elem() > RESIZED;
+        tools.untidy |= !tools.by_hand && change.abs().max_elem() > RESIZED;
+        let is_moved = (canvas.size() - tools.canvas.size()).abs().max_elem() > DOCKED;
+        if is_moved && !tools.by_hand {
+            // They go in other rows, so begin where those do.
+            let first = tools.snarl.nodes_ids_data();
+            let mut first = first.filter(|(_, b)| b.value == Step::Data);
+            tools.reveal = first.next().map(|(id, _)| (id, Instant::now()));
+        }
+        // Tools go along with the panel, or they'd stay behind when it moves.
+        let mut shift = canvas.min - tools.canvas.min;
         tools.canvas = canvas;
-        let fits = std::mem::take(&mut tools.fit);
-        if fits {
-            tools.prepare_fit();
+        let is_untidy = std::mem::take(&mut tools.untidy);
+        let fits = std::mem::take(&mut tools.fit) || (is_untidy && tools.following);
+        if fits || is_untidy {
+            tools.put_in_order();
+        } else {
+            shift += tools.way_to_new();
         }
         // Scrolling over a list moves that, not all of the tools.
         let is_over_list = |list: &egui::Rect| ui.rect_contains_pointer(*list);
@@ -1640,6 +1683,8 @@ impl App {
         let style = SnarlStyle {
             wire_layer: Some(wire_layer),
             collapsible: Some(false),
+            // A double-click would zoom.
+            centering: Some(false),
             max_scale: Some(1.0),
             min_scale: Some(SMALLEST),
             pin_size: Some(15.0),
@@ -1690,9 +1735,9 @@ impl App {
                 |room: &egui::Vec2| tools.narrow.contains(id) && room.x - size.x > SLACK;
             room.is_none_or(|room| (*size - *room).max_elem() > SLACK || gives_room(room))
         });
-        tools.fit |= outgrown && (fits || !tools.by_hand);
-        tools.fit |= has_grown || self.legends_open != were_open;
-        if tools.fit {
+        tools.fit |= outgrown && fits;
+        tools.untidy |= outgrown || has_grown || self.legends_open != were_open;
+        if tools.fit || tools.untidy || tools.reveal.is_some() {
             ui.ctx().request_repaint();
         }
 
@@ -1866,6 +1911,19 @@ fn fitting(
     let scale = room.min_elem().clamp(SMALLEST, 1.0);
     let shift = canvas.center().to_vec2() - scale * all.center().to_vec2();
     TSTransform::new(shift, scale)
+}
+
+/// How far to move something to have it in view, or at least its top left corner.
+fn into_view(rect: egui::Rect, canvas: egui::Rect) -> egui::Vec2 {
+    let canvas = canvas.shrink(12.0);
+    let along = |low: f32, high: f32, from: f32, to: f32| {
+        let back = (to - high).min(0.0);
+        back + (from - (low + back)).max(0.0)
+    };
+    egui::vec2(
+        along(rect.left(), rect.right(), canvas.left(), canvas.right()),
+        along(rect.top(), rect.bottom(), canvas.top(), canvas.bottom()),
+    )
 }
 
 /// A menu of tools to add. `offers` are those that only make sense for what's open.
@@ -3367,7 +3425,7 @@ mod tests {
             ..Tools::default()
         };
         let moved = tools.filter().1[0];
-        tools.prepare_fit();
+        tools.put_in_order();
         assert_eq!(
             view_of(&tools).keys().collect::<Vec<_>>(),
             [HAS_APPEARANCE, HAS_HISTORY, HAS_LINKS]
@@ -3376,15 +3434,13 @@ mod tests {
         tools.snarl.get_node_info_mut(moved).unwrap().pos = far;
         tools.by_hand = true;
         assert!(!view_of(&tools).is_empty());
-        // Bringing them into view leaves them there, but tidying doesn't.
-        tools.prepare_fit();
+        // They stay there until they're tidied, which puts the others beside the first.
+        tools.put_in_order();
         assert_eq!(tools.snarl.get_node_info(moved).unwrap().pos, far);
         tools.tidy_up();
-        tools.prepare_fit();
-        assert_eq!(
-            tools.snarl.get_node_info(moved).unwrap().pos,
-            egui::Pos2::ZERO
-        );
+        tools.put_in_order();
+        let places: Vec<_> = tools.snarl.nodes_pos().map(|(at, _)| at).collect();
+        assert!(places.contains(&far) && places.iter().all(|at| at.x >= far.x));
         tools.undo();
         assert_eq!(tools.snarl.get_node_info(moved).unwrap().pos, far);
         assert!(tools.by_hand);
@@ -3709,6 +3765,35 @@ mod tests {
         let mut empty = Tools::new(Filter::default());
         empty.pick(&folder("src"));
         assert_eq!(wires(&empty), [(1, 0, 0)]);
+    }
+
+    #[test]
+    fn only_asking_for_it_zooms() {
+        let mut tools = Tools::default();
+        // What was just opened is shown as a whole.
+        assert!(std::mem::take(&mut tools.fit) && tools.following);
+        tools.stop_following();
+        let new = tools.add(Step::Invert);
+        tools.take_out(new);
+        tools.start_search();
+        tools.add_timeline();
+        tools.tidy_up();
+        tools.undo();
+        assert!(tools.untidy && !tools.fit && !tools.following);
+    }
+
+    #[test]
+    fn new_tools_move_into_view() {
+        let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 200.0));
+        let moved = |x: f32, y: f32, w: f32| {
+            let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, 50.0));
+            into_view(rect, canvas)
+        };
+        assert_eq!(moved(50.0, 50.0, 100.0), egui::Vec2::ZERO);
+        assert_eq!(moved(488.0, 50.0, 100.0), egui::vec2(-100.0, 0.0));
+        assert_eq!(moved(-88.0, 188.0, 100.0), egui::vec2(100.0, -50.0));
+        // Too wide: where it begins counts.
+        assert_eq!(moved(112.0, 50.0, 900.0), egui::vec2(-100.0, 0.0));
     }
 
     #[test]
