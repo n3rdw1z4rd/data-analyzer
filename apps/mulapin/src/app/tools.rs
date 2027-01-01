@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use da_analysis::extract::Convert;
 use da_analysis::filter::{
-    Analysis, Appearance, ColorBy, Combine, Effect, Field, Filter, Follow, Grow, Outcome, Placed,
-    Search, Show, SizeBy, Step, Test, These, Where, Wire, World,
+    Analysis, Appearance, ColorBy, Combine, Conversion, Effect, Field, Filter, Follow, Grow,
+    Outcome, Placed, Search, Show, SizeBy, Step, Test, These, Where, Wire, World,
 };
 use da_analysis::layers::Toward;
 use da_analysis::linking::Linker;
@@ -45,8 +45,8 @@ const TOOL: egui::Vec2 = egui::vec2(250.0, 125.0);
 const TALL_TOOL: egui::Vec2 = egui::vec2(345.0, 175.0);
 /// Filters have their choices beside each other.
 const FILTER_TOOL: egui::Vec2 = egui::vec2(380.0, 125.0);
-/// The one with a list of columns.
-const TABLE_TOOL: egui::Vec2 = egui::vec2(560.0, 370.0);
+/// The one that converts columns.
+const TABLE_TOOL: egui::Vec2 = egui::vec2(480.0, 100.0);
 /// The one with a list of folders.
 const FOLDER_TOOL: egui::Vec2 = egui::vec2(380.0, 290.0);
 /// Analyses list a few results.
@@ -78,6 +78,8 @@ const FOUND: [(&str, Analysis); 4] = [
 ];
 /// How much taller each further test makes a filter.
 const MORE_ROOM: f32 = 75.0;
+/// The same for each further column of a table tool.
+const COLUMN_ROOM: f32 = 24.0;
 /// How far apart the faint lines behind the tools are. A multiple of the grid that tools
 /// snap to.
 const GRID_LINES: f32 = 100.0;
@@ -1111,10 +1113,12 @@ impl Tools {
     /// Every column that tools turn into something else, and into what.
     pub fn conversions(&self) -> Vec<(Convert, String)> {
         let tables = self.used().filter_map(|step| match step {
-            Step::Table(columns) => Some(columns),
+            Step::Table(all) => Some(all),
             _ => None,
         });
-        let all = tables.flatten().map(|(name, how)| (*how, name.clone()));
+        let all = tables
+            .flatten()
+            .filter_map(|c| Some((c.to?, c.column.clone())));
         let mut all: Vec<_> = all.collect();
         // Two tools can do the same.
         all.sort();
@@ -1511,7 +1515,6 @@ impl App {
             Listed::Analysis(analysis) => self.tools.uses(&Step::Analyze(analysis)),
             Listed::Search(node) => self.tools.search_in(node).is_some(),
             Listed::HiddenPairs => self.dataset.as_ref().is_some_and(|d| d.files.is_some()),
-            Listed::Pins => self.dataset.is_some(),
             Listed::Problems => self.dataset.as_ref().is_some_and(|d| d.problems.count > 0),
             Listed::Differences => self
                 .dataset
@@ -1523,7 +1526,6 @@ impl App {
                 Listed::Differences => ("differences", 420.0),
                 Listed::HiddenPairs => ("hidden pairs", 420.0),
                 Listed::Analysis(_) => ("found", 330.0),
-                Listed::Pins => ("pins", 330.0),
                 Listed::Problems => ("problems", 420.0),
                 // Lines of code are long.
                 Listed::Search(_) => ("lines", 560.0),
@@ -1544,12 +1546,6 @@ impl App {
                             self.analyses.listed = None;
                         }
                         self.pairs_list(ui);
-                    }
-                    Listed::Pins => {
-                        if closing_title(ui, "Pins and notes", "Close this list") {
-                            self.analyses.listed = None;
-                        }
-                        self.pins_section(ui);
                     }
                     Listed::Problems => {
                         if closing_title(ui, "To check", "Close this list") {
@@ -1847,7 +1843,10 @@ fn room_for(step: &Step) -> egui::Vec2 {
         Step::Analyze(_) => ANALYSIS_TOOL,
         Step::Folder(_) => FOLDER_TOOL,
         Step::Data => DATA_TOOL,
-        Step::Table(_) => TABLE_TOOL,
+        Step::Table(all) => {
+            let more = all.len().saturating_sub(1) as f32;
+            TABLE_TOOL + egui::vec2(0.0, COLUMN_ROOM * more)
+        }
         Step::Timeline => WIDE_TOOL,
         Step::Where(test) => FILTER_TOOL + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => TOOL,
@@ -1954,8 +1953,8 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
         (Step::Combine(Combine::Both), "Make one set of two"),
         (Step::Invert, "Everything that didn't come in"),
         (
-            Step::Table(BTreeMap::new()),
-            "Every column, to turn into something else: text into x and y, a color or a time",
+            Step::Table(vec![Conversion::default()]),
+            "Turn a column into something else: text into x and y, a color or a time",
         ),
         (Step::Data, "Everything that's open"),
         (
@@ -2434,7 +2433,12 @@ impl Viewer<'_> {
         if switch(ui, !self.off.contains(&node)) {
             self.switch(node);
         }
-        if let Step::Table(_) = snarl[node] {
+        if let Step::Table(all) = &mut snarl[node] {
+            let button = ui.small_button("+").on_hover_text("Add another column");
+            if button.clicked() {
+                all.push(Conversion::default());
+                self.has_grown = true;
+            }
             let (sign, hint) = match self.narrow.contains(&node) {
                 true => ("»", "Show the new columns"),
                 false => ("«", "Hide the new columns, to save room"),
@@ -2685,7 +2689,7 @@ impl Viewer<'_> {
                 if test.field == Field::Pinned
                     && ui.small_button("List").on_hover_text(hint).clicked()
                 {
-                    self.controls.wish = Some(Wish::List(Listed::Pins));
+                    self.controls.wish = Some(Wish::ShowPins);
                 }
             });
             return;
@@ -3396,13 +3400,20 @@ mod tests {
         assert_eq!(wires(&tools).len(), 3);
     }
 
+    fn conversion(column: &str, to: Option<Convert>) -> Conversion {
+        Conversion {
+            column: column.into(),
+            to,
+        }
+    }
+
     #[test]
     fn tables_say_what_to_convert_once() {
         let mut tools = plain();
         let table = |all: &[(&str, Convert)]| {
             Step::Table(
                 all.iter()
-                    .map(|(name, how)| (name.to_string(), *how))
+                    .map(|(name, how)| conversion(name, Some(*how)))
                     .collect(),
             )
         };
@@ -3540,7 +3551,7 @@ mod tests {
         let mut all = vec![out(look)];
         for step in [
             Step::Invert,
-            Step::Table(BTreeMap::new()),
+            Step::Table(vec![Conversion::default()]),
             Step::Combine(Combine::Both),
             Step::Analyze(Analysis::Communities),
             Step::Link(Linker::File),
@@ -3674,8 +3685,10 @@ mod tests {
     #[test]
     fn tables_that_are_off_convert_nothing() {
         let mut tools = plain();
-        let columns = [("when".to_string(), Convert::Xy)].into_iter().collect();
-        let node = tools.add(Step::Table(columns));
+        // One that isn't done yet converts nothing either.
+        let columns = [("when", Some(Convert::Xy)), ("where", None), ("", None)];
+        let columns = columns.map(|(name, to)| conversion(name, to));
+        let node = tools.add(Step::Table(columns.into()));
         assert_eq!(tools.conversions().len(), 1);
         tools.off.insert(node);
         assert!(tools.conversions().is_empty());
@@ -3684,7 +3697,7 @@ mod tests {
     #[test]
     fn a_narrow_tool_stays_narrow() {
         let mut tools = plain();
-        let node = tools.add(Step::Table(BTreeMap::new()));
+        let node = tools.add(Step::Table(vec![Conversion::default()]));
         tools.narrow.insert(node);
         let filter = tools.filter().0;
         let text = toml::to_string(&filter).unwrap();

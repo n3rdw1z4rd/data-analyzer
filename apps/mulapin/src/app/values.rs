@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use da_analysis::extract::Convert;
+use da_analysis::filter::Conversion;
 use da_analysis::{alike, extract};
 use da_core::time::format;
 use da_core::{Column, Values};
@@ -27,10 +28,6 @@ fn key(how: Convert) -> String {
     }
 }
 
-/// How tall a row of the table is.
-const ROW: f32 = 24.0;
-/// How tall the table gets before it scrolls.
-const MOST_TALL: f32 = 300.0;
 /// Longer names are cut off, in characters.
 const LONGEST: usize = 24;
 
@@ -183,72 +180,107 @@ impl App {
 }
 
 impl Controls<'_> {
-    /// Every column, with what to turn it into and what came of that. The last is left out
+    /// Columns, each with what to turn it into and what came of that. The last is left out
     /// if it has to be `narrow`.
-    pub fn table(
-        &mut self,
-        ui: &mut egui::Ui,
-        chosen: &mut BTreeMap<String, Convert>,
-        narrow: bool,
-    ) {
-        let d = self.dataset;
-        if d.versions.is_some() {
+    pub fn table(&self, ui: &mut egui::Ui, chosen: &mut Vec<Conversion>, narrow: bool) {
+        if self.dataset.versions.is_some() {
             ui.weak("Not in a network with versions");
             return;
         }
-        // Those of the data itself, not what tools added.
-        let columns = d.listed().map(|(_, column)| column);
-        let columns: Vec<&Column> = columns.filter(|c| d.made_by(&c.name).is_none()).collect();
-        let tall = (columns.len() as f32 * ROW).clamp(ROW, MOST_TALL);
-        let list = egui::ScrollArea::vertical()
-            .id_salt("columns")
-            .max_height(tall)
-            // Or it would shrink, as tools have no height to begin with.
-            .min_scrolled_height(tall)
-            .auto_shrink([true, false])
-            .show(ui, |ui| {
-                self.scroll_list(ui);
-                egui::Grid::new("columns").num_columns(4).show(ui, |ui| {
-                    for column in columns {
-                        self.convert(ui, column, chosen, narrow);
-                        ui.end_row();
-                    }
-                });
-            });
-        self.lists.push(list.inner_rect);
+        let mut removed = None;
+        let is_only = chosen.len() == 1;
+        egui::Grid::new("columns").num_columns(4).show(ui, |ui| {
+            for (i, conversion) in chosen.iter_mut().enumerate() {
+                self.choose_column(ui, i, conversion);
+                self.choose_type(ui, i, conversion);
+                if !is_only
+                    && ui
+                        .small_button("×")
+                        .on_hover_text("Drop this one")
+                        .clicked()
+                {
+                    removed = Some(i);
+                }
+                self.show_made(ui, conversion, narrow);
+                ui.end_row();
+            }
+        });
+        if let Some(i) = removed {
+            chosen.remove(i);
+        }
     }
 
-    /// One row of that.
-    fn convert(
-        &self,
-        ui: &mut egui::Ui,
-        column: &Column,
-        chosen: &mut BTreeMap<String, Convert>,
-        narrow: bool,
-    ) {
+    /// The column with this name, if it's in the data itself and not what a tool added.
+    fn own_column(&self, name: &str) -> Option<&Column> {
         let d = self.dataset;
-        let name = &column.name;
-        ui.label(details::cut(name, LONGEST)).on_hover_text(name);
-        let example = column.values.example().unwrap_or_default();
-        ui.weak(details::shorten(&example)).on_hover_text(example);
-        let now = chosen.get(name).copied();
-        let mut new = now;
-        egui::ComboBox::from_id_salt(name)
-            .selected_text(now.map_or("as it is", Convert::title))
-            .height(300.0)
+        let mut all = d.listed().map(|(_, column)| column);
+        all.find(|c| c.name == name && d.made_by(&c.name).is_none())
+    }
+
+    /// Which column one line is about.
+    fn choose_column(&self, ui: &mut egui::Ui, i: usize, conversion: &mut Conversion) {
+        let d = self.dataset;
+        let before = conversion.column.clone();
+        let shown = match before.is_empty() {
+            true => "choose a column".into(),
+            false => details::cut(&before, LONGEST),
+        };
+        let list = egui::ComboBox::from_id_salt(("column", i))
+            .selected_text(shown)
+            .width(170.0)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut new, None, "as it is");
-                for &how in Convert::choices(&column.values) {
-                    ui.selectable_value(&mut new, Some(how), how.title());
+                let widest = details::widest(&d.network.columns);
+                for (_, column) in d.listed() {
+                    if d.made_by(&column.name).is_some() {
+                        continue;
+                    }
+                    let is_it = before == column.name;
+                    if details::line(ui, is_it, &column.name, column.values.example(), widest) {
+                        conversion.column = column.name.clone();
+                    }
                 }
             });
-        if new != now {
-            match new {
-                Some(how) => chosen.insert(name.clone(), how),
-                None => chosen.remove(name),
-            };
+        let now = self.own_column(&conversion.column);
+        if let Some(example) = now.and_then(|c| c.values.example()) {
+            list.response
+                .on_hover_text(format!("{}: {example}", conversion.column));
         }
-        let made = now.and_then(|how| d.extracted.get(&(how, name.clone())));
+        if conversion.column != before {
+            // What was chosen may make no sense for this one.
+            let fits = |to: &Convert| now.is_some_and(|c| Convert::choices(&c.values).contains(to));
+            conversion.to = conversion.to.filter(fits);
+        }
+    }
+
+    /// What to turn it into, once there's a column.
+    fn choose_type(&self, ui: &mut egui::Ui, i: usize, conversion: &mut Conversion) {
+        let Some(column) = self.own_column(&conversion.column) else {
+            ui.label("");
+            return;
+        };
+        egui::ComboBox::from_id_salt(("type", i))
+            .selected_text(conversion.to.map_or("as it is", Convert::title))
+            .height(300.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut conversion.to, None, "as it is");
+                for &how in Convert::choices(&column.values) {
+                    ui.selectable_value(&mut conversion.to, Some(how), how.title());
+                }
+            });
+    }
+
+    /// The names of the new columns, or what went wrong.
+    fn show_made(&self, ui: &mut egui::Ui, conversion: &Conversion, narrow: bool) {
+        let d = self.dataset;
+        let name = &conversion.column;
+        if !name.is_empty() && self.own_column(name).is_none() {
+            // Such as with a node graph that was made for something else.
+            ui.colored_label(ui.visuals().warn_fg_color, "not in this data");
+            return;
+        }
+        let made = conversion
+            .to
+            .and_then(|how| d.extracted.get(&(how, name.clone())));
         match made {
             None => {
                 ui.label("");
@@ -323,9 +355,9 @@ mod tests {
         assert_eq!(d.coordinates, None);
         d.extract(Convert::Numbers, "string3");
         let made = d.extracted[&(Convert::Numbers, "string3".to_string())].clone();
-        assert_eq!(made, ["string3 x", "string3 y"]);
+        assert_eq!(made, ["string3 x", "string3 y", "string3 z"]);
         let (x, y) = (before.columns.len(), before.columns.len() + 1);
-        assert_eq!(d.coordinates, Some((y, x)));
+        assert_eq!(d.coordinates, None, "a z says it's no place on Earth");
         let show = |c: usize| d.network.columns[c].values.show(0);
         let text = d.network.columns[8].values.show(0);
         let numbers = extract::numbers(&text);
@@ -386,6 +418,12 @@ mod tests {
         d.extract(Convert::Xy, "string3");
         assert_eq!(d.source_of("string3 x"), Some("string3"));
         assert_eq!(d.source_of("string3"), None);
+        // A point with a z isn't taken for a place on Earth, but its x and y are offered.
+        assert_eq!(d.coordinates, None);
+        let pair = ["string3 x", "string3 y"].map(String::from);
+        assert_eq!(d.globe_guess(), Some(pair.clone()));
+        d.globe = Some(pair);
+        assert!(d.place_on_globe() && d.missing_count() == 0);
         d.drop_columns(&["int1".to_string()]);
         assert_eq!(d.listed().next().unwrap().0, place - 1);
     }

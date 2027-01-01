@@ -490,7 +490,10 @@ impl Dataset {
         match view.get("arrangement").map(String::as_str) {
             // The file doesn't say who's hidden, but the columns do.
             Some("globe") => {
-                self.place_on_globe();
+                // It can be that nobody chose the columns yet.
+                if !self.place_on_globe() {
+                    self.arrangement = Arrangement::Globe;
+                }
             }
             Some("axes") => {
                 let along = ["axis x", "axis y", "axis z"].map(|name| {
@@ -1177,6 +1180,34 @@ impl Dataset {
             .map(|(lat, lon)| [name(lon), name(lat)])
     }
 
+    /// Columns to begin with on a globe, longitude first, if it's not known which are right.
+    /// The x and y that a tool read from text come first, then any that could be degrees.
+    pub fn globe_guess(&self) -> Option<[String; 2]> {
+        let fits = |name: &String, most: f64| {
+            let column = self.network.columns.iter().find(|c| c.name == *name);
+            column.is_some_and(|c| match &c.values {
+                Values::Number(all) => all.iter().flatten().all(|n| n.abs() <= most),
+                _ => false,
+            })
+        };
+        let is_pair = |x: &String, y: &String| fits(x, 180.0) && fits(y, 90.0);
+        let made = self.extracted.values().find_map(|made| match &made[..] {
+            [x, y, ..] if x.ends_with(" x") && is_pair(x, y) => Some([x.clone(), y.clone()]),
+            _ => None,
+        });
+        if made.is_some() {
+            return made;
+        }
+        let numbers = self.listed().map(|(_, c)| c);
+        let numbers = numbers.filter(|c| matches!(c.values, Values::Number(_)));
+        let names: Vec<String> = numbers.map(|c| c.name.clone()).collect();
+        let all = || names.iter().filter(|name| fits(name, 90.0)).chain(&names);
+        let first = all().next()?;
+        // With a single one, it has to do for both.
+        let second = all().find(|name| *name != first).unwrap_or(first);
+        Some([first.clone(), second.clone()])
+    }
+
     /// The columns with these names, if both are there and have numbers.
     pub fn numbers_named(&self, names: &[String; 2]) -> Option<[usize; 2]> {
         let columns = &self.network.columns;
@@ -1733,6 +1764,13 @@ mod tests {
         assert_eq!(d.globe_names(), names("size", "lat"));
         // The last has no size.
         assert_eq!(d.missing, [false, false, false, true]);
+        // Without any that are known, it begins with what could be degrees.
+        let known = d.coordinates.take();
+        d.globe = None;
+        assert_eq!(d.globe_columns(), None);
+        let [a, b] = d.globe_guess().unwrap();
+        assert!(a != b && d.numbers_named(&[a, b]).is_some());
+        d.coordinates = known;
         // Words are no good, and neither is a column that isn't there.
         for other in ["kind", "none"] {
             d.globe = names(other, "lat");

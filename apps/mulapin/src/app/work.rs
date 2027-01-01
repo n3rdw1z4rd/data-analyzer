@@ -1,4 +1,4 @@
-//! The Work Panel: the node graph and the table, at any side of the window.
+//! The Work Panel: the node graph, the table and the pins, at any side of the window.
 
 use eframe::egui;
 
@@ -13,16 +13,18 @@ pub(super) enum Tab {
     #[default]
     Graph,
     Table,
+    Pins,
 }
 
 impl Tab {
     /// All of them, from left to right.
-    pub const ALL: [Tab; 2] = [Tab::Graph, Tab::Table];
+    pub const ALL: [Tab; 3] = [Tab::Graph, Tab::Table, Tab::Pins];
 
     pub fn title(self) -> &'static str {
         match self {
             Tab::Table => "Table",
             Tab::Graph => "Node Graph",
+            Tab::Pins => "Pins",
         }
     }
 }
@@ -234,6 +236,7 @@ impl App {
         match self.work.tab {
             Tab::Table if self.table.is_some() => self.table(ui),
             Tab::Graph if self.dataset.is_some() => self.graph(ui),
+            Tab::Pins if self.dataset.is_some() => self.pins_tab(ui),
             _ => self.work.bar(ui, |_| {}),
         }
     }

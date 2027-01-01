@@ -290,7 +290,7 @@ Real data often has no links. Finding them comes before analyzing them.
      - **Done:** every link comes from a tool, and the Inspector says which tool made each.
      - **Done:** an **Appearance** tool gives the nodes that come in a color and size, and a **Filter** can keep what's
        selected or pinned.
-     - **Done:** a **Table** tool lists every column, and turns text into x and y, colors, times and more.
+     - **Done:** a **Table** tool turns columns into something else: text into x and y, colors, times and more.
      - Next: the same for **Layout**, so that one group can go by links and another along axes, in one view.
      - Then comes [the first release](#the-first-release-010).
      - **Done:** folders are containers: nodes that hold others, which can be selected, pinned and

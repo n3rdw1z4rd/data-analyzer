@@ -21,6 +21,7 @@ use super::searching::Searching;
 use super::switching::Resting;
 use super::tools::Pick;
 use super::words::with_commas;
+use super::work::Tab;
 use crate::color::COLORS;
 use crate::dataset::{Along, Arrangement, Dataset, Source};
 use crate::dataset::{LEAST_SIZE, MOST_SIZE};
@@ -188,6 +189,8 @@ pub(super) enum Wish {
     Stop,
     /// Show everything a tool found, beside the graph.
     List(Listed),
+    /// Go to the tab with the pins.
+    ShowPins,
     /// Load earlier versions of the file, or the history of a folder.
     /// Read every version of the open file.
     LoadVersions,
@@ -286,9 +289,9 @@ impl Place {
         let (can, or) = match self {
             Self::Links => (!d.draw_links.is_empty(), "There are no links"),
             Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
-            Self::Globe => (d.globe_columns().is_some(), "Needs latitude and longitude"),
             Self::Orbits => (d.has_orbits(), "Only for planets, moons and the like"),
-            Self::Axes | Self::Random => (true, ""),
+            // Which columns they go by is up to whoever chooses them.
+            Self::Axes | Self::Globe | Self::Random => (true, ""),
         };
         // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`.
         can.then_some(()).ok_or(or)
@@ -358,7 +361,13 @@ impl Controls<'_> {
             Some(Place::Random) => looks.arrangement = Arrangement::Random,
             Some(Place::Links) => looks.arrangement = Arrangement::Links,
             Some(Place::Folders) => looks.arrangement = Arrangement::Folders,
-            Some(Place::Globe) => looks.arrangement = Arrangement::Globe,
+            Some(Place::Globe) => {
+                // Something to begin with, if it's not known which columns are right.
+                if d.globe_columns().is_none() {
+                    looks.globe = d.globe_guess();
+                }
+                looks.arrangement = Arrangement::Globe;
+            }
             Some(Place::Orbits) => looks.arrangement = Arrangement::Orbits,
             Some(Place::Axes) => {
                 // Something to begin with, if nothing was ever chosen.
@@ -534,6 +543,7 @@ impl App {
                 let is_open = self.analyses.listed == Some(listed);
                 self.analyses.listed = (!is_open).then_some(listed);
             }
+            Wish::ShowPins => self.show_tab(Tab::Pins),
             Wish::LoadVersions => self.load_versions(ctx),
             Wish::TryAgain => self.history_refused = false,
             Wish::Load(source) => self.load(ctx, source),
@@ -656,9 +666,7 @@ fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
 
 /// Choosing which columns say where nodes are on a globe.
 fn globe(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
-    let Some(mut chosen) = d.globe_names() else {
-        return;
-    };
+    let mut chosen = d.globe_names().unwrap_or_default();
     let rows = [
         (
             "longitude",
@@ -678,7 +686,10 @@ fn globe(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
             let list = egui::ComboBox::from_id_salt(title)
                 .width(170.0)
                 .truncate()
-                .selected_text(now.as_str())
+                .selected_text(match now.is_empty() {
+                    true => "choose a column",
+                    false => now.as_str(),
+                })
                 .show_ui(ui, |ui| {
                     for (_, c) in d.listed() {
                         let is_it = c.name == *now;
@@ -694,7 +705,13 @@ fn globe(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
         });
     }
     if is_changed {
-        looks.globe = Some(chosen);
+        // The first choice does for both, until the other is made.
+        let [lon, lat] = chosen;
+        looks.globe = Some(match (lon.is_empty(), lat.is_empty()) {
+            (true, _) => [lat.clone(), lat],
+            (_, true) => [lon.clone(), lon],
+            _ => [lon, lat],
+        });
     }
     scales(ui, looks);
 }

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use da_analysis::extract::Convert;
-use da_analysis::filter::{Appearance, Field, Filter, Step, Where};
+use da_analysis::filter::{Appearance, Conversion, Field, Filter, Step, Where};
 use da_analysis::linking::{Linker, Same};
 use toml::{Table, Value};
 
@@ -116,7 +116,10 @@ fn place_of(b: &Value) -> Option<[f64; 2]> {
 /// The tool that reads this out of a column.
 fn convert(name: &str, how: Convert) -> Option<Value> {
     let is_chosen = !name.is_empty();
-    let columns = is_chosen.then(|| (name.to_string(), how));
+    let columns = is_chosen.then(|| Conversion {
+        column: name.into(),
+        to: Some(how),
+    });
     Value::try_from(Step::Table(columns.into_iter().collect())).ok()
 }
 
@@ -287,16 +290,36 @@ mod tests {
                     step.Appearance = { color = { Column = \"kind\" }, size = \"Links\" }\n";
         let filter = read(text).unwrap();
         let steps: Vec<Step> = filter.tools.into_iter().map(|b| b.step).collect();
-        let table = |name: &str, how| Step::Table(BTreeMap::from([(name.to_string(), how)]));
+        let one = |name: &str, how| Conversion {
+            column: name.into(),
+            to: Some(how),
+        };
+        let table = |name: &str, how| Step::Table(vec![one(name, how)]);
         assert_eq!(steps[0], table("spot", Convert::Numbers));
         assert_eq!(steps[1], table("when", Convert::Time));
-        assert_eq!(steps[2], Step::Table(BTreeMap::new()));
+        assert_eq!(steps[2], Step::Table(vec![Conversion::default()]));
         let look = Appearance {
             color: ColorBy::Column("kind".into()),
             size: SizeBy::Links,
             ..Appearance::default()
         };
         assert_eq!(steps[3], Step::Appearance(look));
+
+        // Later the tool listed every column, and projects said which to convert by name.
+        let text = "wires = []\n[[boxes]]\nat = [0.0, 0.0]\n\
+                    step.Table = { spot = \"XY\", when = \"TIME\" }\n\
+                    [[boxes]]\nat = [0.0, 0.0]\nstep.Table = {}\n";
+        let filter = read(text).unwrap();
+        let both = vec![one("spot", Convert::Xy), one("when", Convert::Time)];
+        assert_eq!(filter.tools[0].step, Step::Table(both));
+        assert_eq!(filter.tools[1].step, steps[2]);
+        // As they're saved now, unfinished lines are kept too.
+        let mut again = filter.clone();
+        let mut lines = vec![one("spot", Convert::Xy), one("spot", Convert::Int)];
+        lines.push(Conversion::default());
+        again.tools[0].step = Step::Table(lines);
+        let text = toml::to_string(&again).unwrap();
+        assert_eq!(read(&text), Some(again), "{text}");
     }
 
     #[test]
