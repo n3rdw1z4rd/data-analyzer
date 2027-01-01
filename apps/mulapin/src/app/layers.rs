@@ -245,7 +245,7 @@ pub(super) fn direction(ui: &mut egui::Ui, reversed: &mut bool) {
         egui::ComboBox::from_id_salt("links lead to")
             .selected_text(points_to(*reversed))
             .show_ui(ui, |ui| {
-                for way in [false, true] {
+                for way in [true, false] {
                     ui.selectable_value(reversed, way, points_to(way));
                 }
             });

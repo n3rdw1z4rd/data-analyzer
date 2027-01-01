@@ -17,6 +17,7 @@ use da_analysis::place::{self, Places};
 use da_core::History;
 use da_core::generate::Planted;
 use da_core::history::LinkSpan;
+use da_core::order::alphabetical;
 use da_core::repository::Repository;
 use da_core::sample::Sample;
 use da_core::{Column, Network, Summary, Values};
@@ -1065,12 +1066,11 @@ impl Dataset {
         self.fields = alike::fields(&self.network, &self.summaries);
     }
 
-    /// Every column with its place, in the order to list them in: the names go first.
+    /// Every column with its place, in the order that lists to choose from have them.
     pub fn listed(&self) -> impl Iterator<Item = (usize, &Column)> {
-        let all = || self.network.columns.iter().enumerate();
-        let is_names = |c: &Column| c.name == self.names_are;
-        let first = all().filter(move |(_, c)| is_names(c));
-        first.chain(all().filter(move |(_, c)| !is_names(c)))
+        let mut all: Vec<_> = self.network.columns.iter().enumerate().collect();
+        all.sort_by(|(_, a), (_, b)| alphabetical(&a.name, &b.name));
+        all.into_iter()
     }
 
     /// The columns that say something about a node besides its name.
@@ -1198,7 +1198,7 @@ impl Dataset {
         if made.is_some() {
             return made;
         }
-        let numbers = self.listed().map(|(_, c)| c);
+        let numbers = self.network.columns.iter();
         let numbers = numbers.filter(|c| matches!(c.values, Values::Number(_)));
         let names: Vec<String> = numbers.map(|c| c.name.clone()).collect();
         let all = || names.iter().filter(|name| fits(name, 90.0)).chain(&names);

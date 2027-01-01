@@ -35,16 +35,19 @@ impl App {
             ui.weak("Select a node and press Pin to keep it here, with a note.");
             return;
         }
-        let mut go_to = None;
+        let (mut go_to, mut unpinned) = (None, None);
         let height = ui.available_height();
         panel::list(ui, "pins", height, |ui| {
-            egui::Grid::new("pins").num_columns(2).show(ui, |ui| {
+            egui::Grid::new("pins").num_columns(3).show(ui, |ui| {
                 for pin in d.pins.list() {
                     let is_selected = chosen == Some(pin.spot);
                     let title = pin.spot.title(&d.network, d.folders());
                     let line = ui.selectable_label(is_selected, title);
                     if line.on_hover_text(&pin.note).clicked() {
                         go_to = Some(pin.spot);
+                    }
+                    if ui.small_button("Unpin").clicked() {
+                        unpinned = Some(pin.spot);
                     }
                     ui.horizontal(|ui| {
                         if !pin.spot.is_there(&d.network) {
@@ -59,6 +62,9 @@ impl App {
                 }
             });
         });
+        if let Some(spot) = unpinned {
+            d.pins.remove(spot);
+        }
         if let Some(spot) = go_to {
             self.go_to_spot(spot);
         }

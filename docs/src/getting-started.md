@@ -437,7 +437,7 @@ reason, so you keep the evidence even if you later compare other groups.
 - The **Pins** tab lists them all, each with its note. Click one to go there. **List** in a **Filter** tool for **pinned** opens
   the tab too.
 - In the 3D view they're gold and named, as far as there's room for names.
-- **Unpin** takes one off, and **Undo** in the tab brings back the last one, note included.
+- **Unpin**, in the tab or the Inspector, takes one off, and **Undo** in the tab brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
 
 Pins are saved in the `.network` file.

@@ -265,12 +265,12 @@ enum Place {
 
 impl Place {
     const ALL: [Place; 6] = [
-        Place::Links,
-        Place::Folders,
-        Place::Globe,
-        Place::Orbits,
         Place::Axes,
         Place::Random,
+        Place::Folders,
+        Place::Links,
+        Place::Orbits,
+        Place::Globe,
     ];
 
     fn title(self) -> &'static str {
@@ -578,12 +578,12 @@ fn color_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut ColorBy) {
         .show_ui(ui, |ui| {
             ui.selectable_value(chosen, ColorBy::Same, AS_IS)
                 .on_hover_text(AS_IS_HINT);
-            ui.selectable_value(chosen, ColorBy::Nothing, "nothing");
             let is_custom = matches!(chosen, ColorBy::Custom(_));
             if ui.selectable_label(is_custom, "custom color").clicked() && !is_custom {
                 *chosen = ColorBy::Custom(COLORS[0]);
             }
             ui.selectable_value(chosen, ColorBy::Links, "links");
+            ui.selectable_value(chosen, ColorBy::Nothing, "nothing");
             if d.compared().is_some() {
                 ui.selectable_value(chosen, ColorBy::Change, "what's different");
             }
@@ -611,11 +611,11 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
         .show_ui(ui, |ui| {
             ui.selectable_value(chosen, SizeBy::Same, AS_IS)
                 .on_hover_text(AS_IS_HINT);
-            ui.selectable_value(chosen, SizeBy::Links, "links");
             let is_custom = matches!(chosen, SizeBy::Custom(_));
             if ui.selectable_label(is_custom, "custom value").clicked() && !is_custom {
                 *chosen = SizeBy::Custom(1.0);
             }
+            ui.selectable_value(chosen, SizeBy::Links, "links");
             let widest = details::widest(&d.network.columns);
             for (_, column) in d.listed() {
                 let is_it = matches!(chosen, SizeBy::Column(c) if *c == column.name);
@@ -810,15 +810,15 @@ fn axis_choice(
                 picked = Some(Along::Flat);
             }
             let widest = details::widest(&d.network.columns);
-            let is_random = now == Along::Random;
-            if details::line(ui, is_random, "random", None, widest) {
-                picked = Some(Along::Random);
-            }
             let by_links = now == Along::Links;
             if !d.draw_links.is_empty()
                 && details::line(ui, by_links, "links", Some(links.clone()), widest)
             {
                 picked = Some(Along::Links);
+            }
+            let is_random = now == Along::Random;
+            if details::line(ui, is_random, "random", None, widest) {
+                picked = Some(Along::Random);
             }
             for (column, c) in d.listed() {
                 let parts = match c.values {

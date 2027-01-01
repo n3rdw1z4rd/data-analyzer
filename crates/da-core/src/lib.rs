@@ -18,6 +18,7 @@ pub mod hash;
 pub mod history;
 pub mod language;
 pub mod network;
+pub mod order;
 pub mod repository;
 pub mod rng;
 pub mod sample;

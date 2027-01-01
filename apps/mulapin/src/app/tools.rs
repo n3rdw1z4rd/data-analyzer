@@ -12,6 +12,7 @@ use da_analysis::filter::{
 };
 use da_analysis::layers::Toward;
 use da_analysis::linking::Linker;
+use da_core::order::alphabetical;
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui::{self, emath::TSTransform};
 use egui_snarl::ui::{
@@ -2623,10 +2624,10 @@ impl Viewer<'_> {
             .width(170.0)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut test.field, Field::Links, "links");
-                ui.selectable_value(&mut test.field, Field::Selected, "selected")
-                    .on_hover_text("Nodes that are selected, or in the selected folder");
                 ui.selectable_value(&mut test.field, Field::Pinned, "pinned")
                     .on_hover_text("Nodes that have a pin");
+                ui.selectable_value(&mut test.field, Field::Selected, "selected")
+                    .on_hover_text("Nodes that are selected, or in the selected folder");
                 let widest = details::widest(&d.network.columns);
                 for (_, column) in d.listed() {
                     // Any data has names, so a graph that goes by those works everywhere. As
@@ -2716,7 +2717,11 @@ impl Viewer<'_> {
                     .width(8.0)
                     .height(260.0)
                     .show_ui(ui, |ui| {
-                        for (value, count) in values.commonest().into_iter().take(MOST_VALUES) {
+                        // If there are too many for a list, those that most nodes have.
+                        let mut common = values.commonest();
+                        common.truncate(MOST_VALUES);
+                        common.sort_by(|(a, _), (b, _)| alphabetical(a, b));
+                        for (value, count) in common {
                             let line = format!("{value} ({})", with_commas(count as u64));
                             let is_it = test.value == value;
                             if ui.selectable_label(is_it, line).clicked() {
@@ -2772,8 +2777,10 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, now: &mut T, all: &[
     egui::ComboBox::from_id_salt(id)
         .selected_text(shown.map_or("", |(_, text)| text))
         .show_ui(ui, |ui| {
+            let mut all = all.to_vec();
+            all.sort_by(|(_, a), (_, b)| alphabetical(a, b));
             for (value, text) in all {
-                ui.selectable_value(now, *value, *text);
+                ui.selectable_value(now, value, text);
             }
         });
 }

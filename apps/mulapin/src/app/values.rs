@@ -7,6 +7,7 @@ use std::sync::Arc;
 use da_analysis::extract::Convert;
 use da_analysis::filter::Conversion;
 use da_analysis::{alike, extract};
+use da_core::order::alphabetical;
 use da_core::time::format;
 use da_core::{Column, Values};
 use eframe::egui;
@@ -213,7 +214,7 @@ impl Controls<'_> {
     /// The column with this name, if it's in the data itself and not what a tool added.
     fn own_column(&self, name: &str) -> Option<&Column> {
         let d = self.dataset;
-        let mut all = d.listed().map(|(_, column)| column);
+        let mut all = d.network.columns.iter();
         all.find(|c| c.name == name && d.made_by(&c.name).is_none())
     }
 
@@ -263,7 +264,9 @@ impl Controls<'_> {
             .height(300.0)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut conversion.to, None, "as it is");
-                for &how in Convert::choices(&column.values) {
+                let mut choices = Convert::choices(&column.values).to_vec();
+                choices.sort_by(|a, b| alphabetical(a.title(), b.title()));
+                for how in choices {
                     ui.selectable_value(&mut conversion.to, Some(how), how.title());
                 }
             });
@@ -387,15 +390,23 @@ mod tests {
     }
 
     #[test]
-    fn names_are_listed_first_and_kept_once() {
+    fn lists_are_alphabetical_and_names_kept_once() {
         let mut d = Dataset::load(&Source::Sample(Sample::default())).unwrap();
         let listed = |d: &Dataset| -> Vec<String> {
             let names = d.listed().map(|(_, c)| c.name.clone());
-            names.take(2).collect()
+            names.collect()
         };
-        assert_eq!(listed(&d), ["id", "int1"]);
+        let expected = "float1 float2 float3 id int1 int2 int3 string1 string2 string3 time_stamp";
+        assert_eq!(listed(&d).join(" "), expected);
         // As numbers, so they can go along an axis.
-        let (place, names) = d.listed().next().unwrap();
+        let id = |d: &Dataset| {
+            d.network
+                .columns
+                .iter()
+                .position(|c| c.name == "id")
+                .unwrap()
+        };
+        let (place, names) = (id(&d), &d.network.columns[id(&d)]);
         assert!(matches!(&names.values, Values::Number(n) if n[4] == Some(5.0)));
         assert_eq!(d.about().count(), d.network.columns.len() - 1);
         assert!(d.made_by("id").is_none());
@@ -425,7 +436,7 @@ mod tests {
         d.globe = Some(pair);
         assert!(d.place_on_globe() && d.missing_count() == 0);
         d.drop_columns(&["int1".to_string()]);
-        assert_eq!(d.listed().next().unwrap().0, place - 1);
+        assert_eq!(id(&d), place - 1);
     }
 
     #[test]
