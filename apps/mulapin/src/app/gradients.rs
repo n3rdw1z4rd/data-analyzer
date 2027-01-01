@@ -75,19 +75,72 @@ pub(super) fn editor(ui: &mut egui::Ui, gradient: &mut Gradient, ramp: &Ramp) {
     }
     response.on_hover_text(hint);
 
-    // Wide enough for both, and as wide as the bar.
-    ui.horizontal(|ui| {
-        ui.set_width(size.x);
-        ui.weak(show(ramp, 0.0));
-        let right = egui::Layout::right_to_left(egui::Align::Center);
-        ui.with_layout(right, |ui| ui.weak(show(ramp, 1.0)));
-    });
+    values(ui, bar, gradient, ramp);
     if ramp.has_missing {
         ui.weak("Nodes without a value are gray.");
     }
     if !gradient.is_usual() && ui.small_button("Reset colors").clicked() {
         *gradient = Gradient::default();
     }
+}
+
+/// The value under each point, and what the ends stand for where no point says so.
+fn values(ui: &mut egui::Ui, bar: egui::Rect, gradient: &Gradient, ramp: &Ramp) {
+    let (strong, weak) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
+    let points = gradient.points().iter().map(|p| (p.at, strong));
+    let mut labels: Vec<(f32, String, egui::Color32)> = points
+        .map(|(at, color)| (at, show(ramp, at), color))
+        .collect();
+    for end in [0.0, 1.0] {
+        let text = show(ramp, end);
+        if labels.iter().all(|(_, other, _)| *other != text) {
+            labels.push((end, text, weak));
+        }
+    }
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let room = bar.x_range().expand(POINT);
+    let texts: Vec<_> = labels
+        .into_iter()
+        .map(|(at, text, color)| {
+            let text = ui.painter().layout_no_wrap(text, font.clone(), color);
+            // Below the middle of its point, but never past the ends of the bar.
+            let most = (room.max - text.size().x).max(room.min);
+            let left = egui::lerp(bar.x_range(), at) - text.size().x / 2.0;
+            (left.clamp(room.min, most), text)
+        })
+        .collect();
+    let spans = texts
+        .iter()
+        .map(|(left, text)| (*left, left + text.size().x));
+    let lines = lines_for(&spans.collect::<Vec<_>>());
+    let height = ui.text_style_height(&egui::TextStyle::Body);
+    let count = lines.iter().max().map_or(0, |last| last + 1);
+    let size = egui::vec2(room.span(), height * count as f32);
+    let (area, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    for ((left, text), line) in texts.into_iter().zip(lines) {
+        let at = egui::pos2(left, area.top() + height * line as f32);
+        ui.painter().galley(at, text, strong);
+    }
+}
+
+/// Which line each text goes on, from where it starts and ends: the first one where it
+/// doesn't touch those before it.
+fn lines_for(spans: &[(f32, f32)]) -> Vec<usize> {
+    const GAP: f32 = 6.0;
+    let mut lines: Vec<Vec<(f32, f32)>> = Vec::new();
+    let place = |&(start, end): &(f32, f32)| {
+        let is_free = |line: &Vec<(f32, f32)>| {
+            let mut others = line.iter();
+            others.all(|&(a, b)| end + GAP <= a || b + GAP <= start)
+        };
+        let line = lines.iter().position(is_free).unwrap_or(lines.len());
+        if line == lines.len() {
+            lines.push(Vec::new());
+        }
+        lines[line].push((start, end));
+        line
+    };
+    spans.iter().map(place).collect()
 }
 
 /// Choosing a color. Returns it if it changed.
@@ -124,7 +177,12 @@ fn show(ramp: &Ramp, at: f32) -> String {
     let span = ramp.high - ramp.low;
     let value = ramp.low + span * f64::from(at);
     match ramp.is_time {
-        true => time::format(value as i64),
+        true => {
+            let text = time::format(value as i64);
+            // Over many months, the time of day says nothing.
+            let day = text.split(' ').next().filter(|_| span > 100.0 * 86_400.0);
+            day.map_or(text.clone(), str::to_string)
+        }
         false => axes::show(value, span / 100.0),
     }
 }
@@ -145,4 +203,22 @@ fn draw(painter: &egui::Painter, bar: egui::Rect, colors: &[[u8; 3]]) {
         }
     }
     painter.add(egui::Shape::mesh(mesh));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_that_would_touch_go_on_lines_of_their_own() {
+        // Three short ones side by side.
+        let short = [(0.0, 30.0), (130.0, 160.0), (260.0, 290.0)];
+        assert_eq!(lines_for(&short), [0, 0, 0]);
+        // Dates are long: the one in the middle goes below.
+        let long = [(0.0, 133.0), (80.0, 213.0), (157.0, 290.0)];
+        assert_eq!(lines_for(&long), [0, 1, 0]);
+        // All at one place.
+        assert_eq!(lines_for(&[(0.0, 30.0); 3]), [0, 1, 2]);
+        assert!(lines_for(&[]).is_empty());
+    }
 }

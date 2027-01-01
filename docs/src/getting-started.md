@@ -520,6 +520,7 @@ by a measurement such as a temperature if there is none.
 
 To change the colors of numbers and dates, use the bar in the tool:
 
+- **Under each point** is the value that gets its color. It follows along while you drag the point.
 - **Click the bar** to add a point there, up to 16.
 - **Drag a point** to move it, for example to give more colors to where most values are.
 - **Click a point** to choose its color, type its value, or remove it.
