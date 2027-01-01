@@ -1325,24 +1325,6 @@ impl Dataset {
         reach * self.stretch()[axis]
     }
 
-    /// The first node's random place along x, y or z: the one it has, or the one it would get
-    /// along axes.
-    pub fn random_example(&self, axis: usize) -> Option<f32> {
-        let is_random = match self.arrangement {
-            Arrangement::Scattered | Arrangement::Random => true,
-            Arrangement::Axes => self.along[axis] == Along::Random,
-            _ => false,
-        };
-        let count = self.places.len();
-        let place = if is_random {
-            self.places.first().map(|place| place[axis])
-        } else {
-            let first = place::at_random(count, axis as u64).next();
-            first.map(|at| at * self.half_size())
-        };
-        Some(place? * self.stretch()[axis])
-    }
-
     /// How far axes go either side of the middle: more for more nodes.
     fn half_size(&self) -> f32 {
         (0.35 * (self.network.names.len() as f32).sqrt()).clamp(15.0, 400.0)
@@ -2246,22 +2228,6 @@ mod tests {
         assert_eq!(ramp(by("when")), (0.0, 100.0, true, true));
         // 275 is 85 to the west.
         assert_eq!(ramp(by("lon")), (-85.0, 0.0, false, true));
-    }
-
-    #[test]
-    fn random_examples_are_the_first_nodes_place() {
-        let mut d = towns();
-        // What it would be is what it then is.
-        d.place_on_axes([Along::Flat; 3], d.places.clone());
-        d.spread = false;
-        let before = [0, 1, 2].map(|i| d.random_example(i).unwrap());
-        d.place_on_axes([Along::Random; 3], d.places.clone());
-        assert_eq!(before, [0, 1, 2].map(|i| d.positions[0][i]));
-        assert_eq!(before, [0, 1, 2].map(|i| d.random_example(i).unwrap()));
-        d.place_at_random();
-        let there = [0, 1, 2].map(|i| d.positions[0][i]);
-        assert_eq!(there, [0, 1, 2].map(|i| d.random_example(i).unwrap()));
-        assert!((0..3).all(|i| there[i].abs() <= d.random_reach(i)));
     }
 
     #[test]

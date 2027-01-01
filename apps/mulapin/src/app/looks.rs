@@ -729,12 +729,10 @@ fn axis_choice(
     let links = linkers::sources(d);
     let reach = d.random_reach(i);
     let decimals = if reach < 10.0 { 1 } else { 0 };
-    let random = d.random_example(i).map(|at| format!("{at:.2}"));
-    let random = random.unwrap_or_else(|| "random".into());
     let shown = match now {
         None => from.map(|(short, _)| short.clone()).unwrap_or_default(),
         Some(Along::Flat) => "flat".into(),
-        Some(Along::Random) => random.clone(),
+        Some(Along::Random) => "random".into(),
         Some(Along::Links) => links.clone(),
         Some(Along::Column { column, part, .. }) => title(column, part),
     };
@@ -754,7 +752,7 @@ fn axis_choice(
             }
             let widest = details::widest(&d.network.columns);
             let is_random = now == Some(Along::Random);
-            if details::line(ui, is_random, "random", Some(random.clone()), widest) {
+            if details::line(ui, is_random, "random", None, widest) {
                 picked = Some(Along::Random);
             }
             let by_links = now == Some(Along::Links);
@@ -785,11 +783,9 @@ fn axis_choice(
             }
         });
     let by_links = format!("Linked nodes pull together. Links come from: {links}");
-    let first = d.network.names.first().map_or("", String::as_str);
     let by_chance = format!(
-        "The random number of the first node, {}. Each node has its own, from {:.decimals$} to \
-         {reach:.decimals$}. They only spread nodes out, and mean nothing.",
-        details::shorten(first),
+        "Each node gets a number of its own, from {:.decimals$} to {reach:.decimals$}. They only \
+         spread nodes out, and mean nothing.",
         -reach
     );
     let hint = match now {

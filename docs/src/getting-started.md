@@ -640,8 +640,7 @@ In the node graph, choose **along axes** in the **Layout** tool. Each of x, y an
 - **links**: linked nodes pull together. Once chosen, it shows what the links were made from, like `int1 → id`
 - **flat**: every node is level
 - **random**: nodes are spread out, which means nothing but keeps them apart. The same nodes always go to the same
-  places. It shows the number that the first node got, just as columns show what's in the first row.
-  The more nodes, the further the numbers go, so that nodes stay about equally far apart.
+  places. The more nodes, the further out they go, so that they stay about equally far apart.
 - **any column**, with its values marked along a line
 
 The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
