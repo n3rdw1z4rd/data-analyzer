@@ -16,6 +16,8 @@ unsafe_code = "warn"
 missing_docs = "warn"
 
 [workspace.lints.clippy]
+# Crashes if the time to subtract turns out longer.
+unchecked_time_subtraction = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
