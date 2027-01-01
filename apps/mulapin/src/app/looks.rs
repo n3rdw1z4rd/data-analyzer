@@ -366,22 +366,7 @@ impl Controls<'_> {
                 looks.arrangement = Arrangement::Axes;
             }
         }
-        if looks.arrangement == Arrangement::Axes {
-            ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
-            return;
-        }
-        ui.horizontal(|ui| {
-            ui.label("Scale");
-            // Each direction has its own once they aren't locked.
-            let shown = if looks.scale.locked { 1 } else { 3 };
-            for (axis, name) in DIRECTIONS.into_iter().enumerate().take(shown) {
-                if shown > 1 {
-                    ui.weak(name);
-                }
-                scale_value(ui, &mut looks.scale, axis);
-            }
-        });
-        lock(ui, &mut looks.scale);
+        ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
     }
 
     /// Choosing the color and size of the nodes that come in.
@@ -610,20 +595,47 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
         });
 }
 
-/// Choosing what decides x, y and z.
+/// What x, y and z go by when they aren't chosen one by one, to begin with once one is. Also
+/// what to call that, if it takes all three together.
+fn together(d: &Dataset, arrangement: Arrangement) -> ([Along; 3], Option<&'static str>) {
+    let random = [Along::Random; 3];
+    match arrangement {
+        Arrangement::Axes => (d.along, None),
+        Arrangement::Links => ([Along::Links; 3], None),
+        Arrangement::Scattered | Arrangement::Random => (random, None),
+        Arrangement::Globe => (map_along(d).unwrap_or(random), Some("from globe")),
+        Arrangement::Folders => (random, Some("from folders")),
+        Arrangement::Orbits => (random, Some("from orbits")),
+    }
+}
+
+/// Choosing what decides x, y and z, and how far each is stretched. Choosing one of them
+/// puts nodes along axes, if they weren't yet.
 fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
+    let is_along = looks.arrangement == Arrangement::Axes;
+    let (mut along, word) = together(d, looks.arrangement);
+    if is_along {
+        along = [0, 1, 2].map(|i| d.read_along(&looks.along[i]));
+    }
+    let mut is_chosen = false;
     for (i, name) in DIRECTIONS.into_iter().enumerate() {
-        let mut along = d.read_along(&looks.along[i]);
-        ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i, &mut looks.scale));
-        looks.along[i] = d.write_along(along);
+        ui.horizontal(|ui| {
+            is_chosen |= axis_choice(ui, d, name, (&mut along[i], word), i, &mut looks.scale);
+        });
+    }
+    if is_along || is_chosen {
+        looks.arrangement = Arrangement::Axes;
+        looks.along = along.map(|a| d.write_along(a));
     }
     ui.horizontal(|ui| {
         lock(ui, &mut looks.scale);
-        ui.checkbox(&mut looks.spread, "separate overlapping nodes")
-            .on_hover_text(
-                "Moves nodes at exactly the same spot a little away from each other, so that \
-                 each can be seen",
-            );
+        if is_along {
+            ui.checkbox(&mut looks.spread, "separate overlapping nodes")
+                .on_hover_text(
+                    "Moves nodes at exactly the same spot a little away from each other, so \
+                     that each can be seen",
+                );
+        }
     });
 }
 
@@ -655,15 +667,17 @@ fn scale_value(ui: &mut egui::Ui, scale: &mut Scale, axis: usize) {
     }
 }
 
-/// A picker for what decides one axis.
+/// A picker for what decides one axis. If all three are decided together, it has a word for
+/// that. Returns whether something else was chosen.
 fn axis_choice(
     ui: &mut egui::Ui,
     d: &Dataset,
     name: &str,
-    choice: &mut Along,
+    (choice, word): (&mut Along, Option<&str>),
     i: usize,
     scale: &mut Scale,
-) {
+) -> bool {
+    let now = word.is_none().then_some(*choice);
     let title = |column: usize, part: Part| {
         let name = &d.network.columns[column].name;
         match part {
@@ -671,14 +685,15 @@ fn axis_choice(
             _ => format!("{name}: {}", part.word()),
         }
     };
-    let shown = match *choice {
-        Along::Flat => "flat".into(),
-        Along::Random => "random".into(),
-        Along::Links => "from links".into(),
-        Along::Column { column, part, .. } => title(column, part),
+    let shown = match now {
+        None => word.unwrap_or_default().into(),
+        Some(Along::Flat) => "flat".into(),
+        Some(Along::Random) => "random".into(),
+        Some(Along::Links) => "from links".into(),
+        Some(Along::Column { column, part, .. }) => title(column, part),
     };
     // Going by the column alone, since the scale has its own check tool.
-    let is_chosen = |c: usize, p: Part| matches!(*choice, Along::Column { column, part, .. } if (column, part) == (c, p));
+    let is_chosen = |c: usize, p: Part| matches!(now, Some(Along::Column { column, part, .. }) if (column, part) == (c, p));
     let mut picked = None;
     egui::ComboBox::new(("axis", i), name)
         .width(170.0)
@@ -686,13 +701,13 @@ fn axis_choice(
         .selected_text(shown)
         .show_ui(ui, |ui| {
             if ui
-                .selectable_label(*choice == Along::Flat, "flat")
+                .selectable_label(now == Some(Along::Flat), "flat")
                 .clicked()
             {
                 picked = Some(Along::Flat);
             }
             if ui
-                .selectable_label(*choice == Along::Random, "random")
+                .selectable_label(now == Some(Along::Random), "random")
                 .on_hover_text("Spreads nodes out. Where they are means nothing.")
                 .clicked()
             {
@@ -700,7 +715,7 @@ fn axis_choice(
             }
             if !d.draw_links.is_empty()
                 && ui
-                    .selectable_label(*choice == Along::Links, "from links")
+                    .selectable_label(now == Some(Along::Links), "from links")
                     .clicked()
             {
                 picked = Some(Along::Links);
@@ -730,15 +745,17 @@ fn axis_choice(
     if let Some(picked) = picked {
         *choice = picked;
     }
-    if *choice != Along::Flat {
+    if now.is_none() || *choice != Along::Flat {
         scale_value(ui, scale, i);
     }
-    if let Along::Column { column, log, .. } = choice
+    if now.is_some()
+        && let Along::Column { column, log, .. } = choice
         && matches!(d.network.columns[*column].values, Values::Number(_))
     {
         ui.checkbox(log, "log")
             .on_hover_text("Makes each power of ten equally long. Only shows values above 0.");
     }
+    picked.is_some_and(|picked| now != Some(picked))
 }
 
 #[cfg(test)]
