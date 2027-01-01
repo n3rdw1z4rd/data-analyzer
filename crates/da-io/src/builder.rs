@@ -208,6 +208,7 @@ impl Builder {
         Ok(Import {
             network: Network::new(graph, names, strengths, columns)?,
             problems: self.problems,
+            names_are: None,
             rows: None,
             tables: None,
             is_directed,

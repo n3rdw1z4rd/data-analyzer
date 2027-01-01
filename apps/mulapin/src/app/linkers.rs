@@ -86,6 +86,34 @@ pub(super) fn describe(linker: &Linker) -> String {
     }
 }
 
+/// What the links that are there were made from, such as `int1 → id`, for each tool.
+pub(super) fn sources(d: &Dataset) -> Vec<String> {
+    let used = d.parts.iter().filter(|part| !part.links.is_empty());
+    used.map(|part| source(&part.making.linker, &d.names_are))
+        .collect()
+}
+
+/// What one kind makes links from. `names_are` is the column with the names.
+fn source(linker: &Linker, names_are: &str) -> String {
+    match linker {
+        Linker::File => "links in the file".into(),
+        Linker::PointsTo(points) => {
+            let to = match points.to.as_str() {
+                "" => names_are,
+                to => to,
+            };
+            format!("{} → {to}", points.from)
+        }
+        Linker::Same(same) => {
+            let words: Vec<String> = same.details.iter().map(in_words).collect();
+            words.join(if same.all { " and " } else { " or " })
+        }
+        Linker::Imports => "imports".into(),
+        Linker::Code(language) => format!("{language} imports"),
+        Linker::Together => "commits".into(),
+    }
+}
+
 /// A detail and how near is near enough.
 fn in_words(detail: &Detail) -> String {
     let name = detail.column.as_deref().unwrap_or("place");
@@ -136,7 +164,10 @@ fn choices(d: &Dataset) -> Vec<(Option<String>, Field)> {
     let all = d.fields.iter().map(|f| (name_of(d, f), *f));
     let is_from_analysis =
         |name: &Option<String>| name.as_ref().is_some_and(|n| d.maker(n).is_some());
-    all.filter(|(name, _)| !is_from_analysis(name)).collect()
+    let mut all: Vec<_> = all.filter(|(name, _)| !is_from_analysis(name)).collect();
+    // The names first. Rust: this keeps the order of equals.
+    all.sort_by_key(|(name, _)| name.as_ref() != Some(&d.names_are));
+    all
 }
 
 impl Controls<'_> {
@@ -198,7 +229,11 @@ fn points_to(ui: &mut egui::Ui, d: &Dataset, points: &mut PointsTo) {
                             now.clear();
                         }
                     }
-                    for column in columns.iter().filter(|c| can_point(&c.values)) {
+                    for (_, column) in d.listed().filter(|(_, c)| can_point(&c.values)) {
+                        // That's the first choice already.
+                        if is_to && column.name == d.names_are {
+                            continue;
+                        }
                         // Links can't depend on what analyses found, which depends on links.
                         if d.maker(&column.name).is_some() {
                             continue;
@@ -213,8 +248,7 @@ fn points_to(ui: &mut egui::Ui, d: &Dataset, points: &mut PointsTo) {
         });
     };
     choose(ui, "Each", &mut points.from, "choose a column", false);
-    let names = d.view.get("names are").map_or("name", String::as_str);
-    choose(ui, "is the", &mut points.to, names, true);
+    choose(ui, "is the", &mut points.to, &d.names_are, true);
     ui.weak("of the row it belongs to");
 }
 
@@ -392,7 +426,6 @@ impl App {
         match d.arrangement {
             Arrangement::Links | Arrangement::Scattered if has_links => {
                 self.arrange_by_links(ctx);
-                self.fit();
             }
             Arrangement::Links => self.scatter(),
             Arrangement::Orbits if !d.has_orbits() => self.scatter(),
@@ -410,5 +443,36 @@ impl App {
         self.update_tools();
         self.gather_again();
         self.connect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_say_what_they_come_from() {
+        let to = |to: &str| {
+            let (from, to) = ("int1".into(), to.into());
+            source(&Linker::PointsTo(PointsTo { from, to }), "name")
+        };
+        assert_eq!(
+            (to("id").as_str(), to("").as_str()),
+            ("int1 → id", "int1 → name")
+        );
+        let detail = |column: &str| Detail {
+            column: Some(column.into()),
+            within: 0.0,
+        };
+        let details = vec![detail("kind"), detail("owner")];
+        let same = |all| {
+            let details = details.clone();
+            source(&Linker::Same(Same { details, all }), "name")
+        };
+        assert_eq!(
+            (same(true).as_str(), same(false).as_str()),
+            ("kind and owner", "kind or owner")
+        );
+        assert_eq!(source(&Linker::Code("Rust".into()), "name"), "Rust imports");
     }
 }

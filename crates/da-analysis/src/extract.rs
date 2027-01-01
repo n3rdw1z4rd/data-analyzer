@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use da_core::time::{self, DateOrder};
 use da_core::{Values, Words};
 
+use crate::place::is_on_earth;
+
 /// Most numbers that are read from one text.
 pub const MOST: usize = 8;
 
@@ -369,7 +371,7 @@ pub fn has_points(texts: &Words) -> bool {
         let start = text.trim_start().get(..5);
         let numbers = numbers(text);
         start.is_some_and(|s| s.eq_ignore_ascii_case("point"))
-            && matches!(numbers[..], [x, y] if x.abs() <= 180.0 && y.abs() <= 90.0)
+            && matches!(numbers[..], [x, y] if is_on_earth(y, x))
     };
     known.peek().is_some() && known.all(is_point)
 }

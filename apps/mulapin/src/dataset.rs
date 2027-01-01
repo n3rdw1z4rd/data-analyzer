@@ -10,6 +10,7 @@ use da_analysis::axes::{Axis, Part};
 use da_analysis::extract;
 use da_analysis::filter::{Appearance, ColorBy, Effect, Filter, Placed, Show, SizeBy, Step, Wire};
 use da_analysis::folders::{self, Folder};
+use da_analysis::gradient::Gradient;
 use da_analysis::linking::{Linker, Own, Part as LinkPart, PointsTo};
 use da_analysis::orbits;
 use da_analysis::place::{self, Places};
@@ -18,14 +19,16 @@ use da_core::generate::Planted;
 use da_core::history::LinkSpan;
 use da_core::repository::Repository;
 use da_core::sample::Sample;
-use da_core::{Network, Summary, Values};
+use da_core::{Column, Network, Summary, Values};
 use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
 
+use crate::app::looks::globe_in;
 use crate::app::older;
 use crate::app::values::{self, Extracted};
 use crate::color::Coloring;
+use crate::columns;
 use crate::comparison::Compared;
 use crate::dependencies::Layering;
 use crate::groups::Groups;
@@ -72,7 +75,6 @@ fn as_view(filter: &Filter) -> BTreeMap<String, String> {
     let yes = || "true".to_string();
     let view = [
         ("node graph", text),
-        ("node graph on", yes()),
         ("node graph has settings", yes()),
         ("node graph has tools", yes()),
         (HAS_LINKS, yes()),
@@ -113,6 +115,23 @@ pub enum Source {
     Kept(PathBuf, bool),
 }
 
+/// Where a project says what names are called, if that's not just "name".
+pub const NAMES_ARE: &str = "names are";
+
+/// Names as what's in a column: numbers if every one of them is written just like its number.
+fn as_values(names: &[String]) -> Values {
+    let number = |name: &String| {
+        let number: f64 = name.parse().ok()?;
+        (number.to_string() == *name).then_some(Some(number))
+    };
+    // Rust: collecting into an `Option` stops at the first name that isn't a number.
+    let numbers: Option<Vec<Option<f64>>> = names.iter().map(number).collect();
+    match numbers {
+        Some(numbers) => Values::Number(numbers),
+        None => Values::Text(names.iter().collect()),
+    }
+}
+
 /// The folder that's open, to be read once more.
 #[derive(Clone, Debug)]
 pub struct Again {
@@ -136,8 +155,10 @@ pub enum Arrangement {
     Globe,
     /// Columns along x, y and z.
     Axes,
-    /// Nothing: they're scattered at random.
+    /// Nothing, for lack of anything better: they're scattered at random.
     Scattered,
+    /// Nothing, because someone wants that. New links don't change it.
+    Random,
     /// The folders they're in, for files.
     Folders,
     /// Their orbits, for planets and the like.
@@ -185,6 +206,7 @@ impl Arrangement {
             Self::Globe => "globe",
             Self::Axes => "axes",
             Self::Scattered => "scattered",
+            Self::Random => "random",
             Self::Folders => "folders",
             Self::Orbits => "orbits",
         }
@@ -197,11 +219,21 @@ impl Arrangement {
             Self::Globe,
             Self::Axes,
             Self::Scattered,
+            Self::Random,
             Self::Folders,
             Self::Orbits,
         ];
         all.into_iter().find(|a| a.word() == word)
     }
+}
+
+/// A range without anything in it yet.
+const NOTHING: (f64, f64) = (f64::INFINITY, f64::NEG_INFINITY);
+
+/// A range that also has these numbers in it.
+fn range(numbers: &[Option<f64>], known: (f64, f64)) -> (f64, f64) {
+    let numbers = numbers.iter().flatten();
+    numbers.fold(known, |(low, high), &n| (low.min(n), high.max(n)))
 }
 
 /// How large a node is by its links.
@@ -292,10 +324,15 @@ pub struct Dataset {
     pub absent: Vec<bool>,
     /// What each column holds.
     pub summaries: Vec<Summary>,
+    /// What the nodes' names are called, such as "id". There's a column of that name with
+    /// them in it, so that everything that goes by a column can go by them too.
+    pub names_are: String,
     /// The details nodes can have in common.
     pub fields: Vec<Field>,
     /// The columns with latitude and longitude, if any.
     pub coordinates: Option<(usize, usize)>,
+    /// The columns with longitude and latitude that someone chose for a globe instead.
+    pub globe: Option<[String; 2]>,
     /// The communities that were found, if any.
     pub groups: Option<Groups>,
     /// The key nodes that were found, if any.
@@ -363,6 +400,7 @@ impl Dataset {
                 let made = planted.generate()?;
                 let positions = made.positions.clone();
                 let mut dataset = Self::new("Random Network".into(), made.into(), positions);
+                dataset.add_names("name");
                 dataset.link_by_tools();
                 Ok(dataset)
             }
@@ -405,7 +443,10 @@ impl Dataset {
             }
             Source::Git(path, choice) => {
                 let import = da_io::versions::from_git(path, choice.clone())?;
-                Self::with_history(title_of(path), import, None)
+                let mut dataset = Self::with_history(title_of(path), import, None)?;
+                // It's the Git tool that says what was read.
+                dataset.in_git = Some(path.clone());
+                Ok(dataset)
             }
             Source::Kept(path, is_unsaved) => {
                 let mut dataset = Self::load(&Source::File(path.clone()))?;
@@ -435,11 +476,14 @@ impl Dataset {
     /// Bring back how things were being looked at, as `view` says.
     fn restore(&mut self) {
         let view = std::mem::take(&mut self.view);
+        self.add_names(view.get(NAMES_ARE).map_or("name", String::as_str));
         self.set_hide_unlinked(view.get("hide unlinked").is_some_and(|v| v == "true"));
         self.extracted = values::restore(self, &view);
         self.restore_point_columns();
         // Everything after this can go by the links.
         self.scale = Scale::read(&view).unwrap_or_default();
+        self.globe = globe_in(&view);
+        self.spread = view.get("spread").is_none_or(|v| v != "false");
         self.view = view;
         self.link_by_tools();
         let view = std::mem::take(&mut self.view);
@@ -449,7 +493,6 @@ impl Dataset {
                 self.place_on_globe();
             }
             Some("axes") => {
-                self.spread = view.get("spread").is_none_or(|v| v != "false");
                 let along = ["axis x", "axis y", "axis z"].map(|name| {
                     let text = view.get(name).map_or("flat", String::as_str);
                     self.read_along(text)
@@ -462,8 +505,10 @@ impl Dataset {
                 self.place_on_orbits();
             }
             other => {
-                if other == Some("scattered") {
-                    self.arrangement = Arrangement::Scattered;
+                match other {
+                    Some("scattered") => self.arrangement = Arrangement::Scattered,
+                    Some("random") => self.arrangement = Arrangement::Random,
+                    _ => {}
                 }
                 // Measured again, without the hidden ones.
                 self.move_to(self.places.clone());
@@ -495,6 +540,7 @@ impl Dataset {
                 dataset.needs_layout = true;
             }
             Some("links" | "scattered") => dataset.scatter(),
+            Some("random") => dataset.place_at_random(),
             _ => {}
         }
         dataset.title.clone_from(&again.title);
@@ -509,21 +555,23 @@ impl Dataset {
         let network = sample.generate()?;
         let positions = vec![[0.0; 4]; network.names.len()];
         let mut dataset = Self::new("Sample".into(), network, positions);
+        dataset.add_names("id");
         let along = ["float1", "float2", "float3"]
             .map(|name| dataset.read_along(&format!("column||even|{name}")));
         dataset.place_on_axes(along, dataset.places.clone());
         dataset.view = as_view(&tools_with_axes());
-        for (name, value) in [("names are", "id"), ("color by", "string1")] {
-            dataset.view.insert(name.into(), value.into());
-        }
+        dataset.view.insert("color by".into(), "string1".into());
         Ok(dataset)
     }
 
     /// The Sun and what goes around it. Every body is linked to what it orbits.
     fn solar_system() -> Result<Self, String> {
-        let network = da_io::read_rows(SOLAR_SYSTEM, b',')?.network;
+        let da_io::Import {
+            network, names_are, ..
+        } = da_io::read_rows(SOLAR_SYSTEM, b',')?;
         let positions = vec![[0.0; 4]; network.names.len()];
         let mut dataset = Self::new("Solar System".into(), network, positions);
+        dataset.add_names(names_are.as_deref().unwrap_or("name"));
         // The tool that makes the links, right after the start.
         let mut filter = Filter::usual();
         filter.insert_first(Step::Link(Linker::PointsTo(PointsTo {
@@ -566,6 +614,7 @@ impl Dataset {
             tables: import.tables,
             ..Self::new(title_of(path), import.network, positions)
         };
+        dataset.add_names(import.names_are.as_deref().unwrap_or("name"));
         dataset.set_undirected(!import.is_directed);
         dataset.link_by_tools();
         let is_placed = dataset.place_on_globe();
@@ -604,6 +653,7 @@ impl Dataset {
             history,
             problems,
             is_directed: true,
+            names_are: None,
         };
         let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
         let mut dataset = Self::with_history(title_of(&path), import, Some(found.repository))?;
@@ -664,6 +714,7 @@ impl Dataset {
             history,
             problems,
             is_directed,
+            names_are,
         } = import;
         let network = history.at(history.versions.len() - 1);
         let positions = vec![[0.0; 4]; network.names.len()];
@@ -671,6 +722,7 @@ impl Dataset {
         dataset.problems = problems;
         dataset.set_undirected(!is_directed);
         dataset.set_versions(history, None);
+        dataset.add_names(names_are.as_deref().unwrap_or("name"));
         // Before the links, since files get other tools for those.
         if let Some(repository) = repository {
             dataset.set_files(repository);
@@ -804,7 +856,10 @@ impl Dataset {
             Arrangement::Orbits => {
                 self.place_on_orbits();
             }
-            Arrangement::Links | Arrangement::Scattered | Arrangement::Folders => {}
+            Arrangement::Links
+            | Arrangement::Scattered
+            | Arrangement::Random
+            | Arrangement::Folders => {}
         }
         if let Some(files) = &mut self.files {
             files.count(&self.absent);
@@ -826,8 +881,8 @@ impl Dataset {
 
     /// The colors that a tool asks for. `None` if it leaves them alone, or goes by something
     /// that isn't there.
-    pub fn coloring_by(&self, by: &ColorBy) -> Option<Coloring> {
-        match by {
+    pub fn coloring_by(&self, look: &Appearance) -> Option<Coloring> {
+        match &look.color {
             ColorBy::Same => None,
             ColorBy::Nothing => Some(Coloring::new(&self.network, None)),
             ColorBy::Change => self.compared().map(Coloring::by_change),
@@ -835,8 +890,60 @@ impl Dataset {
             ColorBy::Column(name) => {
                 let mut columns = self.network.columns.iter();
                 let column = columns.position(|c| c.name == *name)?;
-                Some(self.coloring(Some(column)))
+                let kind = &self.network.columns[column].values;
+                if !matches!(kind, Values::Text(_)) {
+                    return Some(self.coloring_by_numbers(column, &look.gradient));
+                }
+                let mut coloring = self.coloring(Some(column));
+                if let Some(chosen) = look.chosen.get(name) {
+                    coloring.choose(chosen);
+                }
+                Some(coloring)
             }
+            ColorBy::Links => {
+                let nodes = 0..self.network.graph.node_count();
+                let links = nodes.map(|n| Some(self.network.degree(n) as f64));
+                let links: Vec<_> = links.collect();
+                let range = range(&links, NOTHING);
+                let gradient = &look.gradient;
+                Some(Coloring::by_numbers(None, &links, range, false, gradient))
+            }
+        }
+    }
+
+    /// Colors by a column of numbers or dates. With versions they stand for the same in
+    /// each.
+    fn coloring_by_numbers(&self, column: usize, gradient: &Gradient) -> Coloring {
+        let numbers = |network: &Network| self.numbers(&network.columns[column].values, column);
+        let now = numbers(&self.network);
+        let mut ends = range(&now, NOTHING);
+        if let Some(v) = &self.versions
+            && column < v.whole.columns.len()
+        {
+            ends = range(&numbers(&v.whole), ends);
+        }
+        let is_time = matches!(self.network.columns[column].values, Values::Time(_));
+        Coloring::by_numbers(Some(column), &now, ends, is_time, gradient)
+    }
+
+    /// The numbers in a column, with dates in seconds. Coordinates only if they're real:
+    /// typos like a latitude of 5,000 would squash the rest.
+    fn numbers(&self, values: &Values, column: usize) -> Vec<Option<f64>> {
+        let numbers = match values {
+            Values::Number(numbers) => numbers,
+            Values::Time(times) => return times.iter().map(|t| t.map(|t| t as f64)).collect(),
+            Values::Text(_) => return vec![None; self.network.names.len()],
+        };
+        match self.coordinates {
+            Some((lat, _)) if lat == column => {
+                let real = numbers.iter().map(|d| d.filter(|d| d.abs() <= 90.0));
+                real.collect()
+            }
+            Some((_, lon)) if lon == column => place::for_map(numbers),
+            _ => numbers
+                .iter()
+                .map(|n| n.filter(|n| n.is_finite()))
+                .collect(),
         }
     }
 
@@ -894,7 +1001,9 @@ impl Dataset {
             effect: Effect::default(),
             fields: alike::fields(&network, &summaries),
             summaries,
+            names_are: String::new(),
             coordinates: network.coordinates(),
+            globe: None,
             arrangement: Arrangement::Links,
             groups: None,
             keys: None,
@@ -931,6 +1040,40 @@ impl Dataset {
         };
         dataset.move_to(positions);
         dataset
+    }
+
+    /// Have a column with the names, called `title` unless there's another of that name.
+    /// Projects have one already, except older ones.
+    fn add_names(&mut self, title: &str) {
+        let names = as_values(&self.network.names);
+        let mut columns = self.network.columns.iter();
+        if let Some(column) = columns.find(|c| c.values == names) {
+            self.names_are.clone_from(&column.name);
+            return;
+        }
+        let is_free = |name: &&str| self.network.columns.iter().all(|c| c.name != **name);
+        // Something else in the data may be called that, such as a "name" beside an "id".
+        let title = [title, "id", "node"].into_iter().find(is_free);
+        let title = title.unwrap_or("node name");
+        self.summaries.push(names.summary());
+        let network = Arc::make_mut(&mut self.network);
+        let [place] = columns::put(network, None, [title], [names]);
+        self.names_are.clone_from(&network.columns[place].name);
+        self.fields = alike::fields(&self.network, &self.summaries);
+    }
+
+    /// Every column with its place, in the order to list them in: the names go first.
+    pub fn listed(&self) -> impl Iterator<Item = (usize, &Column)> {
+        let all = || self.network.columns.iter().enumerate();
+        let is_names = |c: &Column| c.name == self.names_are;
+        let first = all().filter(move |(_, c)| is_names(c));
+        first.chain(all().filter(move |(_, c)| !is_names(c)))
+    }
+
+    /// The columns that say something about a node besides its name.
+    pub fn about(&self) -> impl Iterator<Item = &Column> {
+        let columns = self.network.columns.iter();
+        columns.filter(|c| c.name != self.names_are)
     }
 
     /// Give the same nodes other links. They stay where they are.
@@ -1008,16 +1151,47 @@ impl Dataset {
 
     /// Scatter the nodes at random, for lack of anything better.
     pub fn scatter(&mut self) {
+        self.place_at_random();
         self.arrangement = Arrangement::Scattered;
+    }
+
+    /// Scatter the nodes at random because someone wants that.
+    pub fn place_at_random(&mut self) {
+        self.arrangement = Arrangement::Random;
         self.along = [Along::Flat; 3];
         self.set_missing(vec![false; self.positions.len()]);
-        self.move_to(place::in_ball(self.positions.len(), 1));
+        self.move_to(place::in_ball(self.positions.len(), 1, self.spread));
+    }
+
+    /// The columns with latitude and longitude that a globe goes by: those someone chose, if
+    /// they're there.
+    pub fn globe_columns(&self) -> Option<(usize, usize)> {
+        let chosen = self.globe.as_ref().and_then(|g| self.numbers_named(g));
+        chosen.map(|[lon, lat]| (lat, lon)).or(self.coordinates)
+    }
+
+    /// What those are called, longitude first.
+    pub fn globe_names(&self) -> Option<[String; 2]> {
+        let name = |column: usize| self.network.columns[column].name.clone();
+        self.globe_columns()
+            .map(|(lat, lon)| [name(lon), name(lat)])
+    }
+
+    /// The columns with these names, if both are there and have numbers.
+    pub fn numbers_named(&self, names: &[String; 2]) -> Option<[usize; 2]> {
+        let columns = &self.network.columns;
+        let find = |name: &String| {
+            let is_it = |c: &Column| c.name == *name && matches!(c.values, Values::Number(_));
+            columns.iter().position(is_it)
+        };
+        let [a, b] = names;
+        Some([find(a)?, find(b)?])
     }
 
     /// Put the nodes on a globe by their coordinates, hiding any without.
     /// Returns whether there are coordinates to go by.
     pub fn place_on_globe(&mut self) -> bool {
-        let Some((lat, lon)) = self.coordinates else {
+        let Some((lat, lon)) = self.globe_columns() else {
             return false;
         };
         let columns = &self.network.columns;
@@ -1026,7 +1200,7 @@ impl Dataset {
         else {
             return false;
         };
-        let places = place::on_globe(lat, lon);
+        let places = place::on_globe(lat, lon, self.spread);
         self.arrangement = Arrangement::Globe;
         self.set_missing(places.missing);
         self.move_to(places.at);
@@ -1116,17 +1290,11 @@ impl Dataset {
             return None;
         };
         let values = &self.network.columns[column].values;
-        let limit = match self.coordinates {
-            Some((lat, _)) if lat == column => 90.0,
-            Some((_, lon)) if lon == column => 180.0,
-            _ => return Some(Axis::new(values, part, log)),
-        };
-        let Values::Number(degrees) = values else {
-            return None;
-        };
-        // Typos like a latitude of 5,000 would squash the rest.
-        let real = degrees.iter().map(|d| d.filter(|d| d.abs() <= limit));
-        Some(Axis::new(&Values::Number(real.collect()), part, log))
+        if !matches!(self.coordinates, Some((a, b)) if column == a || column == b) {
+            return Some(Axis::new(values, part, log));
+        }
+        let real = Values::Number(self.numbers(values, column));
+        Some(Axis::new(&real, part, log))
     }
 
     fn title_along(&self, along: Along) -> String {
@@ -1178,6 +1346,15 @@ impl Dataset {
         places.at
     }
 
+    /// How far nodes at random go either side of the middle, along x, y or z.
+    pub fn random_reach(&self, axis: usize) -> f32 {
+        let reach = match self.arrangement {
+            Arrangement::Axes => self.half_size(),
+            _ => place::ball_radius(self.network.names.len()),
+        };
+        reach * self.stretch()[axis]
+    }
+
     /// How far axes go either side of the middle: more for more nodes.
     fn half_size(&self) -> f32 {
         (0.35 * (self.network.names.len() as f32).sqrt()).clamp(15.0, 400.0)
@@ -1185,7 +1362,18 @@ impl Dataset {
 
     /// How far places are stretched in each direction.
     pub fn stretch(&self) -> Vec3 {
-        self.scale.stretch(self.arrangement)
+        self.scale.stretch()
+    }
+
+    /// Whether a node is on the far side of the globe. There's no ground to hide it.
+    pub fn is_behind_globe(&self, node: u32, eye: Vec3) -> bool {
+        if self.arrangement != Arrangement::Globe {
+            return false;
+        }
+        // Without the stretching it's round again, and what's in front stays in front.
+        let stretch = self.stretch();
+        let (place, eye) = (self.place(node) / stretch, eye / stretch);
+        place.dot(eye) < place.length_squared()
     }
 
     /// How far a column's axis goes either side of the middle, as it's drawn.
@@ -1532,6 +1720,34 @@ mod tests {
         let d = Dataset::load(&Source::Table(path.clone(), links)).unwrap();
         assert!(d.needs_layout && d.arrangement == Arrangement::Links);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_globe_can_go_by_other_columns() {
+        let mut d = towns();
+        let names = |a: &str, b: &str| Some([a.to_string(), b.to_string()]);
+        assert_eq!(d.globe_names(), names("lon", "lat"));
+        let usual = d.positions.clone();
+        d.globe = names("size", "lat");
+        assert!(d.place_on_globe() && d.positions != usual);
+        assert_eq!(d.globe_names(), names("size", "lat"));
+        // The last has no size.
+        assert_eq!(d.missing, [false, false, false, true]);
+        // Words are no good, and neither is a column that isn't there.
+        for other in ["kind", "none"] {
+            d.globe = names(other, "lat");
+            assert_eq!(d.globe_names(), names("lon", "lat"));
+        }
+        // Projects keep it.
+        let view = [
+            ("arrangement", "globe"),
+            ("globe longitude", "size"),
+            ("globe latitude", "lat"),
+        ];
+        d.view = view.map(|(a, b)| (a.into(), b.into())).into();
+        d.restore();
+        assert_eq!(d.globe_names(), names("size", "lat"));
+        assert_eq!(d.missing, [false, false, false, true]);
     }
 
     /// Four towns; the last has no size.
@@ -2033,6 +2249,43 @@ mod tests {
             let status = git.arg("-C").arg(folder).args(line).status();
             assert!(status.unwrap().success());
         }
+    }
+
+    #[test]
+    fn colors_go_by_any_detail() {
+        use da_core::{Column, Graph};
+        let column = |name: &str, values| Column {
+            name: name.into(),
+            values,
+        };
+        let numbers = |v: [f64; 4]| Values::Number(v.map(Some).to_vec());
+        let columns = vec![
+            column("lat", numbers([1.0, 2.0, 3.0, 4.0])),
+            column("lon", numbers([-10.0, 275.0, 0.0, 999.0])),
+            column(
+                "when",
+                Values::Time(vec![Some(0), None, Some(50), Some(100)]),
+            ),
+        ];
+        let graph = Graph::new(4, vec![[0, 1], [0, 2]]).unwrap();
+        let names = (0..4).map(|i| i.to_string()).collect();
+        let network = Network::new(graph, names, vec![1.0; 2], columns).unwrap();
+        let mut d = Dataset::new("x".into(), network, vec![[0.0; 4]; 4]);
+        // One in four isn't real, which is too many to guess that it's a place.
+        d.coordinates = Some((0, 1));
+        let ramp = |color| {
+            let look = Appearance {
+                color,
+                ..Appearance::default()
+            };
+            let ramp = d.coloring_by(&look).unwrap().ramp.unwrap();
+            (ramp.low, ramp.high, ramp.is_time, ramp.has_missing)
+        };
+        assert_eq!(ramp(ColorBy::Links), (0.0, 2.0, false, false));
+        let by = |name: &str| ColorBy::Column(name.into());
+        assert_eq!(ramp(by("when")), (0.0, 100.0, true, true));
+        // 275 is 85 to the west.
+        assert_eq!(ramp(by("lon")), (-85.0, 0.0, false, true));
     }
 
     #[test]

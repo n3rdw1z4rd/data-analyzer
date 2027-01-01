@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use da_core::Pcg32;
 use da_core::hash::purpose;
+use da_core::network::LONGITUDES;
 
 const BALL: u64 = purpose("place in a ball");
 const LINE: u64 = purpose("place along a line");
@@ -22,8 +23,8 @@ pub struct Places {
 }
 
 /// Put nodes on a globe by latitude and longitude, in degrees. North is up (y),
-/// and 0°, 0° faces +z. Those at the same spot form a small ball around it.
-pub fn on_globe(latitude: &[Option<f64>], longitude: &[Option<f64>]) -> Places {
+/// and 0°, 0° faces +z. With `apart`, those at the same spot form a small ball around it.
+pub fn on_globe(latitude: &[Option<f64>], longitude: &[Option<f64>], apart: bool) -> Places {
     // Bigger with more nodes, so they stay about equally far apart.
     let radius = (0.35 * (latitude.len() as f32).sqrt()).clamp(30.0, 400.0);
     let mut crowd: HashMap<[u64; 2], u32> = HashMap::new();
@@ -38,7 +39,7 @@ pub fn on_globe(latitude: &[Option<f64>], longitude: &[Option<f64>]) -> Places {
         };
         let already = crowd.entry([lat.to_bits(), lon.to_bits()]).or_default();
         let [x, y, z] = in_crowd(*already);
-        *already += 1;
+        *already += u32::from(apart);
         let (lat, lon) = (lat.to_radians() as f32, lon.to_radians() as f32);
         at.push([
             radius * lat.cos() * lon.sin() + x,
@@ -52,7 +53,21 @@ pub fn on_globe(latitude: &[Option<f64>], longitude: &[Option<f64>]) -> Places {
 
 /// Whether these are real coordinates.
 pub fn is_on_earth(latitude: f64, longitude: f64) -> bool {
-    latitude.abs() <= 90.0 && longitude.abs() <= 180.0
+    latitude.abs() <= 90.0 && LONGITUDES.contains(&longitude)
+}
+
+/// Longitudes for a flat map. Those that aren't real become unknown. If some are west of 0,
+/// the map goes from -180 to 180, and otherwise as far as 360.
+pub fn for_map(longitude: &[Option<f64>]) -> Vec<Option<f64>> {
+    let real = longitude
+        .iter()
+        .map(|d| d.filter(|d| LONGITUDES.contains(d)));
+    let mut real: Vec<Option<f64>> = real.collect();
+    if real.iter().flatten().any(|&d| d < 0.0) {
+        let east = real.iter_mut().flatten().filter(|d| **d > 180.0);
+        east.for_each(|d| *d -= 360.0);
+    }
+    real
 }
 
 /// Where the nth node at one spot goes, relative to the first: a ball that grows
@@ -87,10 +102,10 @@ pub fn at_random(count: usize, seed: u64) -> impl Iterator<Item = f32> {
     (0..count).map(move |_| rng.next_f32() * 2.0 - 1.0)
 }
 
-/// Scatter nodes through a ball at random, for when nothing says where they go.
-pub fn in_ball(count: usize, seed: u64) -> Vec<[f32; 4]> {
-    // The same scale as a layout: 100,000 nodes in a radius of 100.
-    let radius = 100.0 * (count as f32 / 100_000.0).cbrt();
+/// Scatter nodes through a ball at random, for when nothing says where they go. With `apart`,
+/// none is right on top of another.
+pub fn in_ball(count: usize, seed: u64, apart: bool) -> Vec<[f32; 4]> {
+    let radius = ball_radius(count);
     let mut rng = Pcg32::keyed(seed, BALL, &[]);
     let mut point = || loop {
         let p: [f32; 3] = std::array::from_fn(|_| rng.next_f32() * 2.0 - 1.0);
@@ -99,12 +114,105 @@ pub fn in_ball(count: usize, seed: u64) -> Vec<[f32; 4]> {
             return [p[0] * radius, p[1] * radius, p[2] * radius, 0.0];
         }
     };
-    (0..count).map(|_| point()).collect()
+    if !apart {
+        return (0..count).map(|_| point()).collect();
+    }
+    let mut taken = Taken::new(radius, count);
+    let mut place = || {
+        // There's room for at least every other try, so this hardly ever gives up.
+        let mut p = point();
+        for _ in 0..TRIES {
+            if taken.is_free(p) {
+                break;
+            }
+            p = point();
+        }
+        taken.add(p);
+        p
+    };
+    (0..count).map(|_| place()).collect()
+}
+
+/// How far from the middle [`in_ball`] puts this many nodes at most.
+pub fn ball_radius(count: usize) -> f32 {
+    // The same scale as a layout: 100,000 nodes in a radius of 100.
+    100.0 * (count as f32 / 100_000.0).cbrt()
+}
+
+/// Nodes at random are at least this far apart, if they should be.
+const APART: f32 = 1.7;
+/// How often to look for another place for a node.
+const TRIES: usize = 40;
+
+/// Which places are taken, in cells so that only those nearby have to be compared.
+struct Taken {
+    radius: f32,
+    /// How many cells there are in each direction.
+    side: usize,
+    cells: Vec<Vec<[f32; 3]>>,
+}
+
+impl Taken {
+    /// How large each cell is.
+    const CELL: f32 = 2.0 * APART;
+
+    fn new(radius: f32, count: usize) -> Self {
+        let side = if count == 0 {
+            0
+        } else {
+            (2.0 * radius / Self::CELL) as usize + 1
+        };
+        Self {
+            radius,
+            side,
+            cells: vec![Vec::new(); side.pow(3)],
+        }
+    }
+
+    /// The cells from `p` less `by` to `p` plus `by`, in one direction.
+    fn range(&self, p: f32, by: f32) -> std::ops::RangeInclusive<usize> {
+        // Rust: a negative number becomes 0 when it's turned into a `usize`.
+        let cell = |p: f32| (((p + self.radius) / Self::CELL) as usize).min(self.side - 1);
+        cell(p - by)..=cell(p + by)
+    }
+
+    fn cell(&self, [x, y, z]: [usize; 3]) -> usize {
+        (x * self.side + y) * self.side + z
+    }
+
+    fn is_free(&self, [x, y, z, _]: [f32; 4]) -> bool {
+        let is_far = |o: &[f32; 3]| {
+            (o[0] - x).powi(2) + (o[1] - y).powi(2) + (o[2] - z).powi(2) >= APART * APART
+        };
+        self.range(x, APART).all(|i| {
+            self.range(y, APART).all(|j| {
+                let mut row = self.range(z, APART);
+                row.all(|k| self.cells[self.cell([i, j, k])].iter().all(is_far))
+            })
+        })
+    }
+
+    fn add(&mut self, [x, y, z, _]: [f32; 4]) {
+        let at = [x, y, z].map(|p| *self.range(p, 0.0).start());
+        let cell = self.cell(at);
+        self.cells[cell].push([x, y, z]);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn longitudes_go_either_way_around() {
+        let globe = |lon| on_globe(&[Some(10.0)], &[Some(lon)], true).at[0];
+        let (west, east) = (globe(-85.0), globe(275.0));
+        assert!((0..3).all(|i| (west[i] - east[i]).abs() < 1e-3));
+        assert!(is_on_earth(0.0, 360.0) && !is_on_earth(0.0, 361.0) && !is_on_earth(0.0, -181.0));
+        let map = |all: &[f64]| for_map(&all.iter().copied().map(Some).collect::<Vec<_>>());
+        assert_eq!(map(&[0.0, 275.0, 999.0]), [Some(0.0), Some(275.0), None]);
+        assert_eq!(map(&[-10.0, 275.0]), [Some(-10.0), Some(-85.0)]);
+    }
 
     #[test]
     fn places_at_random_fill_the_line() {
@@ -128,7 +236,7 @@ mod tests {
     fn north_is_up_and_east_is_right() {
         let lat = [0.0, 90.0, 0.0, 0.0].map(Some);
         let lon = [0.0, 0.0, 90.0, 180.0].map(Some);
-        let places = on_globe(&lat, &lon);
+        let places = on_globe(&lat, &lon, true);
         let expected = [[0, 0, 30], [0, 30, 0], [30, 0, 0], [0, 0, -30]];
         for (place, expected) in places.at.iter().zip(expected) {
             for i in 0..3 {
@@ -141,28 +249,49 @@ mod tests {
     fn impossible_places_are_missing() {
         let lat = [Some(91.0), None, Some(5.0), Some(5.0)];
         let lon = [Some(0.0), Some(0.0), Some(-181.0), Some(-180.0)];
-        assert_eq!(on_globe(&lat, &lon).missing, [true, true, true, false]);
+        assert_eq!(
+            on_globe(&lat, &lon, true).missing,
+            [true, true, true, false]
+        );
     }
 
     #[test]
     fn nodes_at_one_spot_spread_a_little() {
-        let places = on_globe(&[Some(47.6); 500], &[Some(-122.3); 500]).at;
+        let places = on_globe(&[Some(47.6); 500], &[Some(-122.3); 500], true).at;
         let distance =
             |a: [f32; 4], b: [f32; 4]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
         for (i, a) in places.iter().enumerate() {
             assert!(distance(*a, places[0]) < 1.7);
             assert!(places[..i].iter().all(|b| distance(*a, *b) > 0.02), "{i}");
         }
+        // Or not at all.
+        let exact = on_globe(&[Some(47.6); 3], &[Some(-122.3); 3], false).at;
+        assert!(exact.iter().all(|p| *p == exact[0]));
+    }
+
+    #[test]
+    fn places_at_random_can_keep_apart() {
+        let closest = |places: &[[f32; 4]]| {
+            let pairs = (0..places.len()).flat_map(|i| (0..i).map(move |j| (i, j)));
+            let away = |(i, j): (usize, usize)| {
+                let d = (0..3).map(|k| (places[i][k] - places[j][k]).powi(2));
+                d.sum::<f32>().sqrt()
+            };
+            pairs.map(away).fold(f32::MAX, f32::min)
+        };
+        let apart = in_ball(3_000, 1, true);
+        assert!(closest(&apart) >= APART && apart == in_ball(3_000, 1, true));
+        assert!(closest(&in_ball(3_000, 1, false)) < APART / 2.0);
     }
 
     #[test]
     fn a_ball_is_filled_evenly_and_repeatably() {
-        let places = in_ball(100_000, 1);
-        assert!(places == in_ball(100_000, 1));
+        let places = in_ball(100_000, 1, false);
+        assert!(places == in_ball(100_000, 1, false));
         let length = |p: &[f32; 4]| p.iter().map(|v| v * v).sum::<f32>().sqrt();
         assert!(places.iter().all(|p| length(p) <= 100.0));
         let inner = places.iter().filter(|p| length(p) < 50.0).count();
         assert!((11_500..13_500).contains(&inner), "an eighth, not {inner}");
-        assert!(in_ball(0, 1).is_empty());
+        assert!(in_ball(0, 1, true).is_empty());
     }
 }

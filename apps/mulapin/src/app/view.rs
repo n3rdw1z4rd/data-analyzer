@@ -119,7 +119,25 @@ impl App {
                     .hover_pos()
                     .filter(|_| !response.dragged() && ctx.input(|i| i.modifiers.shift));
                 let lit = pointer.and_then(|p| self.axis_near(p, rect));
-                self.draw_axes(&painter, rect, lit);
+                if self.tools.is_empty {
+                    let hint = match self.tools.is_end_off() {
+                        true => "Nothing to see: Data or Result is switched off in the node graph",
+                        false => {
+                            "Nothing to see: lead a wire from Data to Result in the node graph"
+                        }
+                    };
+                    let color = ui.visuals().weak_text_color();
+                    let font = egui::TextStyle::Body.resolve(ui.style());
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        hint,
+                        font,
+                        color,
+                    );
+                } else {
+                    self.draw_axes(&painter, rect, lit);
+                }
                 self.draw_pins(&painter, rect);
                 self.look(&ctx, input);
                 (self.sight.folders, self.sight.names) = self.names(&painter, rect);
@@ -269,14 +287,11 @@ impl App {
         {
             let size = Vec2::from(size.map(|v| v as f32));
             let eye = camera.eye();
-            let is_globe = d.arrangement == Arrangement::Globe;
             let is_seen = |&(node, share): &(u32, f32)| {
                 let Some((at, scale)) = camera.to_screen(d.place(node), size) else {
                     return false;
                 };
-                // There's no ground on the globe to hide its far side.
-                let place = d.place(node);
-                if is_globe && place.dot(eye) < place.length_squared() {
+                if d.is_behind_globe(node, eye) {
                     return false;
                 }
                 let radius = d.radii[node as usize] * node_scale * scale;
@@ -410,7 +425,7 @@ impl App {
                 painter.circle_stroke(center, radius.max(4.0) + 1.5, ring);
             }
             let mut text = d.network.names[n as usize].clone();
-            for column in d.network.columns.iter().take(MAX_DETAILS) {
+            for column in d.about().take(MAX_DETAILS) {
                 let value = column.values.show(n);
                 if !value.is_empty() {
                     let short: String = value.chars().take(MAX_DETAIL).collect();

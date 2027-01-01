@@ -23,6 +23,7 @@ pub mod communities;
 pub mod extract;
 pub mod filter;
 pub mod folders;
+pub mod gradient;
 pub mod keys;
 pub mod layers;
 pub mod layout;

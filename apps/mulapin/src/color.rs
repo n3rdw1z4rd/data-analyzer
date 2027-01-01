@@ -2,8 +2,9 @@
 
 use crate::comparison::Compared;
 use crate::palette;
+use da_analysis::gradient::Gradient;
 use da_core::compare::Fate;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use da_core::{Kind, Network, Summary, Values};
 use eframe::egui;
@@ -68,6 +69,34 @@ pub fn best_column(network: &Network, summaries: &[Summary]) -> Option<usize> {
     varied.or(groups.first().copied())
 }
 
+/// If nothing sorts nodes into groups, the column to color by at first: the first that measures
+/// something. Whole numbers are more often years, counts or what a thing is called.
+pub fn best_measure(network: &Network, coordinates: Option<(usize, usize)>) -> Option<usize> {
+    let is_place = |i| coordinates.is_some_and(|(a, b)| i == a || i == b);
+    let mut columns = network.columns.iter().enumerate();
+    let found = columns.find(|(i, column)| {
+        let Values::Number(numbers) = &column.values else {
+            return false;
+        };
+        let has_fraction = |n: &f64| n.is_finite() && n.fract() != 0.0;
+        !is_place(*i) && numbers.iter().flatten().any(has_fraction)
+    });
+    found.map(|(i, _)| i)
+}
+
+/// The values that a gradient runs from and to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ramp {
+    /// The lowest value. For dates, seconds since 1970.
+    pub low: f64,
+    /// The highest value.
+    pub high: f64,
+    /// Whether they're dates.
+    pub is_time: bool,
+    /// Whether some nodes are gray for having no value.
+    pub has_missing: bool,
+}
+
 /// Which color each node gets from one tool, and what the colors mean.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Coloring {
@@ -79,9 +108,15 @@ pub struct Coloring {
     pub groups: Vec<String>,
     /// Whether some nodes are gray because their value isn't in `groups`.
     pub others: bool,
+    /// What the colors run from and to, for numbers and dates.
+    pub ramp: Option<Ramp>,
+    /// The color of each of `groups`.
+    colors: Vec<[u8; 3]>,
+    /// The color of the rest, if it isn't gray.
+    rest: Option<[u8; 3]>,
     /// Each node's place in `groups`, or one past the end.
     group: Vec<u16>,
-    /// Each node's color, if the column itself has colors.
+    /// Each node's color, if those don't go by groups.
     own: Vec<[u8; 3]>,
 }
 
@@ -119,8 +154,9 @@ impl Coloring {
             by_change: false,
             groups: common.iter().map(|c| c.0.to_string()).collect(),
             others: group.contains(&other),
+            colors: (0..common.len()).map(palette::color).collect(),
             group,
-            own: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -132,6 +168,52 @@ impl Coloring {
             own: vec![color; nodes],
             ..Self::default()
         }
+    }
+
+    /// Colors that run from the lowest number to the highest. Without a number, a node is
+    /// gray.
+    pub fn by_numbers(
+        column: Option<usize>,
+        numbers: &[Option<f64>],
+        (low, high): (f64, f64),
+        is_time: bool,
+        gradient: &Gradient,
+    ) -> Self {
+        let colors = gradient.table();
+        let last = (colors.len() - 1) as f64;
+        let color = |number: &Option<f64>| {
+            let Some(number) = number else { return OTHER };
+            // Halved first, or the widest possible range would overflow.
+            let half = high / 2.0 - low / 2.0;
+            let share = match half > 0.0 {
+                true => (number / 2.0 - low / 2.0) / half,
+                false => 0.5,
+            };
+            // Rust: turning a float into a whole number keeps it in range by itself.
+            colors[(share.clamp(0.0, 1.0) * last).round() as usize]
+        };
+        Self {
+            column,
+            group: vec![0; numbers.len()],
+            own: numbers.iter().map(color).collect(),
+            ramp: (low <= high).then_some(Ramp {
+                low,
+                high,
+                is_time,
+                has_missing: numbers.contains(&None),
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// Use colors that someone chose for some of the groups. A blank name is for the rest.
+    pub fn choose(&mut self, chosen: &BTreeMap<String, [u8; 3]>) {
+        for (name, color) in self.groups.iter().zip(&mut self.colors) {
+            if let Some(own) = chosen.get(name) {
+                *color = *own;
+            }
+        }
+        self.rest = chosen.get("").copied();
     }
 
     /// Color by what's different between two versions. What stayed the same is
@@ -156,8 +238,9 @@ impl Coloring {
             by_change: true,
             groups: CHANGES.map(String::from).to_vec(),
             others: true,
+            colors: (0..CHANGES.len()).map(palette::color).collect(),
             group,
-            own: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -190,13 +273,10 @@ impl Coloring {
         own.unwrap_or_else(|| self.of_group(self.group_of(node)))
     }
 
-    /// The color of one of `groups`; past the end is gray.
+    /// The color of one of `groups`; past the end is the rest.
     pub fn of_group(&self, group: usize) -> [u8; 3] {
-        if group < self.groups.len() {
-            palette::color(group)
-        } else {
-            OTHER
-        }
+        let rest = self.rest.unwrap_or(OTHER);
+        self.colors.get(group).copied().unwrap_or(rest)
     }
 }
 
@@ -285,6 +365,58 @@ mod tests {
             }],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn numbers_run_from_low_to_high() {
+        let g = Gradient::default();
+        let numbers = [Some(5.0), None, Some(15.0), Some(10.0)];
+        let c = Coloring::by_numbers(Some(0), &numbers, (5.0, 15.0), false, &g);
+        let colors = [0, 1, 2, 3].map(|n| c.of(n));
+        assert_eq!((colors[0], colors[2]), (g.color(0.0), g.color(1.0)));
+        assert_eq!(colors[1], OTHER);
+        assert!(colors[3] != colors[0] && colors[3] != colors[2]);
+        let ramp = c.ramp.unwrap();
+        assert!(ramp.has_missing && !ramp.is_time);
+        // With nothing known, or all the same, there's no range.
+        let none = (f64::INFINITY, f64::NEG_INFINITY);
+        assert_eq!(
+            Coloring::by_numbers(None, &[None], none, false, &g).ramp,
+            None
+        );
+        let same = Coloring::by_numbers(None, &[Some(3.0)], (3.0, 3.0), false, &g);
+        assert_eq!(same.of(0), g.table()[128]);
+    }
+
+    #[test]
+    fn measures_come_first_if_there_are_no_groups() {
+        let mut n = network(&["a", "b"]);
+        let mut add = |name: &str, numbers: [f64; 2]| {
+            n.columns.push(Column {
+                name: name.into(),
+                values: Values::Number(numbers.map(Some).to_vec()),
+            });
+        };
+        add("id", [7.0, 8.0]);
+        add("lat", [1.5, 2.5]);
+        add("lon", [3.5, 4.5]);
+        add("temp", [20.0, 21.5]);
+        assert_eq!(best_measure(&n, Some((2, 3))), Some(4));
+        assert_eq!(best_measure(&n, None), Some(2));
+        n.columns.truncate(2);
+        assert_eq!(best_measure(&n, None), None);
+    }
+
+    #[test]
+    fn colors_can_be_chosen() {
+        let mut c = Coloring::new(&network(&["b", "a", "b", ""]), Some(0));
+        let usual = c.of(1);
+        let chosen = [("b", [1, 2, 3]), ("", [4, 5, 6]), ("gone", [7, 8, 9])];
+        c.choose(&chosen.map(|(name, color)| (name.to_string(), color)).into());
+        assert_eq!(
+            [0, 1, 2, 3].map(|n| c.of(n)),
+            [[1, 2, 3], usual, [1, 2, 3], [4, 5, 6]]
+        );
     }
 
     #[test]

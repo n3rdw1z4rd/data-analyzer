@@ -9,7 +9,6 @@ use glam::{Vec2, Vec3};
 use super::tools::Pick;
 use super::words::with_commas;
 use super::{App, panel};
-use crate::dataset::Arrangement;
 use crate::pins::Spot;
 
 /// Shared details on the small inspector, and their longest length.
@@ -117,6 +116,29 @@ impl App {
         }
     }
 
+    /// Add all nodes that are linked with a selected one, or match it on what's checked.
+    /// Only those that are shown just now.
+    pub(super) fn select_linked(&mut self) {
+        let Some(d) = &self.dataset else { return };
+        let time = self.timeline.as_ref();
+        let is_shown = |n: &u32| d.is_shown(*n) && time.is_none_or(|t| t.shows(*n));
+        let g = &d.network.graph;
+        let mut nodes = self.chosen_nodes().to_vec();
+        for i in 0..nodes.len() {
+            let ids = g.outgoing(nodes[i]).iter().chain(g.incoming(nodes[i]));
+            // One end is the node itself, which is in already.
+            let ends = ids.flat_map(|&id| g.links()[id as usize]);
+            nodes.extend(ends.filter(is_shown).collect::<Vec<u32>>());
+        }
+        if self.selected.is_some() {
+            let alike = self.matching.alike.iter().map(|a| a.node);
+            nodes.extend(alike.filter(is_shown));
+        }
+        self.choose_nodes(nodes);
+        self.show_inspector();
+        self.look_at_selection();
+    }
+
     /// Add nodes to the selection, or take them out if they all are in it. A selected
     /// folder counts as the files in it.
     pub(super) fn choose_more(&mut self, more: &[u32]) {
@@ -206,12 +228,11 @@ impl App {
         };
         let size = Vec2::new(rect.width(), rect.height());
         let eye = self.camera.eye();
-        let is_globe = d.arrangement == Arrangement::Globe;
         let is_now = |n: u32| self.timeline.as_ref().is_none_or(|t| t.shows(n));
         let is_in = |n: &u32| {
             let place = d.place(*n);
             // There's no telling that the far side of the globe is in the rectangle too.
-            if is_globe && place.dot(eye) < place.length_squared() {
+            if d.is_behind_globe(*n, eye) {
                 return false;
             }
             let at = self.camera.to_screen(place, size);

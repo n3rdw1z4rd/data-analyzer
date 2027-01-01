@@ -133,6 +133,23 @@ impl FileInfo {
         self.source = source;
     }
 
+    /// Where a file with this path is on the disk now. Only ones in the folder count, since
+    /// a project from somebody else may have any path in it.
+    pub fn on_disk(&self, path: &str) -> Result<PathBuf, String> {
+        let folder = self.source.as_ref();
+        let folder = folder.ok_or("Which folder these files are in isn't known")?;
+        let cant = |e: std::io::Error| format!("Can't open {path}: {e}");
+        // Rust: collecting the parts again gives Windows its own kind of slashes.
+        let file: PathBuf = folder.join(path).components().collect();
+        // Rust: this follows links and "..", so what comes out is where it really is. On
+        // Windows it's written in a way that many apps don't understand, so it's not opened.
+        let real = file.canonicalize().map_err(cant)?;
+        if !real.starts_with(folder.canonicalize().map_err(cant)?) || !real.is_file() {
+            return Err(format!("{path} isn't a file in {}", folder.display()));
+        }
+        Ok(file)
+    }
+
     /// The system whose history was read. `None` if that's only the files on the disk.
     pub fn system(&self) -> Option<&str> {
         Some(self.repository.system.as_str()).filter(|system| !system.is_empty())
@@ -325,6 +342,24 @@ mod tests {
     use da_core::history::{LinkSpan, Span};
 
     use super::*;
+
+    #[test]
+    fn only_files_in_the_folder_are_on_the_disk() {
+        let top = std::env::temp_dir().join(format!("mulapin-on-disk-{}", std::process::id()));
+        let folder = top.join("project");
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("src/a & b.rs"), "").unwrap();
+        std::fs::write(top.join("secret.txt"), "").unwrap();
+        let mut files = FileInfo::new(Repository::default(), &[]);
+        assert!(files.on_disk("src/a & b.rs").is_err(), "no folder yet");
+        files.set_source(Some(folder));
+        assert!(files.on_disk("src/a & b.rs").unwrap().is_file());
+        let outside = top.join("secret.txt").display().to_string();
+        for path in ["src", "gone.rs", "../secret.txt", &outside] {
+            assert!(files.on_disk(path).is_err(), "{path}");
+        }
+        std::fs::remove_dir_all(top).unwrap();
+    }
 
     #[test]
     fn finds_what_belongs_together_without_saying_so() {

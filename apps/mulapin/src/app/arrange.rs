@@ -67,11 +67,11 @@ impl App {
         match arrangement {
             Arrangement::Links => {
                 self.arrange_by_links(ctx);
-                self.fit();
             }
             Arrangement::Globe => self.arrange_on_globe(),
             Arrangement::Axes => self.arrange_on_axes(ctx, along),
             Arrangement::Scattered => self.scatter(),
+            Arrangement::Random => self.arrange_at_random(),
             Arrangement::Folders => self.arrange_in_folders(),
             Arrangement::Orbits => self.arrange_on_orbits(),
         }
@@ -83,6 +83,15 @@ impl App {
         let Some(d) = &mut self.dataset else { return };
         let from = d.positions.clone();
         d.scatter();
+        self.start_moving(from);
+    }
+
+    /// Scatter the nodes because someone wants that.
+    pub(super) fn arrange_at_random(&mut self) {
+        let Some(d) = &mut self.dataset else { return };
+        let from = d.positions.clone();
+        d.place_at_random();
+        self.layout = None;
         self.start_moving(from);
     }
 
@@ -99,10 +108,13 @@ impl App {
     pub(super) fn arrange_on_globe(&mut self) {
         let Some(d) = &mut self.dataset else { return };
         let from = d.positions.clone();
+        let was_globe = d.arrangement == Arrangement::Globe;
         if d.place_on_globe() {
             self.layout = None;
-            self.turn = None;
-            self.camera.face(d.center);
+            if !was_globe {
+                self.turn = None;
+                self.camera.face(d.center);
+            }
             self.start_moving(from);
         }
     }
@@ -158,7 +170,12 @@ impl App {
         self.sight.forget();
         self.picked_at = None;
         self.recolor();
-        self.fit();
+        if self.following {
+            self.fit();
+        } else {
+            // What's in the middle stays there, wherever that goes.
+            self.look_at_selection();
+        }
     }
 
     /// Move gliding nodes a bit farther. Returns whether they're still going.
@@ -189,7 +206,7 @@ impl App {
     pub(super) fn set_time(&mut self, column: Option<usize>) {
         let Some(d) = &self.dataset else { return };
         self.timeline = column.and_then(|c| Timeline::new(c, &d.network.columns.get(c)?.values));
-        self.tools.make_room(&Step::FourthAxis);
+        self.tools.make_room(&Step::Timeline);
         self.recolor();
     }
 

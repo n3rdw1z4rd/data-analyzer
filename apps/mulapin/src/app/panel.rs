@@ -7,7 +7,6 @@ use eframe::egui;
 use super::{App, linkers};
 use crate::bench::Bench;
 use crate::dataset::Source;
-use crate::pins::Spot;
 use crate::table::About;
 
 /// Room for the × in a corner.
@@ -81,7 +80,6 @@ impl App {
 
     /// Everything about the selected node, with links to its neighbors.
     pub(super) fn selection_section(&mut self, ui: &mut egui::Ui, node: u32) {
-        self.pins_on(ui, Spot::Node(node));
         let Some(d) = &self.dataset else { return };
         if let Some(v) = d.several_versions() {
             ui.weak(v.describe_stays(node));

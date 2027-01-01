@@ -1,6 +1,7 @@
 //! The inspector about the selected nodes or folder, which floats over the 3D view with a line
 //! to each.
 
+use da_core::Column;
 use eframe::egui;
 use glam::Vec2;
 
@@ -9,10 +10,11 @@ use super::several::MAX_PINS;
 use super::words::with_commas;
 use super::{App, panel};
 use crate::color::swatch;
+use crate::dataset::Arrangement;
 use crate::pins::Spot;
 
 /// How wide the inspector is, small and with everything.
-const SMALL: f32 = 230.0;
+const SMALL: f32 = 320.0;
 const LARGE: f32 = 320.0;
 /// Details on the small inspector, and their longest length.
 const MAX_DETAILS: usize = 4;
@@ -162,7 +164,11 @@ impl App {
     fn brief(&self, ui: &mut egui::Ui, node: u32) {
         self.why_hidden(ui, node);
         let Some(d) = &self.dataset else { return };
-        let mut details = d.network.columns.iter().filter_map(|column| {
+        // What somebody asked a Table tool for matters most.
+        let is_made = |column: &&Column| d.source_of(&column.name).is_some();
+        let made = d.about().filter(is_made);
+        let columns = made.chain(d.about().filter(|c| !is_made(c)));
+        let mut details = columns.filter_map(|column| {
             let value = column.values.show(node);
             (!value.is_empty()).then_some((&column.name, value))
         });
@@ -181,7 +187,7 @@ impl App {
     }
 
     fn inspector_buttons(&mut self, ui: &mut egui::Ui, what: Option<Spot>) {
-        let mut clear = false;
+        let (mut clear, mut linked) = (false, false);
         ui.horizontal(|ui| {
             let word = if self.inspector.open { "Less" } else { "More" };
             let hint = "Everything there is to know, and all links";
@@ -201,12 +207,49 @@ impl App {
                 // That's where the note of a single one is.
                 self.inspector.open |= what.is_some();
             }
+            if let Some(Spot::Node(node)) = what
+                && self.can_open(node)
+            {
+                let hint = "Opens the file in the app your system has for it";
+                if ui.button("Open").on_hover_text(hint).clicked() {
+                    self.open_file(node);
+                }
+            }
+            if !matches!(what, Some(Spot::Folder(_))) {
+                let hint = "Adds every node that a line leads to: by a link, or as a match";
+                let button = ui.button("Select Linked").on_hover_text(hint);
+                linked = button.clicked();
+            }
             let hint = "Select nothing (Esc)";
             clear = ui.button("Clear").on_hover_text(hint).clicked();
         });
+        if linked {
+            self.select_linked();
+        }
         if clear {
             self.clear_selection();
         }
+    }
+
+    /// Whether a node is a file to open: when files are arranged by folder, and it's known
+    /// where they are.
+    fn can_open(&self, node: u32) -> bool {
+        let Some(d) = &self.dataset else { return false };
+        d.arrangement == Arrangement::Folders
+            && d.files.as_ref().is_some_and(|f| f.source.is_some())
+            && !d.absent[node as usize]
+    }
+
+    /// Open a file in the app that the system has for it.
+    fn open_file(&mut self, node: u32) {
+        let Some(d) = &self.dataset else { return };
+        let Some(files) = &d.files else { return };
+        let name = &d.network.names[node as usize];
+        let opened = files.on_disk(name).and_then(|file| {
+            // Rust: "detached" doesn't wait until that app is closed.
+            open::that_detached(file).map_err(|e| format!("Can't open {name}: {e}"))
+        });
+        self.error = opened.err();
     }
 
     /// Lines from the inspector to its nodes or folder, except to what can't be seen or is

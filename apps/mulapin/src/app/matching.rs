@@ -14,6 +14,7 @@ use super::App;
 use super::linkers::nearness;
 use crate::color::{COLORS, GONE_LINK, NEW_LINK, OTHER};
 use crate::dataset::Dataset;
+use crate::pins::Spot;
 
 /// Most lines drawn to matches. More would only make a solid blob.
 const MAX_LINES: usize = 2_000;
@@ -69,14 +70,26 @@ impl Matching {
         let odd = dataset.oddities.iter().flat_map(|o| o.columns);
         let counted = certainty.chain(important).chain(needs).chain(odd);
         let senseless: Vec<Source> = counted.map(Source::Column).collect();
-        let makes_sense = |field: &&Field| !senseless.contains(&field.source);
+        // The name is the title already, and nobody shares it.
+        let is_name = |field: &Field| match field.source {
+            Source::Column(column) => columns[column].name == dataset.names_are,
+            Source::Place { .. } => false,
+        };
+        let makes_sense = |field: &&Field| !senseless.contains(&field.source) && !is_name(field);
+        // What a Table tool made comes right after the column that it's from.
+        let place = |field: &&Field| {
+            let own = match field.source {
+                Source::Column(column) => column,
+                Source::Place { latitude, .. } => latitude,
+            };
+            let from = dataset.source_of(&columns[own].name);
+            let from = from.and_then(|name| columns.iter().position(|c| c.name == name));
+            from.map_or((own, 0), |from| (from, own))
+        };
+        let mut fields: Vec<&Field> = dataset.fields.iter().filter(makes_sense).collect();
+        fields.sort_by_key(place);
         Self {
-            choices: dataset
-                .fields
-                .iter()
-                .filter(makes_sense)
-                .map(choice)
-                .collect(),
+            choices: fields.into_iter().map(choice).collect(),
             ..Self::default()
         }
     }
@@ -199,6 +212,17 @@ fn color(place: Option<usize>) -> [u8; 3] {
 }
 
 impl App {
+    /// There may be more or less to match on now. What's checked stays checked.
+    pub(super) fn match_again(&mut self) {
+        let Some(d) = &self.dataset else { return };
+        let mut checked = BTreeMap::new();
+        self.matching.save(|name, value| {
+            checked.insert(name.to_string(), value);
+        });
+        self.matching = Matching::new(d);
+        self.matching.restore(&checked);
+    }
+
     /// Compare the selected node with the others, and draw what's checked.
     pub(super) fn scan(&mut self) {
         if let Some(d) = &self.dataset {
@@ -297,11 +321,12 @@ impl App {
     /// Everything known about the selected node, each detail with a check tool to
     /// connect it to others.
     pub(super) fn details(&mut self, ui: &mut egui::Ui, node: u32) {
-        let Some(d) = &self.dataset else { return };
-        let network = &d.network;
         if self.matching.choices.is_empty() {
+            self.pins_on(ui, Spot::Node(node));
             return;
         }
+        let Some(d) = &self.dataset else { return };
+        let network = &d.network;
         ui.weak("Check a detail to connect nodes that share it.");
         let mut checks = None;
         // Which detail got another idea of "near".
@@ -385,10 +410,13 @@ impl App {
         if changed {
             self.matching.combine(network.names.len());
             self.connect();
-            if self.auto_frame {
-                self.fit();
-            }
         }
+        // The lines are about this node, so it should be easy to come back to.
+        if checks.is_some_and(|(_, on)| on) {
+            self.pin(Spot::Node(node));
+        }
+        // Below the checks, or they'd move away from the pointer when that adds a pin.
+        self.pins_on(ui, Spot::Node(node));
         self.matches(ui);
     }
 
@@ -424,7 +452,7 @@ impl App {
             Ok(())
         };
         let step = Step::Link(Linker::Same(same));
-        let is_there = self.tools.has_step(&step);
+        let is_there = self.tools.uses(&step);
         let title = if is_there {
             "Every node is linked like this"
         } else {
@@ -436,6 +464,7 @@ impl App {
         if button
             .on_disabled_hover_text(can.err().unwrap_or("A tool does that already"))
             .clicked()
+            && !self.tools.turn_on(&step)
         {
             self.tools.add_first(step);
         }

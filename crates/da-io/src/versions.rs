@@ -22,6 +22,8 @@ pub struct HistoryImport {
     pub problems: Problems,
     /// Whether links go from one end to the other, in any version.
     pub is_directed: bool,
+    /// What names are called, as in [`Import::names_are`].
+    pub names_are: Option<String>,
 }
 
 /// Puts versions together, keeping track of what was wrong with them.
@@ -32,6 +34,7 @@ struct Collector {
     /// How to read a table: the way the first version was.
     choice: TableChoice,
     is_directed: bool,
+    names_are: Option<String>,
     count: usize,
 }
 
@@ -45,6 +48,7 @@ impl Collector {
                     self.choice.name = tables.names.get(tables.chosen).cloned();
                 }
                 self.is_directed |= import.is_directed;
+                self.names_are = import.names_are.or(self.names_are.take());
                 let shown = import.problems.messages.len();
                 for message in import.problems.messages {
                     self.problems.add(|| format!("{name}: {message}"));
@@ -67,6 +71,7 @@ impl Collector {
             history: self.recorder.finish(),
             problems: self.problems,
             is_directed: self.is_directed,
+            names_are: self.names_are,
         })
     }
 }

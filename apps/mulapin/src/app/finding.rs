@@ -1,7 +1,6 @@
 //! Analyses that run in the background and add what they find to the network as
 //! columns. One at a time, so that none loses what another added.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
@@ -13,7 +12,6 @@ use eframe::egui;
 
 use super::App;
 use super::analyses::Nodes;
-use super::matching::Matching;
 use super::tools::Pick;
 use crate::comparison::Regrouped;
 use crate::dataset::{Along, Arrangement};
@@ -109,6 +107,14 @@ impl Finding {
             self.stop();
         }
         is_this
+    }
+
+    /// The analysis that's at work.
+    pub fn analysis(&self) -> Option<Analysis> {
+        match self.running.as_ref()?.task.kind {
+            Kind::Analysis(analysis) => Some(analysis),
+            Kind::Moves => None,
+        }
     }
 
     /// How far an analysis is, from 0 to 1, if it's at work.
@@ -268,7 +274,11 @@ impl App {
                 self.tools
                     .unpick(&Pick::Community(column.clone(), String::new()));
                 if !by_itself {
-                    self.tools.first_look().color = ColorBy::Column(column.clone());
+                    let new = ColorBy::Column(column.clone());
+                    let color = &mut self.tools.first_look().color;
+                    if *color != new {
+                        self.removed.colors = Some(std::mem::replace(color, new));
+                    }
                 }
                 // What stood out from the old ones may not from these.
                 if let Some(odd) = d.oddities.as_mut().filter(|o| o.by == groups.column) {
@@ -281,7 +291,12 @@ impl App {
                 let columns = keys.columns.to_vec();
                 if !by_itself {
                     let column = &d.network.columns[keys.column(Measure::Paths)];
-                    self.tools.first_look().size = SizeBy::Column(column.name.clone());
+                    let new = SizeBy::Column(column.name.clone());
+                    let size = &mut self.tools.first_look().size;
+                    if *size != new {
+                        let old = std::mem::replace(size, new);
+                        self.removed.sizes.insert(Analysis::KeyNodes, old);
+                    }
                 }
                 d.keys = Some(keys);
                 columns
@@ -294,7 +309,12 @@ impl App {
                 // would be huge.
                 if !by_itself && !layering.is_mostly_circular() {
                     let column = &d.network.columns[layering.columns[2]];
-                    self.tools.first_look().size = SizeBy::Column(column.name.clone());
+                    let new = SizeBy::Column(column.name.clone());
+                    let size = &mut self.tools.first_look().size;
+                    if *size != new {
+                        let old = std::mem::replace(size, new);
+                        self.removed.sizes.insert(Analysis::Dependencies, old);
+                    }
                 }
                 d.layering = Some(layering);
                 columns
@@ -315,13 +335,8 @@ impl App {
         };
         table.update(&d.network);
 
-        // There may be more to match on now. What's checked stays checked.
-        let mut checked = BTreeMap::new();
-        self.matching.save(|name, value| {
-            checked.insert(name.to_string(), value);
-        });
-        self.matching = Matching::new(d);
-        self.matching.restore(&checked);
+        self.match_again();
+        let Some(d) = &self.dataset else { return };
 
         // An axis may use a column that was just replaced.
         let along = d.along;

@@ -233,6 +233,10 @@ fn number_ticks(low: f64, high: f64) -> Vec<(f64, String)> {
 
 /// Write a number, with only as many decimals as steps of this size need.
 pub fn show(number: f64, step: f64) -> String {
+    // What would round to nothing is 0, not "-0" or "1.0e-5".
+    if step > 0.0 && number.abs() < 10f64.powf(step.log10().floor()) / 2.0 {
+        return "0".into();
+    }
     if number != 0.0 && !(1e-3..1e7).contains(&number.abs()) {
         return format!("{number:.1e}").replace(".0e", "e");
     }
@@ -299,6 +303,11 @@ mod tests {
         // Thursday the 1st of January 1970, at half past one in the afternoon.
         let time = 13 * 3_600 + 30 * 60;
         assert_eq!(Part::Hour.show(time), "13:30");
+        // Next to nothing, compared with the steps between numbers.
+        assert_eq!(show(-0.3, 1.8), "0");
+        assert_eq!(show(-1e-5, 0.37), "0");
+        assert_eq!(show(-0.6, 1.8), "-1");
+        assert_eq!(show(2e-9, 1e-9), "2e-9");
         assert_eq!(Part::Weekday.show(time), "Thu");
         assert_eq!(Part::Month.show(time), "Jan");
         assert_eq!(Part::Whole.show(time), time::format(time));

@@ -2,12 +2,13 @@
 
 use std::collections::HashMap;
 
+use da_analysis::filter::{Appearance, ColorBy};
 use eframe::egui;
 use egui_snarl::NodeId;
 
-use super::App;
 use super::looks::Controls;
-use crate::color::{Coloring, FADED};
+use super::{App, gradients};
+use crate::color::{Coloring, FADED, Ramp};
 use crate::dataset::Dataset;
 
 /// Colors in the legend before it's opened.
@@ -19,13 +20,31 @@ const MAX_LEGEND: usize = 24;
 /// How wide the names may go before the next line.
 const WIDTH: f32 = 310.0;
 
-/// A name, and its color.
-pub(super) type Entry = (String, [u8; 3]);
+/// What the colors of a tool mean.
+#[derive(Default)]
+pub(super) struct Legend {
+    entries: Vec<Entry>,
+    /// What a gradient runs from and to.
+    ramp: Option<Ramp>,
+    /// Whether other colors can be chosen. What's different between versions always has the
+    /// same ones, as its links do.
+    can_edit: bool,
+}
+
+/// What one color stands for.
+struct Entry {
+    name: String,
+    /// What it's called in an [`Appearance`]: blank for all that have no color of their own.
+    key: String,
+    color: [u8; 3],
+    /// Whether filters leave some of it.
+    is_left: bool,
+}
 
 impl App {
     /// What each color stands for, for each tool that decides some. Those of which a filter
     /// leaves nothing are faded and come last.
-    pub(super) fn legends(&self) -> HashMap<NodeId, Vec<Entry>> {
+    pub(super) fn legends(&self) -> HashMap<NodeId, Legend> {
         let (Some(d), Some(table)) = (&self.dataset, &self.table) else {
             return HashMap::new();
         };
@@ -52,9 +71,8 @@ impl App {
     }
 
     /// The legend of one tool.
-    fn legend(&self, coloring: &Coloring, found: Found) -> Vec<Entry> {
-        let mut left: Vec<Entry> = Vec::new();
-        let mut faded = Vec::new();
+    fn legend(&self, coloring: &Coloring, found: Found) -> Legend {
+        let mut entries = Vec::new();
         let rest = match coloring.by_change {
             true => "the same",
             false => "others",
@@ -65,14 +83,23 @@ impl App {
             // With versions, others may have it. Leaving it out would make tools change
             // their size all the time.
             let is_kept = found.is_there[i] || self.dataset.as_ref().is_some_and(has_versions);
-            match found.is_left[i] {
-                true => left.push((name.into(), coloring.of_group(i))),
-                false if is_kept => faded.push((name.into(), FADED)),
-                false => {}
+            let is_left = found.is_left[i];
+            if is_left || is_kept {
+                entries.push(Entry {
+                    name: name.into(),
+                    key: coloring.groups.get(i).cloned().unwrap_or_default(),
+                    color: coloring.of_group(i),
+                    is_left,
+                });
             }
         }
-        left.extend(faded);
-        left
+        // Rust: `false` sorts before `true`, and equals keep their order.
+        entries.sort_by_key(|e| !e.is_left);
+        Legend {
+            entries,
+            ramp: coloring.ramp.clone(),
+            can_edit: !coloring.by_change,
+        }
     }
 }
 
@@ -100,9 +127,22 @@ impl Found {
 
 impl Controls<'_> {
     /// What the colors of a tool mean. Shows the main ones until it's opened.
-    pub fn legend(&mut self, ui: &mut egui::Ui, node: NodeId) {
-        let Some(legend) = self.legends.get(&node).filter(|l| !l.is_empty()) else {
+    /// Click a color to choose another.
+    pub fn legend(&mut self, ui: &mut egui::Ui, node: NodeId, look: &mut Appearance) {
+        let Some(legend) = self.legends.get(&node) else {
             return;
+        };
+        if let Some(ramp) = &legend.ramp {
+            gradients::editor(ui, &mut look.gradient, ramp);
+        }
+        let can_edit = legend.can_edit;
+        let legend = &legend.entries;
+        if legend.is_empty() {
+            return;
+        }
+        let column = match &look.color {
+            ColorBy::Column(name) => name.clone(),
+            _ => String::new(),
         };
         ui.set_max_width(WIDTH);
         let is_open = self.legends_open.contains(&node);
@@ -111,12 +151,26 @@ impl Controls<'_> {
             false => FEW_COLORS,
         };
         ui.horizontal_wrapped(|ui| {
-            for (name, color) in legend.iter().take(shown) {
-                let mut short: String = name.chars().take(MAX_LEGEND).collect();
-                if short.len() < name.len() {
+            for e in legend.iter().take(shown) {
+                let mut short: String = e.name.chars().take(MAX_LEGEND).collect();
+                if short.len() < e.name.len() {
                     short.push('…');
                 }
-                ui.label(entry(ui, *color, &short)).on_hover_text(name);
+                let text = entry(ui, if e.is_left { e.color } else { FADED }, &short);
+                if !can_edit {
+                    ui.label(text).on_hover_text(&e.name);
+                    continue;
+                }
+                let label = egui::Label::new(text).sense(egui::Sense::click());
+                let label = ui
+                    .add(label)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let label = label.on_hover_text(format!("{}\nClick to change its color", e.name));
+                egui::Popup::menu(&label)
+                    // Its place in the list can change while it's open.
+                    .id(ui.scope_id().with((node, "color of", &e.key)))
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| choose_color(ui, e, &column, look));
             }
             let left_out = legend.len().saturating_sub(shown);
             if is_open && left_out > 0 {
@@ -136,6 +190,25 @@ impl Controls<'_> {
                 };
             }
         }
+    }
+}
+
+/// Choosing the color of one entry, or going back to the usual one.
+fn choose_color(ui: &mut egui::Ui, entry: &Entry, column: &str, look: &mut Appearance) {
+    if let Some(color) = gradients::picker(ui, entry.color) {
+        let chosen = look.chosen.entry(column.into()).or_default();
+        chosen.insert(entry.key.clone(), color);
+    }
+    let Some(chosen) = look.chosen.get_mut(column) else {
+        return;
+    };
+    let is_own = chosen.contains_key(&entry.key);
+    if ui.add_enabled(is_own, egui::Button::new("Reset")).clicked() {
+        chosen.remove(&entry.key);
+        if chosen.is_empty() {
+            look.chosen.remove(column);
+        }
+        ui.close();
     }
 }
 

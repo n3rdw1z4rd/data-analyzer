@@ -59,12 +59,13 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
     }
 
     let (names, names_from) = names(&headings, &cells);
+    let names_are = names_from.map(|i| headings[i].clone());
     let columns: Vec<_> = (0..).zip(headings).zip(cells).collect();
     // Rust: `into_par_iter` spreads the columns over all cores, and `collect` puts them
     // back in order.
     let columns: Vec<(Column, Problems)> = columns
         .into_par_iter()
-        // It would only repeat the names.
+        // It would only repeat the names, which is what `names_are` is for.
         .filter(|((i, _), _)| Some(*i) != names_from)
         .map(|((_, name), cells)| {
             let mut problems = Problems::default();
@@ -82,6 +83,7 @@ pub fn read(bytes: &[u8], separator: u8) -> Result<Import, String> {
     Ok(Import {
         network,
         problems,
+        names_are,
         rows: None,
         tables: None,
         is_directed: true,

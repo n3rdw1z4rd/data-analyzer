@@ -8,6 +8,7 @@ use da_core::{Network, Values};
 use serde::{Deserialize, Serialize};
 
 use crate::extract::Convert;
+use crate::gradient::Gradient;
 use crate::layers::{Dependencies, Toward};
 use crate::linking::{Linker, Making};
 
@@ -46,6 +47,9 @@ pub struct Placed {
     /// It's drawn without its widest part.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub narrow: bool,
+    /// It's switched off, so nodes go through it as if it weren't there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
     /// What it does.
     pub step: Step,
 }
@@ -57,6 +61,7 @@ impl Placed {
             at,
             color: None,
             narrow: false,
+            off: false,
             step,
         }
     }
@@ -103,7 +108,7 @@ pub enum Step {
     Layout,
     /// Where the app shows what to play through, such as time. Nodes just pass through.
     #[serde(rename = "Axes")]
-    FourthAxis,
+    Timeline,
     /// Decide how the nodes look that come in. They all pass through.
     Appearance(Appearance),
     /// Where the app looks for something among the nodes, and says what it found. They
@@ -153,6 +158,12 @@ pub struct Appearance {
     pub color: ColorBy,
     /// What decides their sizes.
     pub size: SizeBy,
+    /// Colors that were chosen for words: by the name of their column, then by the word.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub chosen: BTreeMap<String, BTreeMap<String, [u8; 3]>>,
+    /// The colors of numbers and dates.
+    #[serde(skip_serializing_if = "Gradient::is_usual")]
+    pub gradient: Gradient,
 }
 
 impl Appearance {
@@ -166,6 +177,7 @@ impl Appearance {
         Self {
             color: ColorBy::Nothing,
             size: SizeBy::Links,
+            ..Self::default()
         }
     }
 }
@@ -180,6 +192,8 @@ pub enum ColorBy {
     Nothing,
     /// What's different from the version it's compared with.
     Change,
+    /// How many links they have.
+    Links,
     /// A column, by its name.
     Column(String),
     /// All get this one: red, green and blue.
@@ -271,7 +285,7 @@ pub struct Search {
 }
 
 /// A list of nodes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct These {
     /// What they are together.
     pub what: String,
@@ -369,7 +383,12 @@ impl Step {
 
     /// Whether it's a place for settings: how nodes are arranged.
     pub fn is_settings(&self) -> bool {
-        matches!(self, Self::Layout | Self::FourthAxis)
+        matches!(self, Self::Layout | Self::Timeline)
+    }
+
+    /// Whether it gives nodes more details.
+    pub fn makes_columns(&self) -> bool {
+        matches!(self, Self::Analyze(_) | Self::Table(_))
     }
 
     /// Whether one input takes any number of wires, for the nodes of all of them.
@@ -523,6 +542,23 @@ impl Filter {
         });
     }
 
+    /// The same tools and wires, but those that are off do nothing. They keep their places in
+    /// [`Filter::tools`].
+    pub fn in_use(&self) -> Self {
+        let mut filter = self.clone();
+        for tool in filter.tools.iter_mut().filter(|t| t.off) {
+            tool.color = None;
+            tool.step = match tool.step {
+                // Nothing comes from there.
+                Step::Data => Step::These(These::default()),
+                Step::Combine(_) => Step::Combine(Combine::Either),
+                // Without a folder, this lets everything through.
+                _ => Step::Folder(String::new()),
+            };
+        }
+        filter
+    }
+
     /// The systems whose history is asked for, by tools that something comes in to.
     pub fn histories(&self) -> Vec<&str> {
         let is_start = |i: &usize| self.tools[*i].step == Step::Data;
@@ -601,7 +637,7 @@ impl Filter {
     }
 
     /// Whether every node gets to a tool, whatever the nodes are.
-    fn gets_everything(&self, at: usize) -> bool {
+    pub fn gets_everything(&self, at: usize) -> bool {
         let wires: Vec<&Wire> = self.wires.iter().filter(|w| w.to == at).collect();
         wires.is_empty()
             || wires.iter().any(|w| match &self.tools[w.from].step {
@@ -737,6 +773,14 @@ impl Filter {
         done[i] = Some(step.apply(world, inputs));
     }
 
+    /// Whether there's something that nodes come from, and a result that gets any. Without
+    /// both, there's nothing to see.
+    pub fn has_result(&self) -> bool {
+        let is_result = |i: usize| matches!(self.tools[i].step, Step::Show(_));
+        let mut starts = self.tools.iter().filter(|t| t.step.inputs() == 0);
+        starts.next().is_some() && self.wires.iter().any(|w| is_result(w.to))
+    }
+
     /// How many tools come before each, at most.
     pub fn depths(&self) -> Vec<usize> {
         let mut depths = vec![0; self.tools.len()];
@@ -772,7 +816,11 @@ impl Filter {
                 step => b.color.filter(|_| step.can_color())?,
             };
             let (color, size) = (ColorBy::Custom(color), SizeBy::Same);
-            Some(Appearance { color, size })
+            Some(Appearance {
+                color,
+                size,
+                ..Appearance::default()
+            })
         };
         let tools = self.tools.iter().enumerate();
         let mut left: Vec<_> = tools
@@ -916,7 +964,7 @@ impl Step {
             }
             Self::Appearance(_)
             | Self::Layout
-            | Self::FourthAxis
+            | Self::Timeline
             | Self::Analyze(_)
             | Self::Link(_)
             | Self::History(_)
@@ -1205,6 +1253,49 @@ mod tests {
             directed: 4,
             reversed: false,
         }
+    }
+
+    #[test]
+    fn nodes_go_through_tools_that_are_off() {
+        let network = network();
+        let place = |step| Placed::new([0.0; 2], step);
+        let only = Step::These(These {
+            what: "one".into(),
+            names: vec!["odd".into()],
+        });
+        let wire = |from, to| Wire { from, to, input: 0 };
+        let mut filter = Filter {
+            tools: vec![
+                place(Step::Data),
+                place(only),
+                place(Step::Invert),
+                place(Step::Show(Show::HideRest)),
+            ],
+            wires: vec![wire(0, 1), wire(1, 2), wire(2, 3)],
+        };
+        filter.tools[1].color = Some([1, 2, 3]);
+        let shown = |filter: &Filter| {
+            let filter = filter.in_use();
+            let effect = filter.effect(&filter.evaluate(&world(&network)));
+            (filter.has_result(), effect.shown)
+        };
+        assert_eq!(shown(&filter), (true, vec![true, true, true, true, false]));
+        filter.tools[2].off = true;
+        assert_eq!(
+            shown(&filter),
+            (true, vec![false, false, false, false, true])
+        );
+        filter.tools[1].off = true;
+        assert_eq!(shown(&filter), (true, vec![true; 5]));
+        assert_eq!(filter.in_use().tools[1].color, None);
+
+        // Without a beginning or an end, there's nothing to see.
+        filter.tools[0].off = true;
+        assert_eq!(shown(&filter), (false, vec![false; 5]));
+        filter.tools[0].off = false;
+        filter.tools[3].off = true;
+        assert!(!shown(&filter).0);
+        assert!(filter.check().is_ok());
     }
 
     #[test]
@@ -1621,6 +1712,7 @@ mod tests {
         Step::Appearance(Appearance {
             color: ColorBy::Custom([color, 0, 0]),
             size: SizeBy::Same,
+            ..Appearance::default()
         })
     }
 
@@ -1737,6 +1829,28 @@ mod tests {
         let mut broken = example(Show::HideRest);
         broken.tools[1].step = Step::Where(column("gone", Test::Is, "x"));
         assert!(effect(&broken).is_nothing(world.absent));
+        // Without its first tool, the result, or the wire to that, nothing arrives.
+        assert!(!broken.has_result() && !Filter::default().has_result());
+        assert!(Filter::new().has_result());
+        let result = Step::Show(Show::FadeRest);
+        for (start, end, is_there) in [
+            (Step::Data, &result, true),
+            (Step::Data, &Step::Invert, false),
+            (Step::Invert, &result, false),
+        ] {
+            let mut two = broken.clone();
+            two.tools.truncate(2);
+            two.tools[0].step = start;
+            two.tools[1].step = end.clone();
+            two.wires = vec![Wire {
+                from: 0,
+                to: 1,
+                input: 0,
+            }];
+            assert_eq!(two.has_result(), is_there);
+            two.wires.clear();
+            assert!(!two.has_result(), "the wire is gone");
+        }
         assert!(effect(&Filter::new()).is_nothing(world.absent));
         assert!(effect(&Filter::default()).is_nothing(world.absent));
     }

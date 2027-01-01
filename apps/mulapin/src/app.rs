@@ -29,7 +29,7 @@ mod details;
 mod files;
 mod finding;
 mod flight;
-mod fourth;
+mod gradients;
 mod graphs;
 mod histories;
 mod inspector;
@@ -37,7 +37,7 @@ mod keys;
 mod layers;
 mod legend;
 mod linkers;
-mod looks;
+pub(crate) mod looks;
 mod matching;
 mod menu;
 mod navigate;
@@ -45,11 +45,14 @@ mod odd;
 pub mod older;
 mod panel;
 mod pins;
+mod removing;
 mod scaling;
 mod searching;
 mod several;
 mod source;
+mod switching;
 mod tidy;
+mod time;
 mod tools;
 mod unsaved;
 pub mod values;
@@ -71,8 +74,8 @@ use eframe::{egui, egui_wgpu, wgpu};
 use glam::Vec3;
 
 use crate::bench::Bench;
-use crate::color::{FADED, Paint, best_column};
-use crate::dataset::{Arrangement, Dataset, PROJECT, Source, UNDIRECTED};
+use crate::color::{FADED, Paint, best_column, best_measure};
+use crate::dataset::{Arrangement, Dataset, NAMES_ARE, PROJECT, Source, UNDIRECTED};
 use crate::detail::Detail;
 use crate::jobs::{Job, LayoutJob};
 use crate::key_nodes::Measure;
@@ -120,6 +123,10 @@ pub struct App {
     timeline: Option<Timeline>,
     /// Which details connect the selected node to others.
     matching: matching::Matching,
+    /// What tools did that were taken out, for Undo.
+    /// What tools that are switched off had decided.
+    resting: switching::Resting,
+    removed: removing::Removed,
     /// Links for everyone, being worked out.
     linking: linkers::Linking,
     /// The folder couldn't be read with or without its history, as tools ask for.
@@ -161,10 +168,8 @@ pub struct App {
     glide: Option<(Vec3, f32)>,
     /// The yaw and pitch that the camera turns to.
     turn: Option<(f32, f32)>,
-    /// The view is as [`Self::fit`] left it, so it follows a running layout.
+    /// Something was just opened, so everything is kept in view while it gets arranged.
     following: bool,
-    /// Bring a selected node's connections into view.
-    auto_frame: bool,
     /// The part of the 3D view that the inspector leaves free.
     free: inspector::Free,
     /// Width over height of the 3D view.
@@ -230,9 +235,6 @@ pub struct App {
     report: Option<String>,
 }
 
-/// Where a project says what names are called, if that's not just "name".
-const NAMES_ARE: &str = "names are";
-
 impl App {
     /// Open files or something made up, or else the last session. Measure drawing speed if
     /// asked.
@@ -282,6 +284,8 @@ impl App {
             paint: Paint::default(),
             timeline: None,
             matching: matching::Matching::default(),
+            removed: removing::Removed::default(),
+            resting: switching::Resting::default(),
             linking: linkers::Linking::default(),
             history_refused: false,
             finding: finding::Finding::default(),
@@ -303,7 +307,6 @@ impl App {
             glide: None,
             turn: None,
             following: false,
-            auto_frame: true,
             free: inspector::Free::default(),
             aspect: 1.5,
             settings: Settings::default(),
@@ -486,7 +489,6 @@ impl App {
         put("link width", self.settings.link_width.to_string());
         put("node size", self.settings.node_scale.to_string());
         put("names", self.show_names.to_string());
-        put("frame selection", self.auto_frame.to_string());
         if let Some(d) = &self.dataset {
             if let Some(n) = self.selected {
                 put("selected", d.network.names[n as usize].clone());
@@ -501,6 +503,7 @@ impl App {
             }
             d.pins.save(&d.network, d.folders(), &mut put);
             self.tools.save(&mut put);
+            self.resting.save(&mut put);
             if let Some(v) = &d.versions {
                 put("version", v.now.to_string());
                 if let Some(c) = &v.compared {
@@ -521,8 +524,8 @@ impl App {
             }
             self.matching.save(&mut put);
             values::save(&d.extracted, &mut put);
-            if let Some(table) = self.table.as_ref().filter(|t| t.names_title != "name") {
-                put(NAMES_ARE, table.names_title.clone());
+            if d.names_are != "name" {
+                put(NAMES_ARE, d.names_are.clone());
             }
             put(UNDIRECTED, d.own.undirected.to_string());
             put("hide unlinked", d.hides_unlinked().to_string());
@@ -532,8 +535,9 @@ impl App {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
                     put(name, d.write_along(along));
                 }
-                put("spread", d.spread.to_string());
             }
+            looks::save_globe(d.globe.as_ref(), &mut put);
+            put("spread", d.spread.to_string());
             if let Some(t) = &self.timeline {
                 put("time", d.network.columns[t.column].name.clone());
                 put("time at", t.at.to_string());
@@ -559,9 +563,7 @@ impl App {
         s.link_opacity = number("link opacity", 0.0, 1.0).unwrap_or(s.link_opacity);
         s.link_width = number("link width", 0.5, 4.0).unwrap_or(s.link_width);
         s.node_scale = number("node size", 0.2, 5.0).unwrap_or(s.node_scale);
-        let checked = |name: &str, now: bool| view.get(name).map_or(now, |v| v != "false");
-        self.show_names = checked("names", self.show_names);
-        self.auto_frame = checked("frame selection", self.auto_frame);
+        self.show_names = view.get("names").map_or(self.show_names, |v| v != "false");
         if let Some(camera) = view.get("camera").and_then(|text| read_camera(text)) {
             self.camera = camera;
             self.glide = None;
@@ -675,9 +677,7 @@ impl App {
         self.paint = Paint::default();
         let mut table = Table::new(&dataset.network, !dataset.has_direction());
         table.absent.clone_from(&dataset.absent);
-        if let Some(title) = dataset.view.get(NAMES_ARE) {
-            table.names_title.clone_from(title);
-        }
+        table.names_title.clone_from(&dataset.names_are);
         table.update(&dataset.network);
         self.renderer.set_network(
             &self.gpu.device,
@@ -714,6 +714,7 @@ impl App {
         self.stale = true;
         let view = dataset.view.clone();
         self.matching = matching::Matching::new(&dataset);
+        self.removed = removing::Removed::default();
         if !dataset.is_again {
             self.tools = tools::Tools::restore(&view);
             self.graph_opening = None;
@@ -724,7 +725,7 @@ impl App {
                 self.tools.have_folders(&view);
             }
         }
-        self.tools.offers = dataset.files.as_ref().map_or(Vec::new(), |f| f.offers());
+        self.tools.offers = histories::offers(&dataset);
         self.linking = linkers::Linking::default();
         self.finding.stop();
         self.analyses = analyses::Analyses::default();
@@ -734,16 +735,31 @@ impl App {
         self.odd_by = dataset.oddities.as_ref().map(|o| o.by);
         self.links_reversed = dataset.layering.as_ref().is_some_and(|l| l.reversed);
         self.communities_detail = dataset.groups.as_ref().map_or(1.0, |g| g.search.detail);
+        let is_new = !view.contains_key(tools::HAS_APPEARANCE);
+        if is_new && dataset.in_git.is_some() && dataset.versions.is_some() {
+            // It says where they're from.
+            let step = da_analysis::filter::Step::History(histories::GIT.into());
+            self.tools.add_first(step);
+            self.tools.settle();
+        }
         if dataset.several_versions().is_some() {
             // That's where to go through them.
-            self.tools.add_fourth_axis();
-            self.tools.make_room(&da_analysis::filter::Step::FourthAxis);
+            self.tools.add_timeline();
+            self.tools.make_room(&da_analysis::filter::Step::Timeline);
             self.tools.settle();
         }
         let is_again = dataset.is_again;
         self.dataset = Some(dataset);
-        self.jump_to_fit();
+        if is_again && !self.following {
+            // The same file, read another way.
+            self.look_at_selection();
+        } else {
+            self.jump_to_fit();
+        }
         self.restore_view(&view);
+        if let Some(now) = self.looks().filter(|_| !is_again) {
+            self.resting = switching::Resting::read(&view, now);
+        }
         if !is_again {
             self.start_noticing();
         }
@@ -765,7 +781,8 @@ impl App {
             return;
         }
         let best = || {
-            let column = best_column(&dataset.network, &dataset.summaries)?;
+            let groups = best_column(&dataset.network, &dataset.summaries);
+            let column = groups.or_else(|| best_measure(&dataset.network, dataset.coordinates))?;
             Some(ColorBy::Column(
                 dataset.network.columns[column].name.clone(),
             ))
@@ -990,6 +1007,7 @@ impl eframe::App for App {
         self.receive(&ctx);
         self.receive_links(&ctx);
         self.receive_finding(&ctx);
+        self.stop_following(&ctx);
         self.shortcuts(&ctx);
         self.look_when_ready(&ctx);
         self.menu_open = egui::Popup::is_any_open(&ctx);
@@ -1025,10 +1043,12 @@ impl eframe::App for App {
 
         self.update_searches(&ctx);
         self.update_values(&ctx);
+        self.drop_findings(&ctx);
         self.update_tools();
         self.refresh_history(&ctx);
         self.refresh_links(&ctx);
         self.refresh_analyses(&ctx);
+        self.resume(&ctx);
         self.notice_changes(&ctx);
 
         // A measurement shows only itself, so that nothing else takes time.

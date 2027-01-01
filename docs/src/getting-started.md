@@ -22,16 +22,17 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 - **The menus** hold every command. Point at a gray one to see why it can't be used now.
 - **The Inspector** is about the selected [nodes](#select-several-nodes) or folder, with a line to each. Drag it wherever it's out of the way.
   **More** shows everything there is to know.
+- **Help > About** has links to the source code and this guide.
 - **The cube** at the lower left of the 3D view turns along with it. Click a side to look from there, or
   one of its flat corners for a view at an angle. Drag it to orbit.
 - **The Work Panel** has two tabs. **Table** lists the nodes; point at a column's name to see what kind of
   detail it is, and how many are different or missing. **Node Graph** begins with what's open, in the
-  **Data** tool, and decides how everything is [arranged](#layout-and-4th-axis), [looks](#color-and-size) and is [filtered](#filter-with-the-node-graph), and has
+  **Data** tool, and decides how everything is [arranged](#layout-and-timeline), [looks](#color-and-size) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#find-patterns) that find things.
-  Its **4th Axis** tool plays [versions](#go-through-a-networks-history) and
+  Its **Timeline** tool plays [versions](#go-through-a-networks-history) and
   [time](#move-through-time). **Larger** fills the window with the panel.
 - **The line at the bottom** says what's going on, what's hidden, and which version or moment you're
-  looking at. Click that to go to the **4th Axis** tool.
+  looking at. Click that to go to the **Timeline** tool.
 
 The four small buttons next to the Work Panel's **×** put it at the left, the top, the bottom or the right of the
 window. Beside the 3D view, there's room for both. The app remembers the side for next time. Drag the panel's
@@ -107,7 +108,7 @@ what each column holds. Point at its name in the **Table** tab to see that:
 - **Date**: `2020-03-04`, `3/4/2020 5:30 PM`, `4.3.2020` and similar, with a four-digit
   year. If day and month could be either way around in the whole column, it's read as
   month first, and the app says so.
-- **Place**: columns called latitude and longitude (or lat, lon, lng).
+- **Place**: columns called latitude and longitude (or lat, lon, lng). Longitude can go from -180 to 180 or from 0 to 360.
 - **Category**: words that repeat, like countries. Good for colors.
 - **Text**: everything else.
 
@@ -170,8 +171,8 @@ file becomes a node, just as it is on your disk. Tools add the rest:
 
 - **A tool for each language**, such as **Rust** or **TypeScript**, links its files to those they import, include, copy or
   call. They're there from the start. With over four languages, a single **Imports** tool does it for all of them.
-- **Git**, **Mercurial**, **Subversion** or **CVS** adds the history: who changed what, and when. Press **Add Git** in
-  the **Data** tool, or choose it under **Add**. Then only files that Git keeps are shown, so what was built or
+- **Git**, **Mercurial**, **Subversion** or **CVS** adds the history: who changed what, and when. Choose it under
+  **Add**. Then only files that Git keeps are shown, so what was built or
   ignored is gone. Delete the tool or its wire to see the folder as it is again.
 - **Changed Together**, under **Add**, joins files that the same commits keep changing, stronger the more often. It
   needs a history. Commits with over 30 files are left out, since they say nothing about which belong together.
@@ -204,7 +205,9 @@ Nothing in a repository is run or changed.
   the commits that changed both. It can be chance, so read those before you conclude
   anything.
 - **The Inspector** lists for a file, under **More**, what it imports, what imports it, and its commits.
-- **Play**, in the **4th Axis** tool, which comes with a history, replays it by day, week, month or longer,
+- **Open**, in the Inspector while files are arranged **by folder**, opens the file as it is on your disk now, in the app your
+  system has for it. That's the same as a double-click in Finder or Explorer, so scripts may run.
+- **Play**, in the **Timeline** tool, which comes with a history, replays it by day, week, month or longer,
   depending on how long it is. A file that was renamed stays the same node.
 
 #### What's known about a file
@@ -219,7 +222,7 @@ Use them like any other column: search, sort, filter, color, size, or put them o
 
 With a history the dates come from that, since the disk only knows when a file was fetched.
 "Created" is then the first commit that has the file. Without one, a date can also be **time**, in
-a **4th Axis** tool, to replay how it filled up. Windows doesn't tell the owner, and some
+a **Timeline** tool, to replay how it filled up. Windows doesn't tell the owner, and some
 disks don't know when a file was created.
 
 Everything else works on files too. **Communities** finds the parts a codebase really
@@ -248,13 +251,13 @@ each commit's message. Think of that before you share one. Email addresses aren'
 
 A network can have several versions, such as a project's dependencies over the years.
 
-- **From Git:** open a `Cargo.lock`, a table or a network that's in a Git repository, then choose
-  **File > Load Its History**. Every commit that changed the file is a version, and so is the file
+- **From Git:** open a `Cargo.lock`, a table or a network that's in a Git repository, then add
+  a **Git** tool and press **Load Its History** in it. **File > Load Its History** does it right away. Every commit that changed the file is a version, and so is the file
   as it is now if that isn't committed. This needs Git on your computer.
 - **From files:** choose or drop several files at once, or name them on the command line. They're put in order of their names,
   with 9 before 10.
 
-The **4th Axis** tool then shows how much each version changed. **Play** goes through
+The **Timeline** tool then shows how much each version changed. **Play** goes through
 them. Click or drag on the bars to go to any. The left and right arrow keys go one at a time,
 wherever you are. Nodes stay in the same place, so you can see what comes and goes.
 
@@ -270,7 +273,7 @@ to see how it differs. **More** in the Inspector tells in which versions a node 
 
 ### Compare two versions
 
-In the **4th Axis** tool, check **Compare with** to see what's different between the version you're looking at and
+In the **Timeline** tool, check **Compare with** to see what's different between the version you're looking at and
 another. Type that one's number, choose **The one before**, or hold Shift and click on the
 bars. It stays the same while you go to other versions or play them.
 
@@ -291,7 +294,8 @@ What you find elsewhere is still about the version you're looking at, without wh
 
 Select a node and press **More** in the Inspector to see everything known about it. Behind each detail is the
 number of other nodes that share it. Check one, and lines go to all of them, in the color
-of that detail's name.
+of that detail's name. That also [pins](#pin-what-you-find) the node, so you find it again by its gold ring.
+What a **Table** tool made of a detail is right below it, and comes first while the Inspector is small.
 
 - **Words** match when they're the same, whatever their capitals.
 - **Dates, numbers and places** match when they're near. How near is up to you: check one
@@ -445,7 +449,8 @@ suits this best, but any links with a direction will do.
 
 - Set **links lead to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
-- **Arrange in layers**, or **in layers** in the **Layout** tool, makes height the layer, while links decide the rest.
+- **Arrange in layers** makes height the layer, while links decide the rest. That's **along axes** in the **Layout**
+  tool, with **layer** for y and **links** for x and z.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
   many need them.
 - **Circles** are nodes that all need each other. They share a layer. If most of the network
@@ -477,16 +482,17 @@ and passes on others, and shows how many. The network changes as you build.
 | **Invert** | Passes on what didn't come in |
 | **Links from File**, **Link by ID or Name**, **Link by Similarity**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
 | **Appearance** | Gives the nodes that come in a [color and size](#color-and-size), and passes them all on. Takes any number of wires. |
-| **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, or along axes of your choice |
-| **4th Axis** | Which detail to [play through](#move-through-time), such as a date |
+| **Layout** | Decides where nodes go: by links, by folder, on a globe, by orbit, along axes of your choice, or at random |
+| **Timeline** | Which detail to [play through](#move-through-time), such as a date |
 | **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | Look for [patterns](#find-patterns) among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
 
-**Appearance**, **Layout**, **4th Axis** and **Result** take any number of wires, and get the nodes of all of them. In other
+**Appearance**, **Layout**, **Timeline** and **Result** take any number of wires, and get the nodes of all of them. In other
 tools a new wire replaces the old one. While you drag a wire, it's in front of the
-tools, and afterward behind them.
+tools, and afterward behind them, where it's a faint dotted line.
 
-**Fit All** brings every tool back into view, and so does a double-click on the background.
+**Fit All** zooms so that every tool is in view. Nothing else does, once a graph is open: when you add a tool with
+**Add**, the graph only moves over as far as it takes to see it.
 
 Tools arrange themselves in rows to suit the panel, until you move one. From then on they stay where you put them,
 on a grid. **Tidy Up** puts them in order again, and **Undo** takes that back.
@@ -495,7 +501,7 @@ Lists of details show the first value next to each name, to tell what's in it.
 
 ### Several tests in one filter
 
-**+** in the corner of a **Filter** tool adds another test to it. A node has to pass all of them, like
+**+** at the right of a **Filter** tool's title adds another test to it. A node has to pass all of them, like
 "name contains `src/`" **and** "name does not contain `test/`". Click **and** to make it **or**: then one is
 enough. That goes for the whole tool, so for a mix of both, use several tools.
 
@@ -503,12 +509,24 @@ enough. That goes for the whole tool, so for a mix of both, use several tools.
 
 An **Appearance** tool says how the nodes that come in look, and leaves others alone. It passes all of them on. Put
 one right after a **Filter** to give what that keeps its own color and size, or lead several wires into one to
-make them all look the same. A network opens with one that gets every node.
+make them all look the same. A network opens with one that gets every node. It colors by a detail that sorts nodes into groups, or
+by a measurement such as a temperature if there is none.
 
-- **Color by** a detail, or choose **custom color** and pick one below it.
+- **Lists of details** begin with what nodes are called, such as `id` or `name`. If those are numbers, they can go along an axis, too.
+- **Color by** any detail, or by links. Or choose **custom color** and pick one below it.
+- **Words** get a color each. Click one in the tool to choose another, and **Reset** there to go back.
+- **Numbers and dates** run from blue, the lowest, through orange to red, the highest. Nodes without a value are gray.
 - **Size by** links or a detail, or choose **custom value** and set it below. 1 is the size of nodes without links.
 - **leave as is** keeps what a tool before it decided. New tools begin with that.
 - **Communities** and the like change the **Appearance** tool that gets every node, and add one if there is none.
+
+To change the colors of numbers and dates, use the bar in the tool:
+
+- **Under each point** is the value that gets its color. It follows along while you drag the point.
+- **Click the bar** to add a point there, up to 16.
+- **Drag a point** to move it, for example to give more colors to where most values are.
+- **Click a point** to choose its color, type its value, or remove it.
+- **Reset colors** brings back the usual ones.
 
 It also tells what the colors mean. It shows the main ones until you click **more**, and then up to 60. While you
 filter, those with nothing left are faded and come last.
@@ -520,23 +538,23 @@ If several tools give a node a color or a size, one of them decides:
    also among a thousand others with another.
 3. **With as many nodes,** the lower tool in the graph does.
 
-**Filter** and other tools that can leave nodes out or add some have a ring next to their ×. Click it to choose a color for
+**Filter** and other tools that can leave nodes out or add some have a ring at the right of their title. Click it to choose a color for
 the nodes the tool passes on. The same rules go for those.
 
 - **Nodes left out further on** still fade or disappear.
 - **To color without leaving anything out**, don't lead the tool to **Result**.
 
-### Layout and 4th Axis
+### Layout and Timeline
 
-A network opens with **Data**, **Layout**, **Appearance** and **Result** in a row. **Layout** and **4th Axis** hold
+A network opens with **Data**, **Layout**, **Appearance** and **Result** in a row. **Layout** and **Timeline** hold
 settings for the whole network:
 
 - They work the same wherever they are, and pass every node on. A filter before them changes nothing
   about them.
-- There's one of each at most. Taking one out leaves its settings as they are, and **Add** brings the tool back.
+- There's one of each at most. Taking out **Layout** scatters the nodes at random, and taking out **Timeline** shows every
+  moment at once.
 - They follow along when something else changes a setting, like **Dependencies**.
-- **Undo** takes back those changes too. **Use it** switches the filtering off, and the colors that only some
-  nodes get.
+- **Undo** takes back those changes too.
 
 ### Filter step by step
 
@@ -580,6 +598,8 @@ the Inspector of a folder, chooses that folder in the **Folder** tool.
 
 - **Add** puts a tool right before the result. To put one elsewhere, right-click the background,
   or drag a wire from a dot and let go over empty space. It goes where you clicked or let go.
+- Drag a tool that has no wires yet over a wire, and let go once the wire lights up. The tool is then part of it.
+- A wire lights up when the pointer is close enough to right-click it.
 - Right-click a wire and choose **Inject** to put a tool into it. On a tool, **Inject** puts another right
   after it. What comes after moves along if there isn't room.
 - Lead as many wires into **Result** as you like. It takes the nodes from any of them, and
@@ -588,11 +608,15 @@ the Inspector of a folder, chooses that folder in the **Folder** tool.
 - Other inputs take one wire, so a new one replaces it. For nodes that are in both of two sets, or
   only in one, use **Combine**.
 - A tool added or clicked in before a **Result** with several wires takes over all of them.
+- **What a tool did goes with it** when you take it out: links, colors, positions, communities and so on. **Undo** brings
+  back both. Without **Data**, or a wire into **Result**, there's nothing to see.
+- **The switch** next to a tool's **×** turns just that tool off. Nodes go through it as if it weren't there: a filter keeps
+  everything, links and communities go away, and nodes that were colored by them are gray. Its settings stay, and so does
+  everything that went by it. Switch it on, and it's all back. Projects keep which tools are off.
+  With **Data** or **Result** off, there's nothing to see.
 - Take a tool out with its **×**, or with **Delete** when you right-click it. The tools beside it are joined.
   **Delete** on a wire takes out just that wire.
 - **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the tools.
-- **Use it** switches the whole graph on and off. So does **Turn it off** in the line at the
-  bottom of the window.
 
 A tool that can't work says why, and passes nothing on. A result with no other wires then does nothing. The graph works along with
 the table's search, and follows you through versions. It's saved with the project.
@@ -614,17 +638,18 @@ values you typed into tools are in it, and so are names of nodes you picked with
 
 In the node graph, choose **along axes** in the **Layout** tool. Each of x, y and z can then be:
 
-- **from links**: linked nodes pull together
+- **links**: linked nodes pull together. Hover over it once it's chosen to see what the links were made from
 - **flat**: every node is level
 - **random**: nodes are spread out, which means nothing but keeps them apart. The same nodes always go to the same
-  places.
+  places. The more nodes, the further out they go, so that they stay about equally far apart.
 - **any column**, with its values marked along a line
 
 The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
 words, where it begins.
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
-a timeline. For places on Earth, **on a globe** and **on a flat map** set all three at once.
+a timeline. For a flat map of places on Earth, choose longitude for x, latitude for y and **flat** for z.
+Distances then keep their proportions.
 
 - **Dates** can go by the hour, the day of the week or the month alone, to look for
   patterns that repeat.
@@ -632,32 +657,41 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
 - **log** makes each power of ten equally long, for numbers that run from tiny to huge.
   It's checked for you when a column needs it, and leaves out anything that isn't above 0.
 - **Nodes without a value** for one of the axes are hidden and counted.
-- **pull apart** moves nodes at the same spot slightly, so you can see how many there
-  are. Uncheck it for exact places.
+- **separate overlapping nodes** moves nodes at the same spot slightly, so you can see how many there
+  are. Uncheck it for exact places. It's there for **on a globe** too, and for **at random**, where it keeps nodes from
+  being right on top of each other.
+
+### Put places on a globe
+
+With places on Earth, choose **on a globe** in the **Layout** tool. It finds the columns with **longitude** and
+**latitude** by itself. If those aren't the right ones, or there are several, choose others below it. Nodes without a
+real place are hidden and counted.
 
 ### Make room between nodes
 
 When everything sits on top of each other, stretch it out: hold Shift and scroll in the 3D view. Nodes stay as large
 as they are and only their distances change, which isn't the same as zooming in. What's in the middle of the view stays there.
 
-The **Layout** tool has the same as numbers, from ×0.05 to ×200: one for each axis, or a single one when nodes aren't placed
-along axes. Drag a number, or click it and type. ×1 is the usual size.
+The **Layout** tool has the same as numbers, from ×0.05 to ×200: next to x, y and z **along axes**, and after **Scale** for
+every other layout. So you can also stretch a globe, or nodes at random. Drag a number, or click it and type. ×1 is the usual size.
 
-- **lock scales** keeps x, y and z equal. It's checked to begin with.
-- Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer, which lights up while you
-  hold Shift.
+- **lock scales**, for **along axes** and **on a globe**, keeps x, y and z equal. It's checked to begin with. Every
+  other layout has one scale for all three.
+- Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer. If axes are
+  drawn, that one lights up while you hold Shift.
 - Projects keep the scales, and so does a node graph saved by itself. **Undo** takes a change back.
 
 ## Move through time
 
-x, y and z say where nodes are. The fourth axis is one to move along, such as time. Add a **4th Axis**
+To see how things changed, go through time. Add a **Timeline**
 tool, and choose a date or number column in it. The bars in the
 tool then show how much there is at each moment, with quiet times drawn a
 little taller than they really are. Press **Play**, or drag along them. There are
 two ways to go through time:
 
-- **Build up** shows everything up to that moment.
-- **Moving window** shows only the latest stretch, as long as you choose.
+- **everything so far** shows all nodes up to that moment, so the picture builds up.
+- **only this slice** shows just one stretch of time, and hides the rest. Set how long it is with the slider, or drag its
+  left edge in the bars. When you press **Play** it moves along, like a film.
 
 A link shows only while both its nodes do. Nodes without a time never show, and the tool
 counts them. Time doesn't move anything, so any arrangement can be played.
@@ -677,7 +711,7 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd`-drag (Mac) or `Ctrl`-drag in the 3D view | Select more nodes by dragging around them |
 | Shift-click a row in the table | Select every row from the last one clicked |
 | Click a column's name | Sort by it; again to reverse |
-| `F` | Fit the selected node and its connections, several nodes, the selected folder, or the whole network in view |
+| `F` | Bring everything into view |
 | `Shift+F`, or **Fly** beside the cube | [Fly through the network](#fly-through-the-network) |
 | `Esc` | Stop flying, or clear the selection |
 | Left and right arrow | Go to the version before or after |
@@ -690,15 +724,15 @@ counts them. Time doesn't move anything, so any arrangement can be played.
 | `Cmd+,` or `Ctrl+,` | Settings |
 
 The view turns and zooms around the selected node, or around the center of the network
-when nothing is selected. Panning moves it aside until you press `F` or select something
-else.
+when nothing is selected. Selecting something brings it to the middle without zooming. Panning
+moves it aside until you select something else or press `F`.
 
 While the Inspector is there, what's selected is in the middle of the room beside it, so it stays in sight.
 Drag the Inspector to the other side and the view follows.
 
-Selecting a node also moves in or out to show its direct connections. For a node with
-more than 20, that's the nearest nine in ten. Turn off **View > Frame the Selection** to keep
-the same distance instead.
+The view only zooms by itself when you open something. To see all of it again, press `F` or choose **View > Fit All**.
+**View > Fit the Selection** shows what's selected up close: a node with its direct connections (for more than 20,
+the nearest nine in ten), several nodes, or a folder.
 
 A search looks in names and details, and fades everything it doesn't find.
 Links fade toward those nodes, and so do folders, colors in the legend and lines in the lists that
@@ -731,6 +765,8 @@ click the first row and Shift-click the last. A folder adds all its files.
 The view waits until you let go of the key, then moves to show them all, and turns around their middle.
 The Inspector says how many links they have, between them and to others, and what they all have in common.
 
+- **Select Linked** adds every node that a line leads to: by a link, or as a match for a detail you checked. It's there
+  for a single node too. Press it again to go one step further.
 - **More** lists them. Click one to select only that, or its **×** to leave it out.
 - **Only these** adds a tool to the node graph that fades the rest.
 - **What they need** and **What needs them** follow links from all of them.
@@ -804,13 +840,13 @@ of it is added as new details. The column itself stays as it is.
 | **all numbers** | Every number in a text, up to 8 |
 
 In the sample, choose **XY** for **string3**, which makes **string3 x** and **string3 y**. Use them like any other
-detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TIME**. Then add a **4th Axis** tool, choose
+detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TIME**. Then add a **Timeline** tool, choose
 **time_stamp time** there, and press **Play** to see the rows appear one after the other.
 
 - Every row is read, wherever the tool is in the graph.
 - The new details go when you choose **as it is**, or take out the tool.
 - Point at the names of the new details to see their lowest and highest values.
-- **«** beside the tool's title hides the list of new details, so that the tool takes less room. **»** brings it back.
+- **«** at the right of the tool's title hides the list of new details, so that the tool takes less room. **»** brings it back.
 - For two things from the same column, add another **Table** tool.
 - Numbers can be anywhere in the text: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` only count as colors.
 - If **XY** gives points on Earth, **on a globe** in the **Layout** tool works too.

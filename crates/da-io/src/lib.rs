@@ -44,6 +44,8 @@ pub struct Import {
     pub network: Network,
     /// What wasn't, or isn't certain.
     pub problems: Problems,
+    /// The heading of the column that the nodes' names are from, if that's all it's used for.
+    pub names_are: Option<String>,
     /// How the rows of a table were read, if the file was one.
     pub rows: Option<Rows>,
     /// The tables to choose from, if it's a kind of file that can have several.

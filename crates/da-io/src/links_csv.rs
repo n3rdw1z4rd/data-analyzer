@@ -135,6 +135,7 @@ pub(crate) fn read_counting(bytes: &[u8], separator: u8, by_row: bool) -> Result
     Ok(Import {
         network,
         problems,
+        names_are: None,
         rows: None,
         tables: None,
         is_directed: true,

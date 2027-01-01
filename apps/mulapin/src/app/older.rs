@@ -294,6 +294,7 @@ mod tests {
         let look = Appearance {
             color: ColorBy::Column("kind".into()),
             size: SizeBy::Links,
+            ..Appearance::default()
         };
         assert_eq!(steps[3], Step::Appearance(look));
     }

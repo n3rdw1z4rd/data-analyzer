@@ -21,12 +21,14 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
 use super::analyses::{self, Listed, Nodes};
-use super::fourth::window;
 use super::histories;
 use super::linkers;
 use super::looks::{Controls, Looks, Wish};
 use super::panel::closing_title;
+use super::removing::Present;
+use super::switching::switch;
 use super::tidy::{snap, tidy};
+use super::time::window;
 use super::words::with_commas;
 use super::work::{Tab, any_size};
 use super::{App, scroll_both_ways};
@@ -81,10 +83,12 @@ const MORE_ROOM: f32 = 75.0;
 const GRID_LINES: f32 = 100.0;
 /// How small the tools can get. Too small to read, but then dozens of them still fit.
 const SMALLEST: f32 = 0.1;
-/// Fit the tools again when their panel grows or shrinks by this much at once.
-const MUCH_LARGER: f32 = 150.0;
-/// The same for tools that keep themselves in order, since they were last put there.
+/// Put tools in order again when their panel has grown or shrunk by this much since.
 const RESIZED: f32 = 40.0;
+/// With a change this large at once, the panel went to another side or fills the window.
+const DOCKED: f32 = 150.0;
+/// New tools have their size after this long.
+const SETTLES: Duration = Duration::from_millis(400);
 /// Changes within this time of each other are undone together.
 const TOGETHER: Duration = Duration::from_millis(1_000);
 /// Most changes that can be undone.
@@ -99,8 +103,8 @@ pub(super) struct Tools {
     colors: HashMap<NodeId, [u8; 3]>,
     /// The tools that are drawn without their widest part.
     narrow: HashSet<NodeId>,
-    /// Whether they have any effect.
-    pub on: bool,
+    /// The tools that are switched off.
+    off: HashSet<NodeId>,
     /// How many nodes come out of each tool, or what's wrong with it.
     outcomes: HashMap<NodeId, Result<usize, String>>,
     /// The nodes that come out of each tool that looks inside files.
@@ -118,18 +122,34 @@ pub(super) struct Tools {
     /// From places among the tools to places on screen.
     to_screen: TSTransform,
     canvas: egui::Rect,
-    /// Bring all tools into view when they're drawn next.
+    /// Nothing arrives at a result, so there's nothing to see.
+    pub is_empty: bool,
+    /// Zoom so that all tools are in view when they're drawn next.
     fit: bool,
+    /// Something changed, so put them in order then, unless someone placed them by hand.
+    untidy: bool,
+    /// They were just opened, so they're kept in view while they get their sizes.
+    following: bool,
+    /// A new tool to move into view, without zooming, and since when.
+    reveal: Option<(NodeId, Instant)>,
     /// Tools are where someone put them, so they're not to be tidied.
     by_hand: bool,
     /// How large each tool is, once it was drawn.
     sizes: HashMap<NodeId, egui::Vec2>,
+    /// Where each of them is, among the tools.
+    rects: HashMap<NodeId, egui::Rect>,
     /// How large they were when they were last brought into view.
     fitted: HashMap<NodeId, egui::Vec2>,
     /// How much room there was then.
     fitted_to: egui::Vec2,
     /// Where tools that are being dragged would be without the grid.
     loose: HashMap<NodeId, egui::Pos2>,
+    /// Whether tools were placed by hand before that began.
+    was_by_hand: bool,
+    /// The wire that a tool is held over, which goes into it when it's let go.
+    over_wire: Option<(OutPinId, InPinId)>,
+    /// The wire that was right-clicked last, if that wasn't the background.
+    wire_pressed: Option<(OutPinId, InPinId)>,
     /// Where lists in tools are on screen. Those scroll by themselves.
     lists: Vec<egui::Rect>,
     /// Where a menu was opened or a wire let go, among the tools. New tools go there.
@@ -235,7 +255,6 @@ struct Basis {
     pinned: Vec<u32>,
     directed: usize,
     reversed: bool,
-    on: bool,
     answers: Arc<HashMap<Search, Outcome>>,
 }
 
@@ -248,7 +267,7 @@ impl Basis {
             && from_the_top(&self.filter) == from_the_top(&other.filter)
             && self.absent == other.absent
             && (&self.selected, &self.pinned) == (&other.selected, &other.pinned)
-            && (self.directed, self.reversed, self.on) == (other.directed, other.reversed, other.on)
+            && (self.directed, self.reversed) == (other.directed, other.reversed)
     }
 }
 
@@ -263,7 +282,8 @@ fn from_the_top(filter: &Filter) -> Vec<usize> {
 
 /// Whether two filters do the same, wherever their tools are.
 fn same_logic(a: &Filter, b: &Filter) -> bool {
-    let is_same = |(a, b): (&Placed, &Placed)| (&a.step, a.color) == (&b.step, b.color);
+    let is_same =
+        |(a, b): (&Placed, &Placed)| (&a.step, a.color, a.off) == (&b.step, b.color, b.off);
     a.wires == b.wires
         && a.tools.len() == b.tools.len()
         && a.tools.iter().zip(&b.tools).all(is_same)
@@ -271,18 +291,18 @@ fn same_logic(a: &Filter, b: &Filter) -> bool {
 
 impl Default for Tools {
     fn default() -> Self {
-        Self::new(Filter::usual(), true)
+        Self::new(Filter::usual())
     }
 }
 
 impl Tools {
-    fn new(filter: Filter, on: bool) -> Self {
+    fn new(filter: Filter) -> Self {
         let snarl = to_snarl(&filter);
         Self {
             colors: colors_in(&snarl, &filter),
-            narrow: narrow_in(&snarl, &filter),
+            narrow: those_in(&snarl, &filter, |b| b.narrow),
+            off: those_in(&snarl, &filter, |b| b.off),
             snarl,
-            on,
             outcomes: HashMap::new(),
             passed: HashMap::new(),
             focus_search: false,
@@ -294,11 +314,19 @@ impl Tools {
             to_screen: TSTransform::IDENTITY,
             canvas: egui::Rect::ZERO,
             fit: true,
+            untidy: false,
+            following: true,
+            reveal: None,
             by_hand: false,
             sizes: HashMap::new(),
+            rects: HashMap::new(),
             fitted: HashMap::new(),
             fitted_to: egui::Vec2::ZERO,
             loose: HashMap::new(),
+            was_by_hand: false,
+            is_empty: false,
+            over_wire: None,
+            wire_pressed: None,
             lists: Vec::new(),
             menu_at: egui::Pos2::ZERO,
             wire_clicked: None,
@@ -311,6 +339,7 @@ impl Tools {
     /// purpose, so this is the one for analyses to change. It's added if there is none.
     pub fn first_look(&mut self) -> &mut Appearance {
         let (filter, ids) = self.filter();
+        let filter = filter.in_use();
         let depths = filter.depths();
         let all = filter.tools.iter().enumerate();
         let first = all
@@ -320,13 +349,7 @@ impl Tools {
             })
             // Without a wire, it does nothing.
             .filter(|(i, _)| filter.wires.iter().any(|w| w.to == *i))
-            .filter(|(i, _)| {
-                let out = OutPinId {
-                    node: ids[*i],
-                    output: 0,
-                };
-                is_everything(&self.snarl, out)
-            })
+            .filter(|(i, _)| filter.gets_everything(*i))
             .min_by_key(|&(i, is_same)| (is_same, depths[i]));
         let id = match first {
             Some((i, _)) => ids[i],
@@ -340,14 +363,14 @@ impl Tools {
 
     /// Say how nodes look, for what's from before tools did.
     pub fn dress(&mut self, color: ColorBy, size: SizeBy) {
-        *self.first_look() = Appearance { color, size };
+        let look = self.first_look();
+        (look.color, look.size) = (color, size);
         self.settle();
     }
 
     /// The tools as they were saved. If they make no sense, the usual ones.
     pub fn restore(view: &BTreeMap<String, String>) -> Self {
         let filter = view.get("node graph").and_then(|text| older::read(text));
-        let on = view.get("node graph on").is_none_or(|v| v != "false");
         let filter = filter.filter(|f| f.check().is_ok());
         let mut tools = match filter {
             None => Self::default(),
@@ -355,7 +378,7 @@ impl Tools {
                 if !view.contains_key(HAS_SETTINGS) {
                     filter.add_settings();
                 }
-                let mut tools = Self::new(filter, on);
+                let mut tools = Self::new(filter);
                 // Older projects don't say, so leave their tools alone.
                 tools.by_hand = view.get(BY_HAND).is_none_or(|v| v != "false");
                 // Unless some became other tools, which take more room than there was.
@@ -398,6 +421,7 @@ impl Tools {
         for (b, id) in filter.tools.iter_mut().zip(&ids) {
             b.color = self.colors.get(id).copied();
             b.narrow = self.narrow.contains(id);
+            b.off = self.off.contains(id);
         }
         (filter, ids)
     }
@@ -418,7 +442,6 @@ impl Tools {
         }
         if let Ok(text) = toml::to_string(&filter) {
             put("node graph", text);
-            put("node graph on", self.on.to_string());
             put(HAS_SETTINGS, "true".into());
             put(HAS_ANALYSES, "true".into());
             put(HAS_FOLDERS, "true".into());
@@ -439,7 +462,7 @@ impl Tools {
 
     /// Tools from such a file.
     pub fn shared(filter: Filter, settings: &BTreeMap<String, String>) -> Self {
-        let mut tools = Self::new(filter, true);
+        let mut tools = Self::new(filter);
         tools.by_hand = settings.get(BY_HAND).is_some_and(|v| v == "true");
         tools
     }
@@ -496,18 +519,18 @@ impl Tools {
 
     /// Whether something picked from a list is one of the last filters.
     pub fn is_picked(&self, pick: &Pick) -> bool {
-        if !self.on {
-            return false;
-        }
         let step = pick.step();
-        self.last_filters().0.iter().any(|&b| self.snarl[b] == step)
+        let (filters, _) = self.last_filters();
+        let mut filters = filters.iter().filter(|b| !self.off.contains(b));
+        filters.any(|&b| self.snarl[b] == step)
     }
 
     /// The tool for a kind of thing, if there is one and it's in use.
     fn tool_for(&self, kind: &Pick) -> Option<&Step> {
         let (filters, _) = self.last_filters();
-        let mut steps = filters.into_iter().map(|b| &self.snarl[b]);
-        steps.find(|step| self.on && kind.is_kind(step))
+        let filters = filters.into_iter().filter(|b| !self.off.contains(b));
+        let mut steps = filters.map(|b| &self.snarl[b]);
+        steps.find(|step| kind.is_kind(step))
     }
 
     /// The folder that was picked.
@@ -534,11 +557,11 @@ impl Tools {
             self.unpick(pick);
             return;
         }
-        self.on = true;
         let step = pick.step();
         let (filters, end) = self.last_filters();
         if let Some(&old) = filters.iter().find(|&&b| pick.is_kind(&self.snarl[b])) {
             self.snarl[old] = step;
+            self.off.remove(&old);
             return;
         }
         let end = end.unwrap_or_else(|| {
@@ -577,28 +600,109 @@ impl Tools {
             self.snarl.connect(wire, input(node));
         }
         self.snarl.connect(OutPinId { node, output: 0 }, input(end));
-        self.fit = true;
+        self.untidy = true;
         node
     }
 
     /// Put a tool into the wire between `from` and `to`. Without `to`, it takes over every
     /// wire that leaves there.
     fn inject(&mut self, from: OutPinId, to: Option<InPinId>, step: Step) {
-        let info = |id| self.snarl.get_node_info(id);
-        let Some((left, before)) = info(from.node).map(|b| (b.pos, step_width(&b.value))) else {
-            return;
-        };
         let targets = match to {
             Some(to) => vec![to],
             None => self.snarl.out_pin(from).remotes,
         };
+        let Some(at) = self.make_way(from, &targets, &step) else {
+            return;
+        };
+        let node = self.snarl.insert_node(at, step);
+        self.lead_through(node, from, targets);
+    }
+
+    /// Put a tool that's there already into a wire.
+    fn move_into(&mut self, node: NodeId, from: OutPinId, to: InPinId) {
+        let step = self.snarl[node].clone();
+        let Some(at) = self.make_way(from, &[to], &step) else {
+            return;
+        };
+        if let Some(b) = self.snarl.get_node_info_mut(node) {
+            b.pos = at;
+        }
+        self.lead_through(node, from, vec![to]);
+    }
+
+    /// Have wires from one tool to others go through this one.
+    fn lead_through(&mut self, node: NodeId, from: OutPinId, targets: Vec<InPinId>) {
+        for to in targets {
+            self.snarl.disconnect(from, to);
+            self.snarl.connect(OutPinId { node, output: 0 }, to);
+        }
+        self.snarl.connect(from, InPinId { node, input: 0 });
+        self.untidy = true;
+    }
+
+    /// The wire that a tool is over, if it isn't on one yet and could be. `pin` tells where
+    /// wires begin and end.
+    fn wire_under(
+        &self,
+        node: NodeId,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) -> Option<(OutPinId, InPinId)> {
+        let step = self.snarl.get_node(node)?;
+        let is_wired = |(from, to): (OutPinId, InPinId)| from.node == node || to.node == node;
+        if step.inputs() == 0 || !step.has_output() || self.snarl.wires().any(is_wired) {
+            return None;
+        }
+        // Close is enough, as the grid may keep it from touching.
+        let area =
+            egui::Rect::from_min_size(self.snarl.get_node_info(node)?.pos, self.size_of(node))
+                .expand(CLOSE);
+        let over = self.snarl.wires().filter_map(|(from, to)| {
+            let (a, b) = (pin(AnyPin::Out(from))?, pin(AnyPin::In(to))?);
+            let points = curve(a, b).into_iter().filter(|p| area.contains(*p));
+            let nearest = points.map(|p| p.distance(area.center())).reduce(f32::min)?;
+            Some((nearest, (from, to)))
+        });
+        over.min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, wire)| wire)
+    }
+
+    /// The wire closest to a place that isn't in a tool, if it's within `reach`.
+    fn wire_near(
+        &self,
+        at: egui::Pos2,
+        reach: f32,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) -> Option<(OutPinId, InPinId)> {
+        let is_in = |(id, b): (NodeId, &egui_snarl::Node<Step>)| {
+            egui::Rect::from_min_size(b.pos, self.size_of(id)).contains(at)
+        };
+        if self.snarl.nodes_ids_data().any(is_in) {
+            return None;
+        }
+        let near = self.snarl.wires().filter_map(|(from, to)| {
+            let points = curve(pin(AnyPin::Out(from))?, pin(AnyPin::In(to))?);
+            let parts = points.windows(2);
+            let nearest = parts.map(|p| away(at, p[0], p[1])).reduce(f32::min)?;
+            Some((nearest, (from, to)))
+        });
+        let closest = near.min_by(|a, b| a.0.total_cmp(&b.0));
+        closest
+            .filter(|(away, _)| *away <= reach)
+            .map(|(_, wire)| wire)
+    }
+
+    /// Where a tool goes that comes between one tool and others. Those move if there isn't
+    /// room.
+    fn make_way(&mut self, from: OutPinId, targets: &[InPinId], step: &Step) -> Option<egui::Pos2> {
+        let info = |id| self.snarl.get_node_info(id);
+        let (left, before) = info(from.node).map(|b| (b.pos, step_width(&b.value)))?;
         let next = targets.iter().filter_map(|to| info(to.node));
         let next = next.map(|b| b.pos).reduce(egui::Pos2::min);
         let mut at = left + egui::vec2(before, 0.0);
         match next {
             Some(next) if next.x > left.x => {
                 // Move what comes after along, if there isn't room.
-                let missing = at.x + step_width(&step) - next.x;
+                let missing = at.x + step_width(step) - next.x;
                 if missing > 0.0 {
                     let mut moved = self.after(from.node);
                     // Unless it's on another wire.
@@ -618,13 +722,7 @@ impl Tools {
             Some(next) => at = snap(left + (next - left) / 2.0),
             None => {}
         }
-        let node = self.snarl.insert_node(at, step);
-        for to in targets {
-            self.snarl.disconnect(from, to);
-            self.snarl.connect(OutPinId { node, output: 0 }, to);
-        }
-        self.snarl.connect(from, InPinId { node, input: 0 });
-        self.fit = true;
+        Some(at)
     }
 
     /// Put a tool after this one, or before it if nothing comes out of it.
@@ -687,9 +785,12 @@ impl Tools {
     fn remember(&mut self, filter: &Filter, looks: Option<Looks>) {
         let same_looks = self.last_looks.is_none() || looks == self.last_looks;
         if !same_logic(filter, &self.last) || !same_looks {
+            let mut both = filter.tools.iter().zip(&self.last.tools);
+            let is_switched = both.any(|(new, old)| new.off != old.off);
             // Typing a word is one change, but a new tool is always one of its own.
             let is_new = filter.tools.len() != self.last.tools.len()
                 || filter.wires != self.last.wires
+                || is_switched
                 || self.changed.elapsed() > TOGETHER;
             if is_new {
                 self.keep_for_undo();
@@ -718,7 +819,26 @@ impl Tools {
         self.last = self.filter().0;
         self.keep_for_undo();
         self.by_hand = false;
-        self.fit = true;
+        self.untidy = true;
+    }
+
+    /// Leave the graph as large as it is from now on.
+    pub fn stop_following(&mut self) {
+        self.following = false;
+    }
+
+    /// How far the graph has to move for a new tool to be in view.
+    fn way_to_new(&mut self) -> egui::Vec2 {
+        // A tool needs a few frames to get its size.
+        self.reveal.take_if(|(_, since)| since.elapsed() > SETTLES);
+        let place = |(id, _): &(NodeId, Instant)| {
+            let at = self.snarl.get_node_info(*id)?.pos;
+            Some(egui::Rect::from_min_size(at, *self.sizes.get(id)?))
+        };
+        let Some(rect) = self.reveal.as_ref().and_then(place) else {
+            return egui::Vec2::ZERO;
+        };
+        into_view(self.to_screen * rect, self.canvas)
     }
 
     /// About how large a tool is.
@@ -727,16 +847,20 @@ impl Tools {
         known.unwrap_or_else(|| room_for(&self.snarl[id]))
     }
 
-    /// Get ready to bring all tools into view: put them in order first, unless someone
-    /// did that by hand.
-    fn prepare_fit(&mut self) {
+    /// Put the tools in order, unless someone did that by hand. The data stays where it is,
+    /// and the others go around it.
+    fn put_in_order(&mut self) {
         let (filter, ids) = self.filter();
         let sizes: Vec<egui::Vec2> = ids.iter().map(|id| self.size_of(*id)).collect();
         if !self.by_hand {
             let places = tidy(&sizes, &filter.depths(), self.canvas.size());
+            let is_data = |id: &NodeId| self.snarl[*id] == Step::Data;
+            let first = ids.iter().position(is_data).unwrap_or(0);
+            let now = ids.get(first).and_then(|id| self.snarl.get_node_info(*id));
+            let shift = now.map_or(egui::Vec2::ZERO, |b| snap(b.pos) - places[first]);
             for (id, at) in ids.iter().zip(places) {
                 if let Some(b) = self.snarl.get_node_info_mut(*id) {
-                    b.pos = at;
+                    b.pos = at + shift;
                 }
             }
         }
@@ -745,7 +869,16 @@ impl Tools {
     }
 
     /// Keep tools on the grid while they're dragged. `before` is where they were drawn.
-    fn keep_on_grid(&mut self, before: &HashMap<NodeId, egui::Pos2>, is_held: bool) {
+    /// Letting one go over a wire puts it in there.
+    fn keep_on_grid(
+        &mut self,
+        before: &HashMap<NodeId, egui::Pos2>,
+        is_held: bool,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) {
+        if self.loose.is_empty() {
+            self.was_by_hand = self.by_hand;
+        }
         for (id, old) in before {
             let Some(b) = self.snarl.get_node_info_mut(*id) else {
                 continue;
@@ -758,8 +891,18 @@ impl Tools {
                 self.by_hand = true;
             }
         }
-        if !is_held {
-            self.loose.clear();
+        let mut dragged = self.loose.keys().copied();
+        let one = dragged.next().filter(|_| self.loose.len() == 1);
+        let wire = one.and_then(|node| Some((node, self.wire_under(node, pin)?)));
+        self.over_wire = wire.map(|(_, wire)| wire).filter(|_| is_held);
+        if is_held {
+            return;
+        }
+        self.loose.clear();
+        if let Some((node, (from, to))) = wire {
+            self.move_into(node, from, to);
+            // It has its place in the row now, so that can be tidied again.
+            self.by_hand = self.was_by_hand;
         }
     }
 
@@ -771,13 +914,15 @@ impl Tools {
             by_hand,
         } = self.undo.pop()?;
         self.by_hand = by_hand;
-        self.fit |= filter.tools.len() != self.last.tools.len();
+        self.untidy |= filter.tools.len() != self.last.tools.len();
         self.snarl = to_snarl(&filter);
         self.colors = colors_in(&self.snarl, &filter);
-        self.narrow = narrow_in(&self.snarl, &filter);
+        self.narrow = those_in(&self.snarl, &filter, |b| b.narrow);
+        self.off = those_in(&self.snarl, &filter, |b| b.off);
         self.wire_clicked = None;
         // Numbers of tools may stand for others now.
         self.sizes.clear();
+        self.rects.clear();
         self.last = filter;
         // Going back is no change to undo.
         self.last_looks = None;
@@ -822,13 +967,13 @@ impl Tools {
             self.snarl.connect(OutPinId { node, output: 0 }, to);
         }
         self.snarl.connect(from, InPinId { node, input: 0 });
-        self.fit = true;
+        self.untidy = true;
         node
     }
 
     /// What each tool for it looks for inside files.
     pub fn searches(&self) -> Vec<Search> {
-        let searches = self.snarl.nodes().filter_map(|step| match step {
+        let searches = self.used().filter_map(|step| match step {
             Step::Search(search) => Some(search.clone()),
             _ => None,
         });
@@ -850,10 +995,23 @@ impl Tools {
 
     /// Have a tool to look inside files, ready to type in.
     pub fn start_search(&mut self) {
-        if self.searches().is_empty() {
-            self.add(Step::Search(Search::default()));
+        let mut steps = self.snarl.nodes_ids_data();
+        let is_search = |step: &Step| matches!(step, Step::Search(_));
+        let there = steps.find(|(_, b)| is_search(&b.value)).map(|(id, _)| id);
+        if let Some(there) = there.filter(|_| self.searches().is_empty()) {
+            self.off.remove(&there);
         }
-        (self.on, self.focus_search, self.fit) = (true, true, true);
+        let node = there.unwrap_or_else(|| self.add(Step::Search(Search::default())));
+        self.reveal = Some((node, Instant::now()));
+        (self.focus_search, self.untidy) = (true, true);
+    }
+
+    /// How every tool for that says nodes look.
+    pub fn appearances(&mut self) -> impl Iterator<Item = &mut Appearance> {
+        self.snarl.nodes_mut().filter_map(|step| match step {
+            Step::Appearance(look) => Some(look),
+            _ => None,
+        })
     }
 
     /// Whether there's a tool that does exactly this.
@@ -861,9 +1019,42 @@ impl Tools {
         has(&self.snarl, step)
     }
 
-    /// Have a tool for an analysis.
+    /// What the tools do that are on.
+    fn used(&self) -> impl Iterator<Item = &Step> {
+        let tools = self.snarl.nodes_ids_data();
+        let used = tools.filter(|(id, _)| !self.off.contains(id));
+        used.map(|(_, b)| &b.value)
+    }
+
+    /// Whether there's a tool that does exactly this, and is on.
+    pub fn uses(&self, step: &Step) -> bool {
+        self.used().any(|s| s == step)
+    }
+
+    /// Whether there's a tool that would do exactly this, but is switched off.
+    pub fn is_off(&self, step: &Step) -> bool {
+        self.has_step(step) && !self.uses(step)
+    }
+
+    /// Whether nothing shows because the first or the last tool is off.
+    pub fn is_end_off(&self) -> bool {
+        let is_end = |step: &Step| matches!(step, Step::Data | Step::Show(_));
+        self.off.iter().any(|&id| is_end(&self.snarl[id]))
+    }
+
+    /// Switch on a tool that does exactly this, if there's one that's off.
+    pub fn turn_on(&mut self, step: &Step) -> bool {
+        if !self.is_off(step) {
+            return false;
+        }
+        let mut tools = self.snarl.nodes_ids_data();
+        let found = tools.find(|(_, b)| b.value == *step).map(|(id, _)| id);
+        found.is_some_and(|id| self.off.remove(&id))
+    }
+
+    /// Have a tool for an analysis, and have it on.
     pub fn add_analysis(&mut self, analysis: Analysis) {
-        if !self.has_analysis(analysis) {
+        if !self.turn_on(&Step::Analyze(analysis)) && !self.has_analysis(analysis) {
             self.add(Step::Analyze(analysis));
         }
     }
@@ -898,7 +1089,8 @@ impl Tools {
         groups: Option<&str>,
         maker: impl Fn(&str) -> Option<Analysis>,
     ) -> bool {
-        let before = self.before_analysis(analysis);
+        let mut before = self.before_analysis(analysis);
+        before.retain(|id| !self.off.contains(id));
         let tests = before.iter().filter_map(|&node| match &self.snarl[node] {
             Step::Where(test) => Some(test.tests()),
             _ => None,
@@ -912,14 +1104,13 @@ impl Tools {
         // Results of analyses that come first are known before this one runs.
         makers.all(|from| {
             let step = Step::Analyze(from);
-            from != analysis
-                && (!self.has_analysis(from) || before.iter().any(|&b| self.snarl[b] == step))
+            from != analysis && (!self.uses(&step) || before.iter().any(|&b| self.snarl[b] == step))
         })
     }
 
     /// Every column that tools turn into something else, and into what.
     pub fn conversions(&self) -> Vec<(Convert, String)> {
-        let tables = self.snarl.nodes().filter_map(|step| match step {
+        let tables = self.used().filter_map(|step| match step {
             Step::Table(columns) => Some(columns),
             _ => None,
         });
@@ -950,7 +1141,7 @@ impl Tools {
                 b.pos.x += missing;
             }
         }
-        self.fit = true;
+        self.untidy = true;
     }
 
     /// Count the tools as they are now as nothing to undo.
@@ -958,12 +1149,21 @@ impl Tools {
         self.last = self.filter().0;
     }
 
-    /// Have a tool for the fourth axis, and bring it into view.
-    pub fn add_fourth_axis(&mut self) {
-        if !has(&self.snarl, &Step::FourthAxis) {
-            self.add(Step::FourthAxis);
+    /// Have a tool to go through time, and bring it into view.
+    pub fn add_timeline(&mut self) {
+        let mut steps = self.snarl.nodes_ids_data();
+        let there = steps.find(|(_, b)| b.value == Step::Timeline);
+        let there = there.map(|(id, _)| id);
+        let node = there.unwrap_or_else(|| self.add(Step::Timeline));
+        self.reveal = Some((node, Instant::now()));
+        self.untidy = true;
+    }
+
+    /// Have a tool that says how nodes are arranged, since something is about to change that.
+    pub fn have_layout(&mut self) {
+        if !self.turn_on(&Step::Layout) && !has(&self.snarl, &Step::Layout) {
+            self.add_first(Step::Layout);
         }
-        self.fit = true;
     }
 
     /// All tools that a tool leads to, directly or through others.
@@ -1007,14 +1207,16 @@ impl Tools {
                         b.pos.x -= gap;
                     }
                 }
-                self.fit = true;
+                self.untidy = true;
             }
         }
         self.snarl.remove_node(node);
         // Its number may go to another tool.
         self.colors.remove(&node);
         self.narrow.remove(&node);
+        self.off.remove(&node);
         self.sizes.remove(&node);
+        self.rects.remove(&node);
     }
 
     /// Add a tool. One that passes nodes on goes right before the end, if it's clear
@@ -1055,12 +1257,15 @@ fn to_snarl(filter: &Filter) -> Snarl<Step> {
     snarl
 }
 
-/// The tools as the analysis knows them, and which each one is on screen.
-/// The tools that are drawn narrow, once they're in `snarl`.
-fn narrow_in(snarl: &Snarl<Step>, filter: &Filter) -> HashSet<NodeId> {
+/// The tools for which something `is_so`, once they're in `snarl`.
+fn those_in(
+    snarl: &Snarl<Step>,
+    filter: &Filter,
+    is_so: impl Fn(&Placed) -> bool,
+) -> HashSet<NodeId> {
     let ids = snarl.nodes_ids_data().map(|(id, _)| id);
     let all = ids.zip(&filter.tools);
-    all.filter(|(_, b)| b.narrow).map(|(id, _)| id).collect()
+    all.filter(|(_, b)| is_so(b)).map(|(id, _)| id).collect()
 }
 
 /// The colors that tools have, once they're in `snarl`.
@@ -1070,6 +1275,7 @@ fn colors_in(snarl: &Snarl<Step>, filter: &Filter) -> HashMap<NodeId, [u8; 3]> {
     all.filter_map(|(id, b)| Some((id, b.color?))).collect()
 }
 
+/// The tools as the analysis knows them, and which each one is on screen.
 fn to_filter(snarl: &Snarl<Step>) -> (Filter, Vec<NodeId>) {
     let (mut tools, mut ids) = (Vec::new(), Vec::new());
     for (id, node) in snarl.nodes_ids_data() {
@@ -1101,6 +1307,7 @@ impl App {
         };
         let (filter, ids) = self.tools.filter();
         self.tools.remember(&filter, looks);
+        let filter = filter.in_use();
         // Working it all out again takes a moment, so only for what makes a difference.
         let uses = |field: Field| {
             filter.tools.iter().any(|b| match &b.step {
@@ -1127,14 +1334,12 @@ impl App {
                 .layering
                 .as_ref()
                 .map_or(self.links_reversed, |l| l.reversed),
-            on: self.tools.on,
             answers: self.searching.answers(),
             filter,
         };
         // Going back to everything just before there's an answer would flicker.
-        let is_like_before = |b: &Basis| {
-            Arc::ptr_eq(&b.network, &basis.network) && b.absent == basis.absent && b.on == basis.on
-        };
+        let is_like_before =
+            |b: &Basis| Arc::ptr_eq(&b.network, &basis.network) && b.absent == basis.absent;
         if self.tools.from.as_ref().is_some_and(is_like_before) && self.searching.is_nearly_there()
         {
             return;
@@ -1195,25 +1400,34 @@ impl App {
             _ => None,
         });
         self.tools.passed = passed.collect();
-        let mut looks = basis.filter.looks(&outcomes);
-        if !basis.on {
-            // What's still there is what's for every node.
-            looks.retain(|(_, _, nodes)| is_all(nodes));
-        }
+        let looks = basis.filter.looks(&outcomes);
         let (painted, paint) = paint(d, &looks, &ids);
         let sizes = looks
             .iter()
             .map(|(_, look, nodes)| (look.size.clone(), nodes.to_vec()));
         let sizes: Vec<(SizeBy, Vec<bool>)> = sizes.collect();
-        let is_restyled = paint != self.paint || sizes != d.sizes;
+        // The column they go by may be back, with what an analysis found anew.
+        let is_new = |b: &Basis| !Arc::ptr_eq(&b.network, &basis.network);
+        let is_resized = sizes != d.sizes
+            || (self.tools.from.as_ref().is_some_and(is_new)
+                && sizes.iter().any(|(by, _)| matches!(by, SizeBy::Column(_))));
+        let is_restyled = paint != self.paint || is_resized;
         (self.tools.painted, self.paint) = (painted, paint);
-        if sizes != d.sizes {
+        if is_resized {
             d.sizes = sizes;
             d.resize();
         }
         let effect = Some(basis.filter.effect(&outcomes));
-        let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
-        let effect = effect.unwrap_or_default();
+        let effect = effect.filter(|e| !e.is_nothing(&basis.absent));
+        let is_empty = !basis.filter.has_result();
+        let effect = match is_empty {
+            true => Effect {
+                shown: vec![false; basis.absent.len()],
+                ..Effect::default()
+            },
+            false => effect.unwrap_or_default(),
+        };
+        self.tools.is_empty = is_empty;
         let count = |nodes: Vec<bool>| nodes.iter().filter(|is_in| **is_in).count();
         let counts = outcomes.into_iter().map(|o| o.map(count));
         self.tools.outcomes = ids.into_iter().zip(counts).collect();
@@ -1246,6 +1460,7 @@ impl App {
         let Some(looks) = self.looks() else { return };
         let (choices, summaries) = (self.choices(), self.summaries());
         let can_run = self.can_find();
+        let before = Present::new(&self.tools);
         let mut go_back = None;
         let tools = &mut self.tools;
         self.work.bar(ui, |ui| {
@@ -1254,10 +1469,12 @@ impl App {
                     match step {
                         // Tools that come after it can use what it reads.
                         Step::Table(_) | Step::Folder(_) | Step::Link(_) | Step::History(_) => {
-                            tools.add_first(step);
+                            let node = tools.add_first(step);
+                            tools.reveal = Some((node, Instant::now()));
                         }
                         step => {
-                            tools.add(step);
+                            let node = tools.add(step);
+                            tools.reveal = Some((node, Instant::now()));
                         }
                     }
                 }
@@ -1268,7 +1485,7 @@ impl App {
             if undo.clicked() || (!busy && !typing && ui.input_mut(|i| i.consume_shortcut(&keys))) {
                 go_back = tools.undo();
             }
-            let hint = "Brings every tool into view. Double-clicking the background does too.";
+            let hint = "Zooms so that every tool is in view";
             let fit = ui.add_enabled(
                 tools.snarl.nodes().next().is_some(),
                 egui::Button::new("Fit All"),
@@ -1281,8 +1498,6 @@ impl App {
             if ui.button("Tidy Up").on_hover_text(hint).clicked() {
                 tools.tidy_up();
             }
-            ui.checkbox(&mut tools.on, "Use it")
-                .on_hover_text("Uncheck to see every node again, and keep the tools");
             // Not worth a line of its own, where lines wrap.
             if !ui.layout().main_wrap() {
                 let hint = "Drag from dot to dot to connect. Right-click for more.";
@@ -1293,7 +1508,7 @@ impl App {
         // Everything that an analysis found, next to the tools.
         let listed = self.analyses.listed;
         let is_there = |listed: &Listed| match *listed {
-            Listed::Analysis(analysis) => self.tools.has_analysis(analysis),
+            Listed::Analysis(analysis) => self.tools.uses(&Step::Analyze(analysis)),
             Listed::Search(node) => self.tools.search_in(node).is_some(),
             Listed::HiddenPairs => self.dataset.as_ref().is_some_and(|d| d.files.is_some()),
             Listed::Pins => self.dataset.is_some(),
@@ -1361,20 +1576,25 @@ impl App {
         let moment = window(self.timeline.as_ref());
         let were_open = self.legends_open.clone();
         let canvas = ui.available_rect_before_wrap();
-        // Filling the window, a list next to it, or not anymore. Dragging an edge goes
-        // in smaller steps.
-        let change = canvas.size() - tools.canvas.size();
-        let is_resized = change.abs().max_elem() > MUCH_LARGER;
-        // Tools go along with the panel, or they'd stay behind when it moves.
-        let shift = canvas.min - tools.canvas.min;
-        tools.fit |= is_resized || shift.abs().max_elem() > MUCH_LARGER;
-        // In order, they also follow an edge that's dragged slowly.
+        // In order, they follow an edge that's dragged, or a list that opens next to them.
         let change = canvas.size() - tools.fitted_to;
-        tools.fit |= !tools.by_hand && change.abs().max_elem() > RESIZED;
+        tools.untidy |= !tools.by_hand && change.abs().max_elem() > RESIZED;
+        let is_moved = (canvas.size() - tools.canvas.size()).abs().max_elem() > DOCKED;
+        if is_moved && !tools.by_hand {
+            // They go in other rows, so begin where those do.
+            let first = tools.snarl.nodes_ids_data();
+            let mut first = first.filter(|(_, b)| b.value == Step::Data);
+            tools.reveal = first.next().map(|(id, _)| (id, Instant::now()));
+        }
+        // Tools go along with the panel, or they'd stay behind when it moves.
+        let mut shift = canvas.min - tools.canvas.min;
         tools.canvas = canvas;
-        let fits = std::mem::take(&mut tools.fit);
-        if fits {
-            tools.prepare_fit();
+        let is_untidy = std::mem::take(&mut tools.untidy);
+        let fits = std::mem::take(&mut tools.fit) || (is_untidy && tools.following);
+        if fits || is_untidy {
+            tools.put_in_order();
+        } else {
+            shift += tools.way_to_new();
         }
         // Scrolling over a list moves that, not all of the tools.
         let is_over_list = |list: &egui::Rect| ui.rect_contains_pointer(*list);
@@ -1394,7 +1614,21 @@ impl App {
         }
         let places = tools.snarl.nodes_ids_data();
         let places: HashMap<NodeId, egui::Pos2> = places.map(|(id, b)| (id, b.pos)).collect();
+        // The library wants the pointer within two pixels of a wire, which is hard to do.
+        let ctx = ui.ctx().clone();
+        let pin = |pin| ctx.data(|data| data.get_temp(pin_place(pin)));
+        let hovered = ui.input(|i| i.pointer.hover_pos());
+        let near = hovered
+            .filter(|_| ui.rect_contains_pointer(tools.canvas))
+            .and_then(|p| {
+                let reach = REACH / tools.to_screen.scaling;
+                tools.wire_near(tools.to_screen.inverse() * p, reach, pin)
+            });
+        if ui.input(|i| i.pointer.secondary_pressed()) {
+            tools.wire_pressed = near;
+        }
         let mut viewer = Viewer {
+            is_on_wire: tools.wire_pressed.is_some(),
             network: &d.network,
             summaries: &d.summaries,
             controls: Controls {
@@ -1402,6 +1636,7 @@ impl App {
                 linking: self.linking.is_busy(),
                 refused: self.history_refused,
                 looks: looks.clone(),
+                resting: std::mem::take(&mut self.resting),
                 folders,
                 scrolled,
                 lists: Vec::new(),
@@ -1420,10 +1655,13 @@ impl App {
             passed: &tools.passed,
             colors: &mut tools.colors,
             narrow: &mut tools.narrow,
+            off: &mut tools.off,
             to_screen: &mut tools.to_screen,
             shift,
             fit: fits.then(|| fitting(tools.canvas, &tools.snarl, &tools.fitted)),
             sizes: &mut tools.sizes,
+            rects: &mut tools.rects,
+            hidden: Vec::new(),
             has_grown: false,
             was_placed: false,
             menu_at: tools.menu_at,
@@ -1432,9 +1670,12 @@ impl App {
             change: None,
             removed: Vec::new(),
         };
+        let is_dragging = ui.data_mut(|data| data.remove_temp::<bool>(wire_dragged()));
+        if is_dragging != Some(true) {
+            viewer.hidden = viewer.hidden_wires(&tools.snarl, pin);
+        }
         // Wires go behind tools, except while one is being dragged. It would be hard to see
         // where that goes.
-        let is_dragging = ui.data_mut(|data| data.remove_temp::<bool>(wire_dragged()));
         let wire_layer = match is_dragging {
             Some(true) => WireLayer::AboveNodes,
             _ => WireLayer::BehindNodes,
@@ -1442,6 +1683,8 @@ impl App {
         let style = SnarlStyle {
             wire_layer: Some(wire_layer),
             collapsible: Some(false),
+            // A double-click would zoom.
+            centering: Some(false),
             max_scale: Some(1.0),
             min_scale: Some(SMALLEST),
             pin_size: Some(15.0),
@@ -1459,15 +1702,29 @@ impl App {
         let has_grown = viewer.has_grown;
         let was_placed = viewer.was_placed;
         let (mut removed, change) = (viewer.removed, viewer.change);
-        let wire_clicked = viewer.wire_clicked;
+        let is_click = ui.input(|i| i.pointer.secondary_clicked());
+        let wire_clicked = near
+            .filter(|wire| is_click && tools.wire_pressed == Some(*wire))
+            .or(viewer.wire_clicked);
         let (chosen, wish) = (viewer.controls.looks, viewer.controls.wish);
         let new_choices = viewer.controls.choices;
         self.timeline = viewer.controls.timeline;
+        self.resting = viewer.controls.resting;
         self.legends_open = viewer.controls.legends_open;
         let lists = viewer.controls.lists.into_iter();
         tools.lists = lists.map(|list| tools.to_screen * list).collect();
 
-        tools.keep_on_grid(&places, ui.input(|i| i.pointer.any_down()));
+        tools.keep_on_grid(&places, ui.input(|i| i.pointer.any_down()), pin);
+        // The one to drop a tool on, whose menu is open, or that a right-click would be for.
+        let is_free = !ui.input(|i| i.pointer.any_down()) && !egui::Popup::is_any_open(&ctx);
+        let with_menu = tools.wire_clicked.map(|(from, to, _)| (from, to));
+        let marked = tools.over_wire.or(with_menu);
+        if let Some((from, to)) = marked.or(near.filter(|_| is_free))
+            && let (Some(a), Some(b)) = (pin(AnyPin::Out(from)), pin(AnyPin::In(to)))
+        {
+            let points = curve(a, b).into_iter().map(|p| tools.to_screen * p);
+            mark_wire(ui, tools.canvas, points.collect());
+        }
         // Someone chose where it goes.
         tools.by_hand |= was_placed;
         // Until tools were drawn once, how large they are is a guess.
@@ -1478,9 +1735,9 @@ impl App {
                 |room: &egui::Vec2| tools.narrow.contains(id) && room.x - size.x > SLACK;
             room.is_none_or(|room| (*size - *room).max_elem() > SLACK || gives_room(room))
         });
-        tools.fit |= outgrown && (fits || !tools.by_hand);
-        tools.fit |= has_grown || self.legends_open != were_open;
-        if tools.fit {
+        tools.fit |= outgrown && fits;
+        tools.untidy |= outgrown || has_grown || self.legends_open != were_open;
+        if tools.fit || tools.untidy || tools.reveal.is_some() {
             ui.ctx().request_repaint();
         }
 
@@ -1509,14 +1766,21 @@ impl App {
             self.recolor();
         }
         let ctx = ui.ctx().clone();
+        let is_undo = go_back.is_some();
+        self.follow_switches(&before, &looks, is_undo);
         if let Some(before) = go_back {
+            self.follow_undo();
             self.graph_opening = None;
             self.message = None;
             // They may be about numbers from a tool that's back.
             self.update_values(&ctx);
             self.apply_looks(&ctx, &before, true);
         } else if chosen != looks {
+            self.forget_resting(&chosen, &looks);
             self.apply_looks(&ctx, &chosen, false);
+        }
+        if !is_undo {
+            self.follow_removals(&ctx, &before);
         }
         // Those in the list may have changed too, so only if these did.
         if new_choices != choices {
@@ -1527,11 +1791,11 @@ impl App {
         }
     }
 
-    /// Say that the node graph leaves some nodes out, with a way to stop that.
+    /// Say that the node graph leaves some nodes out, or that a tool in it has a problem.
     pub(super) fn graph_status(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         // A tool that can't work would otherwise go unnoticed while the table shows.
-        let has_problem = self.tools.on && self.tools.outcomes.values().any(Result::is_err);
+        let has_problem = self.tools.outcomes.values().any(Result::is_err);
         if has_problem && self.work.tab != Tab::Graph {
             ui.weak("·");
             let warning =
@@ -1553,18 +1817,7 @@ impl App {
             .filter(|&n| !d.absent[n as usize] && d.effect.passes(n))
             .count();
         let passed = with_commas(passed as u64);
-        let text = format!("· {passed} pass the");
-        ui.weak(text);
-        if ui
-            .small_button("node graph")
-            .on_hover_text("Show it")
-            .clicked()
-        {
-            self.show_tab(Tab::Graph);
-        }
-        if ui.small_button("Turn it off").clicked() {
-            self.tools.on = false;
-        }
+        ui.weak(format!("· {passed} pass the node graph"));
     }
 }
 
@@ -1578,7 +1831,7 @@ fn paint(
     let mut painted = Vec::new();
     let mut layers = Vec::new();
     for (i, look, nodes) in looks {
-        if let Some(coloring) = d.coloring_by(&look.color) {
+        if let Some(coloring) = d.coloring_by(look) {
             painted.push(ids[*i]);
             layers.push((coloring, *nodes));
         }
@@ -1595,11 +1848,23 @@ fn room_for(step: &Step) -> egui::Vec2 {
         Step::Folder(_) => FOLDER_TOOL,
         Step::Data => DATA_TOOL,
         Step::Table(_) => TABLE_TOOL,
-        Step::FourthAxis => WIDE_TOOL,
+        Step::Timeline => WIDE_TOOL,
         Step::Where(test) => FILTER_TOOL + egui::vec2(0.0, MORE_ROOM * test.more.len() as f32),
         _ => TOOL,
     }
 }
+
+/// The color of the dots that wires go to, and of most wires.
+const DOT: egui::Color32 = egui::Color32::from_gray(170);
+
+/// How much of a wire's color is left where it's behind a tool.
+const HIDDEN: f32 = 0.45;
+
+/// How close to a wire a tool has to be let go to become part of it.
+const CLOSE: f32 = 12.0;
+
+/// How close to a wire the pointer has to be, on screen.
+const REACH: f32 = 12.0;
 
 /// How far after this tool the next one goes.
 fn step_width(step: &Step) -> f32 {
@@ -1648,6 +1913,19 @@ fn fitting(
     TSTransform::new(shift, scale)
 }
 
+/// How far to move something to have it in view, or at least its top left corner.
+fn into_view(rect: egui::Rect, canvas: egui::Rect) -> egui::Vec2 {
+    let canvas = canvas.shrink(12.0);
+    let along = |low: f32, high: f32, from: f32, to: f32| {
+        let back = (to - high).min(0.0);
+        back + (from - (low + back)).max(0.0)
+    };
+    egui::vec2(
+        along(rect.left(), rect.right(), canvas.left(), canvas.right()),
+        along(rect.top(), rect.bottom(), canvas.top(), canvas.bottom()),
+    )
+}
+
 /// A menu of tools to add. `offers` are those that only make sense for what's open.
 fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool) -> Option<Step> {
     let grow = Grow {
@@ -1693,7 +1971,7 @@ fn choose_step(ui: &mut egui::Ui, offers: &[Step], fits: impl Fn(&Step) -> bool)
             "What decides where nodes go: links, folders, or details for x, y and z",
         ),
         (
-            Step::FourthAxis,
+            Step::Timeline,
             "Play through a detail, such as a date, or through versions",
         ),
     ];
@@ -1786,7 +2064,7 @@ fn section(step: &Step) -> Section {
         | Step::Invert => Section::Nodes,
         Step::Link(_) => Section::Links,
         Step::Analyze(_) => Section::Patterns,
-        Step::Appearance(_) | Step::Layout | Step::FourthAxis | Step::Show(_) => Section::Display,
+        Step::Appearance(_) | Step::Layout | Step::Timeline | Step::Show(_) => Section::Display,
     }
 }
 
@@ -1805,7 +2083,7 @@ fn title(step: &Step) -> &'static str {
         Step::Table(_) => "Table",
         Step::Appearance(_) => "Appearance",
         Step::Layout => "Layout",
-        Step::FourthAxis => "4th Axis",
+        Step::Timeline => "Timeline",
         Step::Analyze(analysis) => analyses::title(*analysis),
         Step::Link(linker) => linkers::title(linker),
         Step::History(system) => histories::title(system),
@@ -1822,13 +2100,20 @@ struct Viewer<'a> {
     passed: &'a HashMap<NodeId, Vec<bool>>,
     colors: &'a mut HashMap<NodeId, [u8; 3]>,
     narrow: &'a mut HashSet<NodeId>,
+    off: &'a mut HashSet<NodeId>,
     to_screen: &'a mut TSTransform,
     /// How far the panel moved.
     shift: egui::Vec2,
+    /// The last right-click was on a wire, so the menu of the background stays closed.
+    is_on_wire: bool,
     /// Where tools go on screen, to bring them all into view.
     fit: Option<TSTransform>,
     /// How large each tool turns out.
     sizes: &'a mut HashMap<NodeId, egui::Vec2>,
+    /// Where each of them was drawn last.
+    rects: &'a mut HashMap<NodeId, egui::Rect>,
+    /// Dots along each wire, for where that's behind a tool.
+    hidden: Vec<(egui::Rect, Vec<egui::Shape>)>,
     /// A tool was added at a place of someone's choice.
     was_placed: bool,
     /// Where that is: where the menu was opened.
@@ -1866,39 +2151,35 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) {
-        ui.strong(title(&snarl[node]));
-        if snarl[node].can_color() {
-            let mut color = self.colors.get(&node).copied();
-            if color_button(ui, &mut color) {
-                match color {
-                    Some(color) => self.colors.insert(node, color),
-                    None => self.colors.remove(&node),
-                };
-            }
+        if let Some(rect) = self.rects.get(&node).copied() {
+            // As much room below the title as above it.
+            let (top, line) = (
+                ui.cursor().top(),
+                ui.text_style_height(&egui::TextStyle::Body),
+            );
+            let bottom = top + line + (top - rect.top());
+            self.show_hidden(ui, rect.with_max_y(bottom));
         }
-        if let Step::Where(test) = &mut snarl[node] {
-            let button = ui.small_button("+").on_hover_text("Add another test");
-            if button.clicked() {
-                // Most likely about the same thing.
-                test.more.push(Where {
-                    field: test.field.clone(),
-                    test: test.test,
-                    ..Where::default()
-                });
-                self.has_grown = true;
-            }
-        }
-        if let Step::Table(_) = snarl[node] {
-            let (sign, hint) = match self.narrow.contains(&node) {
-                true => ("»", "Show the new columns"),
-                false => ("«", "Hide the new columns, to save room"),
-            };
-            if ui.small_button(sign).on_hover_text(hint).clicked() && !self.narrow.remove(&node) {
-                self.narrow.insert(node);
-            }
-        }
-        if ui.small_button("×").on_hover_text("Delete it").clicked() {
-            self.removed.push(node);
+        let title = egui::RichText::new(title(&snarl[node])).strong();
+        let title = match self.off.contains(&node) {
+            true => ui.weak(title.strikethrough()),
+            false => ui.label(title),
+        };
+        let height = title.rect.height();
+        // The buttons go to the right. Only the room they need counts, or a tool that got wide
+        // once would stay like that.
+        let id = egui::Id::unique(("buttons of a tool", node));
+        let width = ui.data(|data| data.get_temp(id)).unwrap_or(60.0);
+        ui.add_space(6.0);
+        let (mut room, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+        room.max.x = room.max.x.max(ui.max_rect().right());
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(layout));
+        self.show_buttons(node, &mut buttons, snarl);
+        let needed = buttons.min_rect().width();
+        if needed != width {
+            ui.data_mut(|data| data.insert_temp(id, needed));
+            ui.ctx().request_repaint();
         }
     }
 
@@ -1910,10 +2191,13 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
+        if pin.id.input == 0 {
+            self.show_hidden_behind(ui, pin.id.node);
+        }
         if let Step::Combine(_) = snarl[pin.id.node] {
             ui.weak(["first", "second"][pin.id.input]);
         }
-        dot()
+        dot().of(AnyPin::In(pin.id))
     }
 
     #[allow(refining_impl_trait)]
@@ -1923,21 +2207,14 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
+        if snarl[pin.id.node].inputs() == 0 {
+            self.show_hidden_behind(ui, pin.id.node);
+        }
         if let Some(Ok(count)) = self.outcomes.get(&pin.id.node) {
             self.show_count(ui, *count);
         }
-        let color = match &snarl[pin.id.node] {
-            Step::Appearance(look) => match look.color {
-                ColorBy::Custom(color) => Some(color),
-                _ => None,
-            },
-            step if step.can_color() => self.colors.get(&pin.id.node).copied(),
-            _ => None,
-        };
-        match color {
-            Some([r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
-            None => dot(),
-        }
+        let dot = dot_in(self.dot_color(pin.id.node, snarl));
+        dot.of(AnyPin::Out(pin.id))
     }
 
     fn has_body(&mut self, step: &Step) -> bool {
@@ -1955,6 +2232,11 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui.vertical(|ui| {
             // Tools grow with what's in them, so nothing has to go on a second line.
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let is_off = self.off.contains(&node);
+            if is_off {
+                // Nothing in there would have any effect.
+                ui.disable();
+            }
             match &mut snarl[node] {
                 Step::Data => self.controls.source(ui),
                 Step::Where(test) => self.show_tests(ui, test),
@@ -1981,8 +2263,9 @@ impl SnarlViewer<Step> for Viewer<'_> {
                     choice(ui, "combine", how, &choices);
                 }
                 Step::Invert => {}
+                step if is_off && step.is_settings() => self.show_resting(step, ui),
                 Step::Layout => self.controls.layout(ui),
-                Step::FourthAxis => self.controls.fourth_axis(ui),
+                Step::Timeline => self.controls.timeline_tool(ui),
                 Step::Analyze(analysis) => self.controls.analysis(ui, *analysis),
                 Step::Link(linker) => self.controls.linker(ui, linker),
                 Step::History(system) => self.controls.history(ui, system),
@@ -2027,7 +2310,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
     }
 
     fn has_graph_menu(&mut self, _: egui::Pos2, _: &mut Snarl<Step>) -> bool {
-        true
+        !self.is_on_wire
     }
 
     /// The place it's given is the menu's, which can be anywhere there's room for that.
@@ -2084,6 +2367,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
         _: &mut Snarl<Step>,
     ) {
         self.sizes.insert(node, rect.size());
+        self.rects.insert(node, rect);
     }
 
     fn has_node_menu(&mut self, _: &Step) -> bool {
@@ -2111,7 +2395,18 @@ impl SnarlViewer<Step> for Viewer<'_> {
                 if self.narrow.contains(&node) {
                     self.narrow.insert(copy);
                 }
+                if self.off.contains(&node) {
+                    self.off.insert(copy);
+                }
             }
+            ui.close();
+        }
+        let word = match self.off.contains(&node) {
+            true => "Switch On",
+            false => "Switch Off",
+        };
+        if ui.button(word).clicked() {
+            self.switch(node);
             ui.close();
         }
         if ui.button("Delete").clicked() {
@@ -2130,6 +2425,146 @@ impl SnarlViewer<Step> for Viewer<'_> {
 }
 
 impl Viewer<'_> {
+    /// The buttons in a tool's title, from right to left. The two that all tools have come
+    /// first, so they're always in the same place.
+    fn show_buttons(&mut self, node: NodeId, ui: &mut egui::Ui, snarl: &mut Snarl<Step>) {
+        if ui.small_button("×").on_hover_text("Delete it").clicked() {
+            self.removed.push(node);
+        }
+        if switch(ui, !self.off.contains(&node)) {
+            self.switch(node);
+        }
+        if let Step::Table(_) = snarl[node] {
+            let (sign, hint) = match self.narrow.contains(&node) {
+                true => ("»", "Show the new columns"),
+                false => ("«", "Hide the new columns, to save room"),
+            };
+            if ui.small_button(sign).on_hover_text(hint).clicked() && !self.narrow.remove(&node) {
+                self.narrow.insert(node);
+            }
+        }
+        if let Step::Where(test) = &mut snarl[node] {
+            let button = ui.small_button("+").on_hover_text("Add another test");
+            if button.clicked() {
+                // Most likely about the same thing.
+                test.more.push(Where {
+                    field: test.field.clone(),
+                    test: test.test,
+                    ..Where::default()
+                });
+                self.has_grown = true;
+            }
+        }
+        if snarl[node].can_color() {
+            let mut color = self.colors.get(&node).copied();
+            if color_button(ui, &mut color) {
+                match color {
+                    Some(color) => self.colors.insert(node, color),
+                    None => self.colors.remove(&node),
+                };
+            }
+        }
+    }
+
+    /// The color of the dot that wires leave a tool from, and of the wires there.
+    fn dot_color(&self, node: NodeId, snarl: &Snarl<Step>) -> egui::Color32 {
+        let color = match &snarl[node] {
+            _ if self.off.contains(&node) => None,
+            Step::Appearance(look) => match look.color {
+                ColorBy::Custom(color) => Some(color),
+                _ => None,
+            },
+            step if step.can_color() => self.colors.get(&node).copied(),
+            _ => None,
+        };
+        color.map_or(DOT, |[r, g, b]| egui::Color32::from_rgb(r, g, b))
+    }
+
+    /// Faint dots along every wire, and the room each takes. `pin` says where the ends are.
+    fn hidden_wires(
+        &self,
+        snarl: &Snarl<Step>,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) -> Vec<(egui::Rect, Vec<egui::Shape>)> {
+        // The same size on screen however far away the tools are.
+        let size = 1.0 / self.to_screen.scaling;
+        let wires = snarl.wires().filter_map(|(from, to)| {
+            let points = curve(pin(AnyPin::Out(from))?, pin(AnyPin::In(to))?);
+            let room = egui::Rect::from_points(&points);
+            let start = self.dot_color(from.node, snarl);
+            let mut dots = egui::Shape::dotted_line(&points, DOT, 6.0 * size, size);
+            let last = dots.len().max(2) - 1;
+            for (i, dot) in dots.iter_mut().enumerate() {
+                if let egui::Shape::Circle(dot) = dot {
+                    // Wires go from one dot's color to the other's.
+                    let color = start.lerp_to_gamma(DOT, i as f32 / last as f32);
+                    dot.fill = color.gamma_multiply(HIDDEN);
+                }
+            }
+            Some((room.expand(size), dots))
+        });
+        wires.collect()
+    }
+
+    /// Show the wires that go behind a tool, below everything that's in it.
+    fn show_hidden_behind(&self, ui: &egui::Ui, node: NodeId) {
+        if let Some(rect) = self.rects.get(&node) {
+            self.show_hidden(ui, *rect);
+        }
+    }
+
+    fn show_hidden(&self, ui: &egui::Ui, within: egui::Rect) {
+        let painter = ui.painter().with_clip_rect(within);
+        for (_, dots) in self
+            .hidden
+            .iter()
+            .filter(|(room, _)| room.intersects(within))
+        {
+            painter.extend(dots.iter().cloned());
+        }
+    }
+
+    /// Switch a tool off, or on again.
+    fn switch(&mut self, node: NodeId) {
+        if !self.off.remove(&node) {
+            self.off.insert(node);
+        }
+    }
+
+    /// Show where nodes were, or the time, in a tool for that that's off.
+    fn show_resting(&mut self, step: &Step, ui: &mut egui::Ui) {
+        let c = &mut self.controls;
+        let looks = c.looks.clone();
+        match step {
+            Step::Layout => {
+                if let Some(kept) = &c.resting.layout {
+                    c.looks = kept.clone();
+                }
+                c.layout(ui);
+            }
+            _ => {
+                let mut columns = c.dataset.network.columns.iter();
+                if let Some(kept) = &mut c.resting.time
+                    && let Some(at) = columns.position(|column| column.name == kept.column)
+                {
+                    c.looks.time = Some(kept.column.clone());
+                    c.timeline = kept.timeline.take();
+                    if let Some(t) = &mut c.timeline {
+                        t.column = at;
+                    }
+                }
+                c.timeline_tool(ui);
+                let shown = c.timeline.take();
+                if let Some(kept) = &mut c.resting.time
+                    && shown.is_some()
+                {
+                    kept.timeline = shown;
+                }
+            }
+        }
+        c.looks = looks;
+    }
+
     /// How many nodes come out.
     fn show_count(&self, ui: &mut egui::Ui, count: usize) {
         // As wide as the highest count, so tools keep their size as counts change.
@@ -2170,9 +2605,10 @@ impl Viewer<'_> {
 
     /// One thing that a filter tool tests.
     fn show_test(&mut self, ui: &mut egui::Ui, test: &mut Where) {
+        let d = self.controls.dataset;
         let before = test.field.clone();
         let shown = match &test.field {
-            Field::Name => "name",
+            Field::Name => &d.names_are,
             Field::Links => "links",
             Field::Selected => "selected",
             Field::Pinned => "pinned",
@@ -2182,18 +2618,23 @@ impl Viewer<'_> {
             .selected_text(shown.to_string())
             .width(170.0)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut test.field, Field::Name, "name");
                 ui.selectable_value(&mut test.field, Field::Links, "links");
                 ui.selectable_value(&mut test.field, Field::Selected, "selected")
                     .on_hover_text("Nodes that are selected, or in the selected folder");
                 ui.selectable_value(&mut test.field, Field::Pinned, "pinned")
                     .on_hover_text("Nodes that have a pin");
-                let columns = &self.network.columns;
-                let widest = details::widest(columns);
-                for column in columns {
-                    let is_it = matches!(&test.field, Field::Column(c) if *c == column.name);
+                let widest = details::widest(&d.network.columns);
+                for (_, column) in d.listed() {
+                    // Any data has names, so a graph that goes by those works everywhere. As
+                    // numbers they're a column, to compare with "at least" and such.
+                    let is_text = matches!(column.values, Values::Text(_));
+                    let field = match column.name == d.names_are && is_text {
+                        true => Field::Name,
+                        false => Field::Column(column.name.clone()),
+                    };
+                    let is_it = test.field == field;
                     if details::line(ui, is_it, &column.name, column.values.example(), widest) {
-                        test.field = Field::Column(column.name.clone());
+                        test.field = field;
                     }
                 }
             });
@@ -2334,14 +2775,24 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, now: &mut T, all: &[
 }
 
 /// What wires are attached to.
-struct Dot(PinInfo);
+struct Dot(PinInfo, Option<AnyPin>);
+
+impl Dot {
+    /// Remember where it is, for tools that are dragged over its wires.
+    fn of(self, pin: AnyPin) -> Self {
+        Self(self.0, Some(pin))
+    }
+}
 
 fn dot() -> Dot {
-    dot_in(egui::Color32::from_gray(170))
+    dot_in(DOT)
 }
 
 fn dot_in(color: egui::Color32) -> Dot {
-    Dot(PinInfo::circle().with_fill(color).with_wire_color(color))
+    Dot(
+        PinInfo::circle().with_fill(color).with_wire_color(color),
+        None,
+    )
 }
 
 impl SnarlPin for Dot {
@@ -2361,8 +2812,63 @@ impl SnarlPin for Dot {
                 ctx.data_mut(|data| data.insert_temp(wire_dragged(), true));
             }
         }
+        if let Some(pin) = self.1 {
+            ctx.data_mut(|data| data.insert_temp(pin_place(pin), rect.center()));
+        }
         self.0.draw(snarl_style, style, rect, painter)
     }
+}
+
+/// Either end of a wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AnyPin {
+    Out(OutPinId),
+    In(InPinId),
+}
+
+/// Under what the place of a dot is remembered.
+fn pin_place(pin: AnyPin) -> egui::Id {
+    egui::Id::unique(("place of a dot", pin))
+}
+
+/// Points along the wire between two dots, about where the library draws it.
+fn curve(from: egui::Pos2, to: egui::Pos2) -> Vec<egui::Pos2> {
+    // It leaves and arrives level, for a third of a tool or less if the dots are close.
+    let level = 45.0_f32.min(from.distance(to) / 6.0);
+    let (a, b) = (from + egui::vec2(level, 0.0), to - egui::vec2(level, 0.0));
+    let bend = if a.x <= b.x {
+        (b - a).normalized() * level
+    } else {
+        // To the next row, it first goes up or down.
+        egui::vec2(0.0, level * (b.y - a.y).signum())
+    };
+    let bends = [from, a, a + bend, b - bend, b, to];
+    let point = |i: usize| {
+        // Halfway between halfway points, and so on, or any other share: that's a Bézier curve.
+        let mut points = bends;
+        for left in (1..points.len()).rev() {
+            for k in 0..left {
+                points[k] = points[k].lerp(points[k + 1], i as f32 / 64.0);
+            }
+        }
+        points[0]
+    };
+    (0..=64).map(point).collect()
+}
+
+/// How far a place is from the line between two others.
+fn away(at: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
+    let along = b - a;
+    let share = (at - a).dot(along) / along.length_sq().max(f32::MIN_POSITIVE);
+    at.distance(a + along * share.clamp(0.0, 1.0))
+}
+
+/// Mark a wire. It goes over tools, or it couldn't be seen behind one that's dragged onto it.
+fn mark_wire(ui: &egui::Ui, canvas: egui::Rect, points: Vec<egui::Pos2>) {
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("marked wire"));
+    let painter = ui.ctx().layer_painter(layer).with_clip_rect(canvas);
+    let color = ui.visuals().selection.stroke.color;
+    painter.line(points, egui::Stroke::new(4.0, color));
 }
 
 /// Where to remember that a wire is being dragged.
@@ -2486,7 +2992,7 @@ mod tests {
 
     /// Tools with nothing between the start and the end.
     fn plain() -> Tools {
-        Tools::new(Filter::new(), true)
+        Tools::new(Filter::new())
     }
 
     fn wires(tools: &Tools) -> Vec<(usize, usize, usize)> {
@@ -2663,11 +3169,11 @@ mod tests {
         tools.inject(out(0), Some(input(1)), Step::Layout);
         assert_eq!(wires(&tools), [(2, 1, 0), (3, 1, 0), (0, 2, 0), (0, 3, 0)]);
         // After a tool, and so into all of its wires.
-        tools.inject_beside(ids[0], Step::FourthAxis);
+        tools.inject_beside(ids[0], Step::Timeline);
         let all = [(2, 1, 0), (3, 1, 0), (4, 2, 0), (4, 3, 0), (0, 4, 0)];
         assert_eq!(wires(&tools), all);
         // Nothing comes after the result, so that goes before it.
-        tools.inject_beside(ids[1], Step::FourthAxis);
+        tools.inject_beside(ids[1], Step::Timeline);
         assert_eq!(tools.snarl.in_pin(input(1)).remotes.len(), 1);
         assert_eq!(tools.filter().0.wires.len(), 6);
         // A tool without wires gets one to the new tool.
@@ -2750,7 +3256,7 @@ mod tests {
         let mut drag = |x: f32, is_held| {
             let before = HashMap::from([(id, place(&tools))]);
             tools.snarl.get_node_info_mut(id).unwrap().pos.x += x;
-            tools.keep_on_grid(&before, is_held);
+            tools.keep_on_grid(&before, is_held, |_| None);
             (place(&tools).x, tools.by_hand)
         };
         // Small steps add up.
@@ -2759,6 +3265,71 @@ mod tests {
         assert_eq!(drag(6.0, false), (20.0, true));
         // After letting go, it begins again from there.
         assert_eq!(drag(9.0, true), (20.0, true));
+    }
+
+    #[test]
+    fn tools_go_into_the_wire_they_are_dropped_on() {
+        let mut tools = plain();
+        let wired = wires(&tools).len();
+        let (from, to) = tools.snarl.wires().next().unwrap();
+        let at = |tools: &Tools, id| tools.snarl.get_node_info(id).unwrap().pos;
+        let (a, b) = (at(&tools, from.node), at(&tools, to.node));
+        // Any other wire is out of reach.
+        let pin = move |pin| match pin {
+            AnyPin::Out(p) if p == from => Some(a),
+            AnyPin::In(p) if p == to => Some(b),
+            _ => None,
+        };
+        let far = egui::pos2(0.0, 5_000.0);
+        let new = tools.snarl.insert_node(far, Step::Invert);
+        let drag = |tools: &mut Tools, id, to: egui::Pos2, is_held| {
+            let before = HashMap::from([(id, at(tools, id))]);
+            tools.snarl.get_node_info_mut(id).unwrap().pos = to;
+            tools.keep_on_grid(&before, is_held, pin);
+        };
+        drag(&mut tools, new, far + egui::vec2(40.0, 0.0), true);
+        assert_eq!(tools.over_wire, None);
+        drag(&mut tools, new, a, true);
+        assert_eq!(tools.over_wire, Some((from, to)));
+        assert_eq!(
+            wires(&tools).len(),
+            wired,
+            "nothing changes until it's let go"
+        );
+        drag(&mut tools, new, a, false);
+        assert_eq!((tools.over_wire, tools.by_hand), (None, false));
+        assert_eq!(wires(&tools).len(), wired + 1);
+        assert_eq!(tools.snarl.in_pin(to).remotes[0].node, new);
+        // One that's on a wire stays on it.
+        drag(&mut tools, new, a + egui::vec2(60.0, 0.0), true);
+        assert_eq!(tools.over_wire, None);
+    }
+
+    #[test]
+    fn wires_are_found_from_nearby() {
+        let mut tools = plain();
+        let (from, to) = tools.snarl.wires().next().unwrap();
+        // Apart from all tools, and slanted.
+        let (a, b) = (egui::pos2(0.0, 5_000.0), egui::pos2(600.0, 5_200.0));
+        let pin = |pin| match pin {
+            AnyPin::Out(p) if p == from => Some(a),
+            AnyPin::In(p) if p == to => Some(b),
+            _ => None,
+        };
+        let middle = a.lerp(b, 0.5);
+        let below = |y| middle + egui::vec2(0.0, y);
+        assert_eq!(tools.wire_near(below(8.0), 12.0, pin), Some((from, to)));
+        assert_eq!(tools.wire_near(below(40.0), 12.0, pin), None);
+        // A tool on top of it is what's meant.
+        tools
+            .snarl
+            .insert_node(middle - egui::vec2(5.0, 5.0), Step::Invert);
+        assert_eq!(tools.wire_near(below(8.0), 12.0, pin), None);
+        // Wires begin and end at their dots, also those that go back.
+        for (a, b) in [(a, b), (b, a)] {
+            let points = curve(a, b);
+            assert_eq!((points[0], points[64]), (a, b));
+        }
     }
 
     #[test]
@@ -2774,13 +3345,21 @@ mod tests {
         let mut tools = Tools::default();
         let (color, size) = (ColorBy::Column("kind".into()), SizeBy::Links);
         tools.dress(color.clone(), size.clone());
-        let dressed = Appearance { color, size };
+        let dressed = Appearance {
+            color,
+            size,
+            ..Appearance::default()
+        };
         assert_eq!(looks(&tools), std::slice::from_ref(&dressed));
         // A new one changes nothing yet, and analyses go on with the first.
         tools.add(Step::Appearance(Appearance::default()));
         tools.first_look().size = SizeBy::Custom(2.0);
         assert_eq!(looks(&tools)[0].size, SizeBy::Custom(2.0));
         assert_eq!(looks(&tools)[1], Appearance::default());
+        // Chosen colors are kept too, whatever a group is called.
+        let own = BTreeMap::from([("".into(), [1, 2, 3]), ("a \"b\".c".into(), [4, 5, 6])]);
+        tools.first_look().chosen.insert("kind of [x]".into(), own);
+        tools.first_look().gradient.add(0.25);
         let opened = Tools::restore(&view_of(&tools));
         assert_eq!(looks(&opened), looks(&tools));
 
@@ -2790,6 +3369,7 @@ mod tests {
         let red = Appearance {
             color: ColorBy::Custom([255, 0, 0]),
             size: SizeBy::Same,
+            ..Appearance::default()
         };
         tools.add(only(Field::Selected));
         tools.add(Step::Appearance(red.clone()));
@@ -2845,7 +3425,7 @@ mod tests {
             ..Tools::default()
         };
         let moved = tools.filter().1[0];
-        tools.prepare_fit();
+        tools.put_in_order();
         assert_eq!(
             view_of(&tools).keys().collect::<Vec<_>>(),
             [HAS_APPEARANCE, HAS_HISTORY, HAS_LINKS]
@@ -2854,15 +3434,13 @@ mod tests {
         tools.snarl.get_node_info_mut(moved).unwrap().pos = far;
         tools.by_hand = true;
         assert!(!view_of(&tools).is_empty());
-        // Bringing them into view leaves them there, but tidying doesn't.
-        tools.prepare_fit();
+        // They stay there until they're tidied, which puts the others beside the first.
+        tools.put_in_order();
         assert_eq!(tools.snarl.get_node_info(moved).unwrap().pos, far);
         tools.tidy_up();
-        tools.prepare_fit();
-        assert_eq!(
-            tools.snarl.get_node_info(moved).unwrap().pos,
-            egui::Pos2::ZERO
-        );
+        tools.put_in_order();
+        let places: Vec<_> = tools.snarl.nodes_pos().map(|(at, _)| at).collect();
+        assert!(places.contains(&far) && places.iter().all(|at| at.x >= far.x));
         tools.undo();
         assert_eq!(tools.snarl.get_node_info(moved).unwrap().pos, far);
         assert!(tools.by_hand);
@@ -2899,11 +3477,9 @@ mod tests {
             keep: false,
         }));
         tools.add(Step::Show(Show::Color([1, 2, 3])));
-        tools.on = false;
         tools.by_hand = true;
         let again = Tools::restore(&view_of(&tools));
         assert_eq!(to_filter(&again.snarl).0, to_filter(&tools.snarl).0);
-        assert!(!again.on);
 
         let nonsense = [("node graph".to_string(), "boxes = 3".to_string())];
         let usual = Tools::restore(&nonsense.into());
@@ -3013,16 +3589,16 @@ mod tests {
         )
         .unwrap();
         let steps: Vec<&Step> = filter.tools.iter().map(|b| &b.step).collect();
-        assert_eq!(steps, [&Step::Layout, &Step::FourthAxis]);
+        assert_eq!(steps, [&Step::Layout, &Step::Timeline]);
     }
 
     #[test]
     fn one_tool_for_each_kind_of_setting() {
         let mut tools = Tools::default();
         assert!(can_add(&tools.snarl, &Step::Where(Where::default())));
-        assert!(can_add(&tools.snarl, &Step::FourthAxis) && can_add(&tools.snarl, &Step::Invert));
-        tools.add_fourth_axis();
-        tools.add_fourth_axis();
+        assert!(can_add(&tools.snarl, &Step::Timeline) && can_add(&tools.snarl, &Step::Invert));
+        tools.add_timeline();
+        tools.add_timeline();
         assert_eq!(to_filter(&tools.snarl).0.tools.len(), 5);
     }
 
@@ -3058,6 +3634,54 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_that_is_off_stays_there() {
+        let mut tools = plain();
+        tools.add_analysis(Analysis::Communities);
+        let step = Step::Analyze(Analysis::Communities);
+        let mut nodes = tools.snarl.nodes_ids_data();
+        let node = nodes.find(|(_, b)| b.value == step).unwrap().0;
+        tools.remember(&tools.filter().0, None);
+        tools.off.insert(node);
+        assert!(tools.has_step(&step) && tools.is_off(&step) && !tools.uses(&step));
+
+        // It's a change of its own, that's saved and can be undone.
+        let again = Tools::restore(&view_of(&tools));
+        assert!(again.is_off(&step));
+        tools.remember(&tools.filter().0, None);
+        tools.undo();
+        assert!(tools.uses(&step));
+
+        // Asking for it anew switches it on, and adds no other.
+        let mut again = again;
+        again.add_analysis(Analysis::Communities);
+        assert!(again.uses(&step));
+        assert_eq!(again.filter().0.tools.len(), tools.filter().0.tools.len());
+    }
+
+    #[test]
+    fn a_pick_switches_its_tool_on() {
+        let mut tools = plain();
+        let pick = Pick::Folder("src".into());
+        tools.pick(&pick);
+        let node = tools.last_filters().0[0];
+        tools.off.insert(node);
+        assert!(!tools.is_picked(&pick));
+        tools.pick(&pick);
+        assert!(tools.is_picked(&pick));
+        assert_eq!(tools.last_filters().0, [node]);
+    }
+
+    #[test]
+    fn tables_that_are_off_convert_nothing() {
+        let mut tools = plain();
+        let columns = [("when".to_string(), Convert::Xy)].into_iter().collect();
+        let node = tools.add(Step::Table(columns));
+        assert_eq!(tools.conversions().len(), 1);
+        tools.off.insert(node);
+        assert!(tools.conversions().is_empty());
+    }
+
+    #[test]
     fn a_narrow_tool_stays_narrow() {
         let mut tools = plain();
         let node = tools.add(Step::Table(BTreeMap::new()));
@@ -3065,7 +3689,7 @@ mod tests {
         let filter = tools.filter().0;
         let text = toml::to_string(&filter).unwrap();
         assert_eq!(text.matches("narrow").count(), 1, "{text}");
-        let again = Tools::new(older::read(&text).unwrap(), true);
+        let again = Tools::new(older::read(&text).unwrap());
         assert_eq!(again.filter().0, filter);
         assert_eq!(again.narrow.len(), 1);
     }
@@ -3119,10 +3743,6 @@ mod tests {
         // And leaves no trace: the end is back where it was.
         let end = to_filter(&tools.snarl).0.tools[1].at[0];
         assert!(end <= APART, "{end}");
-        // Picking while it's off turns it on.
-        tools.on = false;
-        tools.pick(&folder("src"));
-        assert!(tools.on && tools.is_picked(&folder("src")));
     }
 
     #[test]
@@ -3142,9 +3762,38 @@ mod tests {
         assert!(steps.iter().any(|b| b.step == folder("src").step()));
         assert!(tools.is_picked(&folder("test")));
         // Without any end, there will be one.
-        let mut empty = Tools::new(Filter::default(), true);
+        let mut empty = Tools::new(Filter::default());
         empty.pick(&folder("src"));
         assert_eq!(wires(&empty), [(1, 0, 0)]);
+    }
+
+    #[test]
+    fn only_asking_for_it_zooms() {
+        let mut tools = Tools::default();
+        // What was just opened is shown as a whole.
+        assert!(std::mem::take(&mut tools.fit) && tools.following);
+        tools.stop_following();
+        let new = tools.add(Step::Invert);
+        tools.take_out(new);
+        tools.start_search();
+        tools.add_timeline();
+        tools.tidy_up();
+        tools.undo();
+        assert!(tools.untidy && !tools.fit && !tools.following);
+    }
+
+    #[test]
+    fn new_tools_move_into_view() {
+        let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 200.0));
+        let moved = |x: f32, y: f32, w: f32| {
+            let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, 50.0));
+            into_view(rect, canvas)
+        };
+        assert_eq!(moved(50.0, 50.0, 100.0), egui::Vec2::ZERO);
+        assert_eq!(moved(488.0, 50.0, 100.0), egui::vec2(-100.0, 0.0));
+        assert_eq!(moved(-88.0, 188.0, 100.0), egui::vec2(100.0, -50.0));
+        // Too wide: where it begins counts.
+        assert_eq!(moved(112.0, 50.0, 900.0), egui::vec2(-100.0, 0.0));
     }
 
     #[test]

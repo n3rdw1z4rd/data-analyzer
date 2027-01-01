@@ -166,10 +166,32 @@ impl Dataset {
 
     /// What the tool that made a column is called. `None` for those of the data itself.
     pub fn made_by(&self, column: &str) -> Option<&'static str> {
-        let found = self.extracted.iter();
-        let mut found = found.filter(|(_, made)| made.iter().any(|name| name == column));
-        let read = found.next().map(|_| "Table");
+        let read = self.source_of(column).map(|_| "Table");
         read.or_else(|| self.maker(column).map(title))
+    }
+
+    /// The column that a Table tool made this one from, if one did.
+    pub fn source_of(&self, column: &str) -> Option<&str> {
+        let mut made = self.extracted.iter();
+        let made = made.find(|(_, made)| made.iter().any(|name| name == column));
+        made.map(|((_, source), _)| source.as_str())
+    }
+
+    /// What the columns are called that an analysis added.
+    pub fn found_columns(&self, analysis: Analysis) -> Vec<String> {
+        let columns = self.network.columns.iter().map(|c| &c.name);
+        let made = columns.filter(|name| self.maker(name) == Some(analysis));
+        made.cloned().collect()
+    }
+
+    /// Leave out what an analysis found. Its columns are still there.
+    pub fn forget(&mut self, analysis: Analysis) {
+        match analysis {
+            Analysis::Communities => self.groups = None,
+            Analysis::KeyNodes => self.keys = None,
+            Analysis::Odd => self.oddities = None,
+            Analysis::Dependencies => self.layering = None,
+        }
     }
 
     /// The analysis that added a column.
@@ -279,14 +301,24 @@ impl App {
             }
             return;
         }
+        let has_groups = self.odd_groups().is_some();
         let Some(d) = &self.dataset else { return };
+        let is_back = |a: &Analysis| {
+            self.removed.again.contains(a)
+                && self.analyses.wired.contains_key(a)
+                && suits(*a, d, has_groups).is_ok()
+        };
+        if let Some(analysis) = Analysis::ALL.into_iter().find(is_back) {
+            self.removed.again.remove(&analysis);
+            self.analyze(ctx, analysis, true);
+            return;
+        }
         // Wait until things settle: every step of playing or dragging would start one.
         let is_playing = d.versions.as_ref().is_some_and(|v| v.playing)
             || self.timeline.as_ref().is_some_and(|t| t.playing);
-        if is_playing || ctx.egui_is_using_pointer() || !self.tools.on {
+        if is_playing || ctx.egui_is_using_pointer() {
             return;
         }
-        let has_groups = self.odd_groups().is_some();
         let groups = self.odd_groups().map(|c| d.network.columns[c].name.clone());
         let is_due = |&a: &Analysis| {
             self.analyses.quick.contains(&a)
@@ -549,7 +581,7 @@ fn groups_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut Option<usize>) {
             .selected_text(chosen.map_or("", |c| &columns[c].name))
             .show_ui(ui, |ui| {
                 let widest = details::widest(columns);
-                for (i, column) in columns.iter().enumerate() {
+                for (i, column) in d.listed() {
                     let is_groups = d.summaries[i].kind == Holds::Category;
                     let is_text = matches!(column.values, Values::Text(_));
                     let is_it = *chosen == Some(i);
