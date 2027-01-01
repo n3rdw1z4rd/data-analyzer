@@ -87,8 +87,14 @@ fn as_view(filter: &Filter) -> BTreeMap<String, String> {
 /// The solar system. Where it's from is in the folder next to it.
 const SOLAR_SYSTEM: &[u8] = include_bytes!("../../../examples/solar-system/solar-system.csv");
 
+/// Six thousand years of trade. Where it's from is in the folder next to it.
+const GLOBAL_TRADE: &str = include_str!("../../../examples/global-trade/global-trade.json");
+
 /// What comes with the app: what it's called, and how to open it.
-pub const EXAMPLES: [(&str, Source); 1] = [("Solar System", Source::SolarSystem)];
+pub const EXAMPLES: [(&str, Source); 2] = [
+    ("Global Trade", Source::GlobalTrade),
+    ("Solar System", Source::SolarSystem),
+];
 
 /// Where to get a network.
 #[derive(Clone, Debug)]
@@ -97,6 +103,8 @@ pub enum Source {
     Sample(Sample),
     /// The solar system, which comes with the app.
     SolarSystem,
+    /// Trade routes since 4000 BCE, which come with the app.
+    GlobalTrade,
     /// Make up a network with links, to measure speed.
     Generate(Planted),
     /// Import a file, or open a project.
@@ -397,6 +405,7 @@ impl Dataset {
         match source {
             Source::Sample(sample) => Self::sample(sample),
             Source::SolarSystem => Self::solar_system(),
+            Source::GlobalTrade => Self::global_trade(),
             Source::Generate(planted) => {
                 let made = planted.generate()?;
                 let positions = made.positions.clone();
@@ -600,6 +609,25 @@ impl Dataset {
             let name = "links percent".to_string();
             dataset.view.insert(name, percent.to_string());
         }
+        Ok(dataset)
+    }
+
+    /// Trade routes and what they join: places, goods, powers, companies and events.
+    fn global_trade() -> Result<Self, String> {
+        let import = da_io::graph_json::read(GLOBAL_TRADE)?;
+        let positions = vec![[0.0; 4]; import.network.names.len()];
+        let mut dataset = Self::new("Global Trade".into(), import.network, positions);
+        dataset.add_names("name");
+        dataset.set_undirected(!import.is_directed);
+        let mut filter = Filter::usual();
+        filter.insert_first(Step::Timeline);
+        filter.insert_first(Step::Link(Linker::File));
+        dataset.view = as_view(&filter);
+        dataset.view.insert("color by".into(), "kind".into());
+        // Ready to play, from the first routes to today.
+        dataset.view.insert("time".into(), "start".into());
+        dataset.link_by_tools();
+        dataset.place_on_globe();
         Ok(dataset)
     }
 
@@ -1689,6 +1717,64 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         assert_eq!(again.arrangement, Arrangement::Orbits);
         assert_eq!(again.positions, d.positions);
+    }
+
+    #[test]
+    fn global_trade_hangs_together() {
+        let d = Dataset::load(&Source::GlobalTrade).unwrap();
+        let network = &d.network;
+        let count = network.names.len();
+        assert!(count > 2_000 && d.draw_links.len() > 4_000, "{count}");
+        // Every link in the file is there once, and the tool draws them.
+        assert_eq!(d.draw_links.len(), network.graph.links().len());
+        assert_eq!(d.problems.count, 0, "{:?}", d.problems.messages);
+
+        // Everything says what it is, when it starts, and where that's from.
+        let column = |name: &str| {
+            let found = network.columns.iter().find(|c| c.name == name);
+            &found.unwrap_or_else(|| panic!("no {name}")).values
+        };
+        let texts = |name: &str| match column(name) {
+            Values::Text(texts) => texts,
+            _ => panic!("{name} isn't text"),
+        };
+        let (kinds, sources) = (texts("kind"), texts("source"));
+        assert!(kinds.iter().all(|kind| !kind.is_empty()));
+        assert!(sources.iter().all(|s| s.starts_with("https://")));
+        let Values::Number(starts) = column("start") else {
+            panic!("years are numbers");
+        };
+        let years = -4000.0..=2030.0;
+        assert!(starts.iter().all(|s| s.is_some_and(|s| years.contains(&s))));
+        for kind in [
+            "place", "route", "good", "power", "company", "event", "airport",
+        ] {
+            assert!(kinds.iter().any(|k| k == kind), "{kind}");
+        }
+
+        // From Rome, the links lead to nearly everything. A few networks were really apart.
+        let find = |name: &str| network.names.iter().position(|n| n == name);
+        let mut around = vec![Vec::new(); count];
+        for &[a, b] in network.graph.links() {
+            around[a as usize].push(b as usize);
+            around[b as usize].push(a as usize);
+        }
+        let mut seen = vec![false; count];
+        let mut todo = vec![find("Rome").unwrap()];
+        while let Some(node) = todo.pop() {
+            if !std::mem::replace(&mut seen[node], true) {
+                todo.extend(&around[node]);
+            }
+        }
+        let apart = |i: &usize| !seen[*i];
+        assert!((0..count).filter(apart).count() * 50 < count);
+        assert!(apart(&find("Kula ring").unwrap()));
+
+        // On a globe, all but goods and some peoples have a place.
+        assert_eq!(d.arrangement, Arrangement::Globe);
+        let missing = d.missing.iter().filter(|m| **m).count();
+        assert!(missing * 10 < count, "{missing}");
+        assert!(!d.needs_layout);
     }
 
     fn sample(nodes: u32, links: u32, communities: u32) -> Dataset {

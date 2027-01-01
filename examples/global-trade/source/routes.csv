@@ -1,0 +1,153 @@
+name,mode,start,end,evidence,article,also,stops,goods,powers
+Lapis lazuli road,caravan,-4000,-1500,finds,Lapis lazuli,Sar-i Sang,"Sar-i Sang;Shahr-e Sukhteh;Susa;Ur;Mari, Syria",Lapis lazuli,Elam;Sumer
+Meluhha sea trade,sea,-2600,-1900,finds,Indo-Mesopotamia relations,Meluhha,Lothal;Sutkagan Dor;Ur,Carnelian;Lapis lazuli;Copper,Indus Valley Civilisation;Akkadian Empire;Dilmun
+Magan copper trade,sea,-2300,-1700,records,Magan (civilization),Dilmun,Ur,Copper;Diorite,Magan (civilization);Akkadian Empire
+Old Assyrian caravan trade,caravan,-1950,-1750,records,Karum (trade post),,Assur;Kültepe,Tin;Silver;Textile,Old Assyrian period;Hittites
+Expeditions to Punt,sea,-2500,-1150,records,Land of Punt,Mersa Gawasis,Mersa Gawasis;Land of Punt;Luxor,Myrrh;Frankincense;Gold;Ebony;Ivory,Ancient Egypt
+Byblos cedar trade,sea,-2700,-1200,records,Byblos,Cedrus libani,"Byblos;Memphis, Egypt",Cedrus libani;Papyrus,Ancient Egypt;Phoenicia
+Uluburun voyage,sea,-1330,-1300,finds,Uluburun shipwreck,,Uluburun shipwreck;Cyprus;Ugarit;Rhodes,Copper;Tin;Glass;Ivory;Amber;Ebony,Mycenaean Greece;Ugarit
+Cypriot copper trade,sea,-1700,-1200,finds,Alashiya,,Enkomi;Ugarit,Copper,Alashiya;Ugarit
+Minoan sea trade,sea,-2000,-1450,finds,Minoan civilization,,Knossos;Akrotiri (prehistoric city);Kommos (Crete),Tin;Saffron;Pottery,Minoan civilization
+Phoenician sea routes,sea,-1100,-146,records,Phoenicia,Kition,"Tyre, Lebanon;Sidon;Byblos;Carthage;Cádiz;Utica, Tunisia;Kition;Motya",Tyrian purple;Cedrus libani;Glass;Silver;Wine,Phoenicia;Ancient Carthage
+Greek colonial trade,sea,-750,-300,records,Greek colonisation,,"Corinth;Miletus;Syracuse, Sicily;Marseille;Pontic Olbia;Naucratis;Istanbul",Grain;Wine;Olive oil,Ancient Greece
+Amber Road,road,-500,400,finds,Amber Road,Kalisz,Kaliningrad;Kalisz;Carnuntum;Sopron;Szombathely;Aquileia,Amber,Roman Empire
+Persian Royal Road,road,-500,-330,records,Royal Road,,Sardis;Gordion;Nineveh;Babylon;Susa;Persepolis,Silver,Achaemenid Empire
+Incense Route,caravan,-700,200,records,Incense trade route,Hegra,Shabwa;Timna;Marib;Najran;Al-Ula;Hegra;Petra;Gaza City,Frankincense;Myrrh;Spice,Nabataean Kingdom;Sabaeans;Qataban
+Tin routes of the Atlantic,sea,-1000,400,finds,Tin sources and trade during antiquity,Cornwall,Cornwall;Cádiz;Marseille,Tin,Phoenicia;Roman Empire
+Silk Road,caravan,-130,1450,records,Silk Road,Cities along the Silk Road,"Xi'an;Lanzhou;Dunhuang;Turpan;Kashgar;Samarkand;Bukhara;Merv;Baghdad;Palmyra;Antioch;Tyre, Lebanon;Istanbul",Silk;Paper;Horse;Spice;Jade;Gunpowder;Tea,Han dynasty;Parthian Empire;Roman Empire;Kushan Empire;Tang dynasty;Byzantine Empire
+Northern Silk Road,caravan,-100,1400,records,Northern Silk Road,Hami,Xi'an;Dunhuang;Hami;Turpan;Kucha;Aksu City;Kashgar,Silk,Han dynasty;Tang dynasty
+Southern Tarim route,caravan,-100,1000,records,Tarim Basin,,Dunhuang;Loulan;Niya ruins;Hotan;Yarkant County;Kashgar,Jade;Silk,Kingdom of Khotan;Han dynasty
+Hexi Corridor,caravan,-121,1900,records,Hexi Corridor,,"Lanzhou;Wuwei, Gansu;Zhangye;Jiuquan;Dunhuang",Silk;Horse,Han dynasty;Tang dynasty
+Grand Trunk Road,road,-300,,records,Grand Trunk Road,,Kabul;Peshawar;Lahore;Amritsar;Delhi;Varanasi;Kolkata;Chittagong,Textile,Maurya Empire;Sur Empire;Mughal Empire;British Raj
+Dakshinapatha,road,-600,600,records,Dakshinapatha,,Rajgir;Ujjain;Paithan,Textile,Satavahana dynasty
+Indo-Roman trade,sea,-30,600,records,Indo-Roman trade relations,Muziris,Alexandria;Berenice Troglodytica;Myos Hormos;Muziris;Arikamedu;Bharuch;Aden,Black pepper;Silk;Muslin;Gold;Wine;Ivory;Glass,Roman Empire;Chola dynasty;Kingdom of Aksum;Satavahana dynasty
+Periplus coast of Africa,sea,-50,500,records,Periplus of the Erythraean Sea,,Berenice Troglodytica;Adulis;Opone;Rhapta;Muziris;Bharuch,Ivory;Frankincense;Tortoiseshell,Kingdom of Aksum;Himyar
+Roman grain supply,sea,-123,640,records,Cura annonae,Constantinople,Alexandria;Rome;Ostia Antica;Carthage;Istanbul,Grain;Olive oil,Roman Empire;Byzantine Empire
+Via Appia,road,-312,,records,Appian Way,,Rome;Capua;Benevento;Taranto;Brindisi,,Roman Republic
+Via Egnatia,road,-146,,records,Via Egnatia,,Durrës;Ohrid;Bitola;Thessaloniki;Philippi;Istanbul,,Roman Republic;Byzantine Empire;Ottoman Empire
+Via Augusta,road,-8,,records,Via Augusta,,"Cádiz;Seville;Córdoba, Spain;Valencia;Tarragona;Barcelona",,Roman Empire
+Trans-Saharan trade,caravan,300,1900,records,Trans-Saharan trade,Kano,"Sijilmasa;Taghaza;Aoudaghost;Oualata;Timbuktu;Gao;Djenné;Kano (city);Agadez;Ghadames;Tripoli, Libya;Ouargla",Gold;Salt;Kola nut;Textile;Slavery,Ghana Empire;Mali Empire;Songhai Empire;Almoravid dynasty
+Bornu road,caravan,800,1900,records,Kanem–Bornu Empire,Bilma,"Tripoli, Libya;Murzuk;Bilma;Ngazargamu",Slavery;Salt,Kanem–Bornu Empire
+Darb el-Arba'in,caravan,-2000,1900,records,Darb El Arba'īn,,Asyut;Kharga Oasis;Selima Oasis;Kobbei,Ivory;Gold;Slavery;Camel,Sultanate of Darfur;Ancient Egypt
+Azalai salt caravans,caravan,1000,,records,Azalai,,Timbuktu;Taoudenni;Agadez;Bilma,Salt;Millet,
+Tea Horse Road,caravan,600,1950,records,Tea Horse Road,,"Pu'er City;Dali City;Lijiang;Shangri-La, Yunnan;Chamdo;Lhasa;Ya'an;Chengdu;Kangding",Tea;Horse;Salt,Tang dynasty;Song dynasty;Tibetan Empire
+Indian Ocean trade,sea,800,1500,records,Indian Ocean trade,Siraf,Basra;Siraf;Hormuz Island;Muscat;Kozhikode;Malacca City;Guangzhou;Kilwa Kisiwani;Aden;Quanzhou,Black pepper;Spice;Porcelain;Silk;Textile;Gold;Ivory,Abbasid Caliphate;Chola dynasty;Srivijaya;Song dynasty;Kilwa Sultanate
+Swahili coast trade,sea,800,1700,records,Swahili coast,Mogadishu,Mogadishu;Lamu;Malindi;Mombasa;Zanzibar;Kilwa Kisiwani;Sofala,Gold;Ivory;Slavery;Textile,Kilwa Sultanate;Great Zimbabwe
+Zimbabwe gold trade,caravan,1000,1700,finds,Great Zimbabwe,Kilwa Sultanate,Great Zimbabwe;Sofala;Kilwa Kisiwani,Gold;Ivory,Great Zimbabwe;Kilwa Sultanate
+Maritime Silk Road,sea,100,1500,records,Maritime Silk Road,Kollam,Guangzhou;Quanzhou;Malacca City;Palembang;Galle;Kollam;Muziris;Siraf;Basra,Silk;Porcelain;Spice;Tea,Srivijaya;Tang dynasty;Song dynasty
+Ming treasure voyages,sea,1405,1433,records,Ming treasure voyages,,Nanjing;Malacca City;Palembang;Kozhikode;Hormuz Island;Aden;Mogadishu;Malindi;Galle,Porcelain;Silk;Spice,Ming dynasty;Malacca Sultanate
+Volga trade route,river,800,1100,records,Volga trade route,,Staraya Ladoga;Veliky Novgorod;Bolghar;Atil;Baghdad;Gorgan,Fur;Honey;Sword;Silver;Slavery,Kievan Rus';Volga Bulgaria;Khazars;Abbasid Caliphate
+Route from the Varangians to the Greeks,river,850,1200,records,Route from the Varangians to the Greeks,,Birka;Staraya Ladoga;Veliky Novgorod;Smolensk;Kyiv;Istanbul,Fur;Honey;Wax;Silk;Amber;Slavery,Kievan Rus';Byzantine Empire
+Viking sea routes,sea,790,1066,records,Viking Age,,Hedeby;Birka;Ribe;Dublin;York;Kaupang,Fur;Silver;Slavery;Amber,Denmark;Norway
+Norse Atlantic route,sea,985,1400,records,Norse settlement of North America,,Bergen;L'Anse aux Meadows;Brattahlíð;Reykjavík,Walrus ivory;Lumber,Norway
+Hanseatic Baltic route,sea,1150,1669,records,Hanseatic League,,Lübeck;Hamburg;Visby;Gdańsk;Riga;Tallinn;Stockholm;Veliky Novgorod,Fur;Wax;Grain;Lumber;Herring;Salt;Amber,Hanseatic League
+Hanseatic western route,sea,1250,1669,records,Kontor,Hanseatic League,London;Bruges;Bergen;Veliky Novgorod;Lübeck,Wool;Stockfish;Textile;Salt,Hanseatic League
+Old Salt Route,road,1000,1700,records,Old Salt Route,,"Lüneburg;Mölln, Schleswig-Holstein;Lübeck",Salt,Hanseatic League
+Via Regia,road,800,1800,records,Via Regia,Leipzig Trade Fair,Mainz;Frankfurt;Erfurt;Leipzig;Görlitz;Wrocław;Kraków,Textile;Fur;Salt,Holy Roman Empire
+Via Francigena,road,700,1500,records,Via Francigena,,Canterbury;Reims;Lausanne;Pavia;Lucca;Siena;Rome,Wool;Spice,
+Champagne fairs circuit,road,1100,1350,records,Champagne fairs,,Troyes;Provins;Lagny-sur-Marne;Bar-sur-Aube;Genoa;Bruges,Textile;Spice;Leather;Fur,County of Champagne
+Venetian galley lines,sea,1100,1570,records,Republic of Venice,Venetian Arsenal,"Venice;Dubrovnik;Corfu;Methoni, Messenia;Heraklion;Istanbul;Alexandria;Beirut",Spice;Silk;Salt;Glass,Republic of Venice;Byzantine Empire;Mamluk Sultanate
+Genoese Black Sea trade,sea,1261,1475,records,Genoese colonies,Feodosia,Genoa;Chios;Galata;Feodosia;Sudak;Azov,Grain;Alum;Slavery;Silk,Republic of Genoa;Golden Horde
+Pax Mongolica overland route,caravan,1250,1368,records,Pax Mongolica,Tabriz,Karakorum;Beijing;Tabriz;Feodosia;Samarkand,Silk;Spice,Mongol Empire;Yuan dynasty;Ilkhanate;Golden Horde
+Chumatskyi Shliakh,road,1500,1900,records,Chumak,,Perekop;Kyiv;Crimea,Salt;Fish,Zaporozhian Cossacks
+Grand Canal,canal,-486,,records,Grand Canal (China),Hangzhou,Beijing;Tianjin;Yangzhou;Suzhou;Hangzhou;Luoyang;Kaifeng,Grain;Rice;Salt,Sui dynasty;Tang dynasty;Ming dynasty;Qing dynasty
+Mesoamerican obsidian trade,caravan,-1500,1521,finds,Obsidian use in Mesoamerica,Kaminaljuyu,Teotihuacan;Tikal;Kaminaljuyu;Copán;Pachuca,Obsidian,Teotihuacan;Maya civilization
+Maya sea trade,sea,300,1521,finds,Trade in Maya civilization,Chichen Itza,Tikal;Cerros;Cozumel;Chichen Itza;Copán,Jade;Obsidian;Cocoa bean;Salt;Resplendent quetzal,Maya civilization
+Pochteca trade,caravan,1400,1521,records,Pochteca,Tlatelolco (altepetl),Tenochtitlan;Tlatelolco (altepetl),Cocoa bean;Resplendent quetzal;Jade;Cotton,Aztec Empire
+Turquoise trade of the Southwest,caravan,900,1450,finds,Chaco Culture National Historical Park,Casas Grandes,"Chaco Culture National Historical Park;Casas Grandes;Los Cerrillos, New Mexico",Turquoise;Macaw;Cocoa bean,Ancestral Puebloans
+Inca road system,road,1400,1533,records,Inca road system,,"Cusco;Quito;Machu Picchu;Jauja;Cajamarca;Tumbes, Peru;Mendoza, Argentina",Coca;Textile;Gold,Inca Empire
+Spondylus trade,sea,-2500,1533,finds,Spondylus,Salango,Salango;Chan Chan;Huanchaco,Spondylus,Chimor;Inca Empire
+Hopewell exchange,river,-100,500,finds,Hopewell tradition,,Hopewell Culture National Historical Park;Obsidian Cliff,Copper;Obsidian;Mica;Shark tooth,Hopewell tradition
+Cahokia trade,river,1050,1350,finds,Cahokia,Mississippian period (archaeology),Cahokia;Spiro Mounds;Aztalan State Park,Copper;Maize;Salt;Whelk,Mississippian period (archaeology)
+Old Copper trade of the Great Lakes,river,-4000,-1000,finds,Old Copper complex,,"Keweenaw Peninsula;Isle Royale;Oconto County, Wisconsin",Copper,
+Grease trails,road,1000,1900,records,Grease trail,Eulachon,"Nass River;Bella Coola, British Columbia;Hazelton, British Columbia",Eulachon;Obsidian,Nisgaʼa;Tsimshian
+Lapita exchange,sea,-1600,-500,finds,Lapita culture,Talasea,New Britain;Talasea;Tonga;New Caledonia;Santa Cruz Islands,Obsidian;Pottery,Lapita culture
+Kula ring,sea,1500,,records,Kula ring,,Trobriand Islands;Woodlark Island;Dobu Island;Misima Island,Shell jewelry;Yam (vegetable),Trobriand Islands
+Hiri trade cycle,sea,1700,1960,records,Hiri trade cycle,,Port Moresby;Gulf of Papua,Pottery;Sago,Motu people
+Makassan trepang trade,sea,1720,1907,records,Makassan contact with Australia,,"Makassar;Arnhem Land;Groote Eylandt;Darwin, Northern Territory",Sea cucumber,Sultanate of Gowa;Yolŋu
+Yap stone money voyages,sea,1400,1900,finds,Rai stones,,Yap;Palau;Guam,Rai stones,Yap
+Aboriginal ochre trade,road,-4000,1900,finds,Ochre,Wilgie Mia,"Wilgie Mia;Lyndhurst, South Australia",Ochre,
+Red Ochre and pituri roads,road,1000,1900,records,Pituri,"Bedourie, Queensland","Kati Thanda–Lake Eyre;Bedourie, Queensland",Pituri;Ochre,
+Cape Route,sea,1497,1869,records,Cape Route,Portuguese discovery of the sea route to India,Lisbon;Cape Town;Island of Mozambique;Old Goa;Kozhikode;Malindi,Black pepper;Spice;Cinnamon,Portuguese Empire
+Carreira da Índia,sea,1497,1863,records,Portuguese India Armadas,,Lisbon;Island of Mozambique;Malindi;Kochi;Old Goa;Azores,Black pepper;Spice;Cinnamon;Silver,Portuguese Empire
+Nanban trade,sea,1543,1614,records,Nanban trade,,"Old Goa;Malacca City;Macau;Nagasaki;Hirado, Nagasaki",Silk;Silver;Firearm;Porcelain,Portuguese Empire;Japan
+Red seal ships,sea,1592,1635,records,Red Seal ships,,Nagasaki;Hội An (city);Phra Nakhon Si Ayutthaya (city);Manila;Jakarta;Phnom Penh,Silver;Silk;Deer;Sugar,Tokugawa shogunate;Ayutthaya Kingdom
+Manila galleon,sea,1565,1815,records,Manila galleon,,Manila;Acapulco;Mexico City;Veracruz (city);Guam;Cebu City,Silk;Silver;Porcelain;Spice;Ivory,Spanish Empire;Ming dynasty;New Spain
+Spanish treasure fleet,sea,1566,1790,records,Spanish treasure fleet,,"Seville;Cádiz;Havana;Veracruz (city);Portobelo;Cartagena, Colombia",Silver;Gold;Gemstone;Pearl;Sugar;Tobacco,Spanish Empire
+Potosí silver route,road,1545,1800,records,Potosí,,Potosí;Arica;Callao;Lima;Panama City,Silver;Mercury (element);Coca,Spanish Empire
+Camino Real de Tierra Adentro,road,1598,1882,records,Camino Real de Tierra Adentro,,"Mexico City;Querétaro (city);Zacatecas (city);Durango (city);Chihuahua City;El Paso, Texas;Santa Fe, New Mexico",Silver;Mercury (element);Wool,New Spain
+Atlantic slave trade,sea,1526,1867,records,Atlantic slave trade,Luanda,"Liverpool;Bristol;Lisbon;Luanda;Ouidah;Elmina;Gorée;Rio de Janeiro;Salvador, Bahia;Kingston, Jamaica;Charleston, South Carolina",Slavery;Sugar;Tobacco;Rum;Firearm;Textile,Dahomey;Portuguese Empire;British Empire;Asante Empire
+Triangular trade,sea,1600,1807,records,Triangular trade,,"Liverpool;Bristol;Nantes;Newport, Rhode Island;Boston",Slavery;Sugar;Molasses;Rum;Cotton;Tobacco,British Empire
+VOC Asian trade,sea,1602,1799,records,Dutch East India Company,Dutch Malabar,"Amsterdam;Cape Town;Jakarta;Malacca City;Nagasaki;Galle;Banda Islands;Ambon, Maluku;Surat;Kochi",Nutmeg;Clove;Cinnamon;Black pepper;Porcelain;Tea;Coffee,Dutch Republic
+Brouwer Route,sea,1611,1800,records,Brouwer Route,Dutch East India Company,Cape Town;Jakarta;Amsterdam,Spice,Dutch Republic
+English East India trade,sea,1600,1874,records,East India Company,,London;Surat;Chennai;Mumbai;Kolkata;Banten (town);Guangzhou;Saint Helena,Cotton;Silk;Indigo dye;Potassium nitrate;Tea;Opium;Spice,British Empire;Mughal Empire
+Old China Trade,sea,1783,1844,records,Old China Trade,Macau,"New York City;Boston;Salem, Massachusetts;Guangzhou;Macau",Ginseng;Tea;Fur;Silver;Porcelain,United States;Qing dynasty
+Maritime fur trade,sea,1785,1850,records,Maritime fur trade,,"Nootka Sound;Sitka, Alaska;Guangzhou;Boston;Honolulu;Kyakhta",Sea otter;Fur;Sandalwood,Russian Empire;United States
+Siberian Route,road,1730,1900,records,Siberian Route,,"Moscow;Kazan;Perm, Russia;Yekaterinburg;Tyumen;Tobolsk;Tomsk;Irkutsk;Kyakhta",Tea;Fur,Russian Empire
+Kyakhta tea trade,caravan,1727,1905,records,Kyakhta,,Kyakhta;Ulaanbaatar;Zhangjiakou;Beijing;Moscow,Tea;Fur;Rhubarb,Russian Empire;Qing dynasty
+Muscovy trade,sea,1555,1917,records,Muscovy Company,,"London;Arkhangelsk;Moscow;Kholmogory, Arkhangelsk Oblast",Fur;Lumber;Wax,Tsardom of Russia
+North American fur trade,river,1600,1870,records,North American fur trade,,"Montreal;Quebec City;Tadoussac;Albany, New York;York Factory;Detroit",Beaver;Fur;Wampum;Firearm,New France;British Empire
+Grain and timber of the Baltic,sea,1500,1800,records,Øresund,Sound Dues,Helsingør;Copenhagen;Amsterdam;Gdańsk,Grain;Lumber,Denmark
+Oregon Trail,road,1830,1869,records,Oregon Trail,,"Independence, Missouri;Fort Laramie National Historic Site;Fort Hall;Oregon City, Oregon",Fur,United States
+Santa Fe Trail,road,1821,1880,records,Santa Fe Trail,,"Independence, Missouri;Santa Fe, New Mexico;Dodge City, Kansas;Bent's Old Fort National Historic Site",Silver;Textile;Fur,United States;Mexico
+Opium trade to China,sea,1773,1917,records,History of opium in China,,Kolkata;Guangzhou;Hong Kong;Shanghai;Mumbai,Opium;Tea;Silver,British Empire;Qing dynasty
+Clipper route,sea,1850,1914,records,Clipper route,,London;Sydney;Melbourne;Cape Horn,Wool;Grain;Tea,British Empire
+Tea clippers,sea,1843,1872,records,Great Tea Race of 1866,,Fuzhou;London,Tea,British Empire
+Guano trade,sea,1840,1880,records,Guano,Chincha Islands,Chincha Islands;Lima;Liverpool,Guano,Peru
+Nitrate trade,sea,1830,1930,records,Sodium nitrate,Iquique,Iquique;Antofagasta;Hamburg,Sodium nitrate,Chile
+Erie Canal,canal,1825,,records,Erie Canal,,"Albany, New York;Syracuse, New York;Rochester, New York;Buffalo, New York;New York City;Utica, New York",Grain;Lumber;Salt,United States
+Suez Canal,canal,1869,,records,Suez Canal,,Port Said;Ismailia;Suez,Petroleum;Coal;Tea,Ottoman Empire;British Empire;Egypt
+Panama Canal,canal,1914,,records,Panama Canal,,"Colón, Panama;Panama City;Balboa, Panama",Grain;Petroleum,United States;Panama
+Kiel Canal,canal,1895,,records,Kiel Canal,,Kiel;Brunsbüttel;Rendsburg,,German Empire
+Canal du Midi,canal,1681,,records,Canal du Midi,,Toulouse;Carcassonne;Béziers;Sète;Agde,Wine;Grain,France
+Rhine shipping,river,-50,,records,Rhine,Duisburg,Basel;Strasbourg;Mannheim;Mainz;Cologne;Duisburg;Rotterdam,Coal;Wine;Petroleum,Roman Empire
+Danube shipping,river,-50,,records,Danube,Galați,Regensburg;Vienna;Bratislava;Budapest;Belgrade;Galați,Grain;Salt,Roman Empire;Habsburg monarchy
+Mississippi steamboats,river,1811,,records,Steamboats of the Mississippi,St. Louis,"New Orleans;Memphis, Tennessee;St. Louis;Pittsburgh;Natchez, Mississippi",Cotton;Sugar,United States
+Yangtze shipping,river,-200,,records,Yangtze,Yichang,Chongqing;Yichang;Wuhan;Nanjing;Shanghai,Rice;Coal;Tea,Qing dynasty
+Nile shipping,river,-3100,,records,Nile,Aswan,Aswan;Luxor;Cairo;Alexandria;Khartoum,Grain;Papyrus;Granite,Ancient Egypt
+Saint Lawrence Seaway,canal,1959,,records,St. Lawrence Seaway,,"Montreal;Toronto;Duluth, Minnesota;Hamilton, Ontario;Chicago",Grain;Iron ore;Coal,Canada;United States
+Volga–Don Canal,canal,1952,,records,Volga–Don Canal,,Volgograd;Kalach-na-Donu;Rostov-on-Don,Petroleum;Lumber;Coal,Soviet Union
+First transcontinental railroad,rail,1869,,records,First transcontinental railroad,,"Omaha, Nebraska;Council Bluffs, Iowa;Sacramento, California;Promontory, Utah;Oakland, California",,United States
+Canadian Pacific Railway line,rail,1885,,records,Canadian Pacific Railway,,Montreal;Winnipeg;Calgary;Vancouver;Toronto;Thunder Bay,Grain;Coal;Lumber,Canada
+Trans-Siberian Railway,rail,1904,,records,Trans-Siberian Railway,,"Moscow;Yekaterinburg;Omsk;Novosibirsk;Krasnoyarsk;Irkutsk;Ulan-Ude;Chita, Zabaykalsky Krai;Khabarovsk;Vladivostok",Butter;Grain;Tea,Russian Empire;Soviet Union;Russia
+Trans-Mongolian Railway,rail,1956,,records,Trans-Mongolian Railway,,Ulan-Ude;Ulaanbaatar;Erenhot;Ulanqab;Beijing,Coal;Copper,Mongolia;China
+Berlin–Baghdad railway,rail,1903,1940,records,Berlin–Baghdad railway,,Berlin;Istanbul;Konya;Adana;Aleppo;Mosul;Baghdad,Petroleum,Ottoman Empire;German Empire
+Hejaz railway,rail,1908,1920,records,Hejaz railway,,"Damascus;Amman;Ma'an;Tabuk, Saudi Arabia;Medina",,Ottoman Empire
+Uganda Railway,rail,1901,,records,Uganda Railway,Kisumu,Mombasa;Nairobi;Kisumu;Kampala,Cotton;Coffee,British Empire
+Benguela railway,rail,1931,,records,Benguela railway,,"Lobito;Benguela;Huambo;Luau, Moxico Leste",Copper;Cobalt,Portuguese Empire;Angola
+TAZARA Railway,rail,1975,,records,TAZARA Railway,,Dar es Salaam;Kapiri Mposhi;Mbeya,Copper,Tanzania;Zambia;China
+Grand Trunk of the steamships to India,sea,1842,1970,records,P&O,,London;Southampton;Gibraltar;Alexandria;Mumbai;Kolkata;Singapore;Hong Kong;Sydney,Tea;Opium,British Empire
+Transatlantic liners,sea,1838,1960,records,Transatlantic crossing,,Liverpool;Southampton;New York City;Hamburg;Bristol,Cotton,United Kingdom;United States
+Refrigerated meat trade,sea,1882,,records,Dunedin (1874 ship),,Port Chalmers;London;Dunedin,Lamb and mutton;Wool,New Zealand;British Empire
+Banana trade,sea,1899,,records,Banana republic,United Fruit Company,New Orleans;Puerto Cortés;La Ceiba;Limón,Banana,Honduras;United States
+Amazon rubber boom,river,1879,1912,records,Amazon rubber cycle,,Manaus;Belém;Iquitos;Porto Velho,Natural rubber,Brazil
+Burma Road,road,1938,1945,records,Burma Road,Lashio,Lashio;Kunming;Yangon,Weapon,China;British Empire
+Druzhba pipeline,pipeline,1964,,records,Druzhba pipeline,,Almetyevsk;Samara;Mazyr;Płock;Schwedt;Brody,Petroleum,Soviet Union;Russia
+Trans-Alaska Pipeline,pipeline,1977,,records,Trans-Alaska Pipeline System,,"Prudhoe Bay, Alaska;Fairbanks, Alaska;Valdez, Alaska",Petroleum,United States
+Baku–Tbilisi–Ceyhan pipeline,pipeline,2006,,records,Baku–Tbilisi–Ceyhan pipeline,,Baku;Tbilisi;Ceyhan;Erzurum,Petroleum,Azerbaijan;Georgia (country);Turkey
+Nord Stream 1,pipeline,2011,2022,records,Nord Stream 1,,Vyborg;Greifswald,Natural gas,Russia;Germany
+Trans-Mediterranean Pipeline,pipeline,1983,,records,Trans-Mediterranean Pipeline,,Hassi R'Mel;Mazara del Vallo,Natural gas,Algeria;Tunisia;Italy
+Power of Siberia,pipeline,2019,,records,Power of Siberia,,Blagoveshchensk;Heihe;Shanghai,Natural gas,Russia;China
+Central Asia–China gas pipeline,pipeline,2009,,records,Central Asia–China gas pipeline,,Khorgos;Shymkent;Bukhara,Natural gas,Turkmenistan;Uzbekistan;Kazakhstan;China
+Trans-Arabian Pipeline,pipeline,1950,1990,records,Trans-Arabian Pipeline,,Qaisumah;Sidon;Dhahran,Petroleum,Saudi Arabia;Lebanon
+East–West Crude Oil Pipeline,pipeline,1981,,records,East–West Crude Oil Pipeline,,Abqaiq;Yanbu,Petroleum,Saudi Arabia
+Colonial Pipeline,pipeline,1962,,records,Colonial Pipeline,,"Houston;Atlanta;Charlotte, North Carolina;Linden, New Jersey",Gasoline;Petroleum,United States
+New Eurasian Land Bridge,rail,1990,,records,New Eurasian Land Bridge,Trans-Eurasia Logistics,Lianyungang;Xi'an;Lanzhou;Ürümqi;Almaty;Warsaw;Rotterdam;Duisburg,Container,China;Kazakhstan;Russia
+Yiwu–London railway,rail,2017,,records,Yiwu–London railway line,,Yiwu;London;Duisburg;Moscow;Warsaw;Minsk,Container,China;United Kingdom
+Yiwu–Madrid railway,rail,2014,,records,Yiwu–Madrid railway line,,Yiwu;Madrid;Ürümqi;Moscow;Warsaw,Container,China;Spain
+21st Century Maritime Silk Road,sea,2013,,records,21st Century Maritime Silk Road,,Fuzhou;Hanoi;Jakarta;Colombo;Nairobi;Athens;Venice;Trieste,Container,China
+Asia–Europe container lane,sea,1972,,records,Container ship,,Ningbo;Yantian International Container Terminals;Hong Kong;Algeciras;Rotterdam;Bremerhaven,Container,China
+Tanker lane through Hormuz,sea,1950,,records,Strait of Hormuz,,Ras Tanura;Fujairah;Kharg Island;Bandar Abbas,Petroleum;Liquefied natural gas,Iran;Saudi Arabia;Qatar
+Malacca Strait lane,sea,1950,,records,Strait of Malacca,,Singapore;Port Klang;Penang;Malacca City,Petroleum;Container,Malaysia;Singapore;Indonesia
+Northern Sea Route,sea,1935,,records,Northern Sea Route,,Murmansk;Sabetta;Dikson (urban-type settlement);Tiksi;Pevek,Liquefied natural gas;Nickel,Soviet Union;Russia
+Pan-American Highway,road,1937,,records,Pan-American Highway,,Monterrey;Mexico City;Guatemala City;Panama City;Quito;Lima;Santiago;Buenos Aires,,
+Karakoram Highway,road,1979,,records,Karakoram Highway,,Islamabad;Abbottabad;Gilgit;Kashgar,,Pakistan;China
+Trans-African Highway Lagos–Mombasa,road,1971,,records,Lagos–Mombasa Highway,,Lagos;Yaoundé;Bangui;Kisangani;Kampala;Nairobi;Mombasa,,
+International E-road E30,road,1975,,records,European route E30,,Cork (city);Rotterdam;Berlin;Warsaw;Minsk;Moscow;Omsk,Container,European Union
+China–Pakistan Economic Corridor,road,2015,,records,China–Pakistan Economic Corridor,,Kashgar;Gwadar;Karachi;Lahore;Islamabad,Coal,China;Pakistan
+International North–South Transport Corridor,rail,2002,,records,International North–South Transport Corridor,,Mumbai;Bandar Abbas;Tehran;Baku;Astrakhan;Moscow,Container,India;Iran;Russia
+Ho Chi Minh Trail,road,1959,1975,records,Ho Chi Minh trail,,Vinh;Xépôn;Ho Chi Minh City,Weapon,North Vietnam
+Imperial Airways Empire routes,air,1924,1939,records,Imperial Airways,,London;Cairo;Karachi;Kolkata;Singapore;Brisbane;Cape Town;Nairobi,Mail,British Empire
+Pan Am transpacific Clipper,air,1935,1946,records,China Clipper,,San Francisco;Honolulu;Midway Atoll;Wake Island;Guam;Manila,Mail,United States
+Aéropostale line,air,1918,1933,records,Aéropostale (aviation),,"Toulouse;Casablanca;Dakar;Natal, Rio Grande do Norte;Rio de Janeiro;Buenos Aires;Santiago",Mail,France
+Kangaroo Route,air,1947,,records,Kangaroo Route,,"Sydney;Darwin, Northern Territory;Singapore;Kolkata;Karachi;Cairo;Tripoli, Libya;London;Dubai",,Australia;United Kingdom

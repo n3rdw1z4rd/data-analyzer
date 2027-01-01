@@ -410,6 +410,7 @@ impl App {
                 Source::Generate(_) => format!("Can't generate that: {e}"),
                 Source::Sample(_) => format!("Can't make up a sample: {e}"),
                 Source::SolarSystem => format!("Can't open the solar system: {e}"),
+                Source::GlobalTrade => format!("Can't open the trade network: {e}"),
             })
         }));
     }

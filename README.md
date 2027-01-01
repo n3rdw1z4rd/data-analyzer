@@ -94,7 +94,8 @@ cd mulapin
 cargo run --release -p mulapin
 ```
 
-That opens with made-up rows to try things on. **File > Examples** has the solar system, with
+That opens with made-up rows to try things on. **File > Examples** has two networks to explore: 6,000
+years of [global trade](examples/global-trade/README.md), and the solar system, with
 data from NASA/JPL by way of [Wakusei Planets](examples/solar-system/README.md). To open something of your own, add ` -- ` and
 its name to the command, or drop it on the window.
 
@@ -179,4 +180,5 @@ Files are nodes, folders contain them, and imports are links. It reads the histo
 | Style, tests, docs and CI | [Contributing](https://n3rdw1z4rd.github.io/mulapin/contributing.html) | [contributing.md](docs/src/contributing.md) |
 | What's next, such as 4D | [Plan](https://n3rdw1z4rd.github.io/mulapin/plan.html) | [plan.md](docs/src/plan.md) |
 
-The license is [AGPL-3.0](LICENSE).
+The license is [AGPL-3.0](LICENSE). The data of the examples has [its](examples/global-trade/README.md#license)
+[own](examples/solar-system/README.md).
