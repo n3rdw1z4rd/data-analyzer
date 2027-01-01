@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use da_analysis::axes::Part;
 use da_analysis::filter::{Analysis, Appearance, ColorBy, SizeBy};
-use da_analysis::orbits;
 use da_core::Values;
 use eframe::egui;
 use egui_snarl::NodeId;
@@ -144,8 +143,6 @@ impl Looks {
 /// Something a tool asked for that isn't a setting.
 #[derive(Clone, Debug)]
 pub(super) enum Wish {
-    /// Layers, which have to be found first.
-    FindLayers,
     /// Use an analysis.
     Run(Analysis),
     /// Stop the analysis that's at work.
@@ -219,18 +216,16 @@ enum Place {
     Links,
     Folders,
     Globe,
-    Layers,
     Orbits,
     Axes,
     Random,
 }
 
 impl Place {
-    const ALL: [Place; 7] = [
+    const ALL: [Place; 6] = [
         Place::Links,
         Place::Folders,
         Place::Globe,
-        Place::Layers,
         Place::Orbits,
         Place::Axes,
         Place::Random,
@@ -241,7 +236,6 @@ impl Place {
             Self::Links => "by links",
             Self::Folders => "by folder",
             Self::Globe => "on a globe",
-            Self::Layers => "in layers",
             Self::Orbits => "by orbit",
             Self::Axes => "along axes",
             Self::Random => "at random",
@@ -252,7 +246,6 @@ impl Place {
     fn suits(self, d: &Dataset) -> Result<(), &'static str> {
         let (can, or) = match self {
             Self::Links => (!d.draw_links.is_empty(), "There are no links"),
-            Self::Layers => (d.directed_links() > 0, "Needs links with a direction"),
             Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
             Self::Globe => (d.coordinates.is_some(), "Needs latitude and longitude"),
             Self::Orbits => (d.has_orbits(), "Only for planets, moons and the like"),
@@ -307,14 +300,11 @@ impl Controls<'_> {
     pub fn layout(&mut self, ui: &mut egui::Ui) {
         let d = self.dataset;
         let write = |along: [Along; 3]| along.map(|a| d.write_along(a));
-        let layers = layers_along(d).map(write);
-        let is_along = |all: &Option<[String; 3]>| Some(&self.looks.along) == all.as_ref();
         let now = match self.looks.arrangement {
             Arrangement::Links => Some(Place::Links),
             Arrangement::Folders => Some(Place::Folders),
             Arrangement::Globe => Some(Place::Globe),
             Arrangement::Orbits => Some(Place::Orbits),
-            Arrangement::Axes if is_along(&layers) => Some(Place::Layers),
             Arrangement::Axes => Some(Place::Axes),
             Arrangement::Scattered | Arrangement::Random => Some(Place::Random),
         };
@@ -342,10 +332,6 @@ impl Controls<'_> {
             Some(Place::Folders) => looks.arrangement = Arrangement::Folders,
             Some(Place::Globe) => looks.arrangement = Arrangement::Globe,
             Some(Place::Orbits) => looks.arrangement = Arrangement::Orbits,
-            Some(Place::Layers) => match layers {
-                Some(along) => (looks.arrangement, looks.along) = (Arrangement::Axes, along),
-                None => self.wish = Some(Wish::FindLayers),
-            },
             Some(Place::Axes) => {
                 // Something to begin with, if nothing was ever chosen.
                 let along = [0, 1, 2].map(|i| d.read_along(&looks.along[i]));
@@ -358,7 +344,12 @@ impl Controls<'_> {
                 looks.arrangement = Arrangement::Axes;
             }
         }
-        ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
+        match looks.arrangement {
+            Arrangement::Axes | Arrangement::Globe => {
+                ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
+            }
+            _ => scales(ui, looks),
+        }
     }
 
     /// Choosing the color and size of the nodes that come in.
@@ -493,10 +484,6 @@ impl App {
     /// Do what a tool asked for.
     pub(super) fn grant(&mut self, ctx: &egui::Context, wish: Wish) {
         match wish {
-            Wish::FindLayers => {
-                self.analyses.wants_layers = true;
-                self.ask_for(Analysis::Dependencies);
-            }
             Wish::Run(analysis) => self.ask_for(analysis),
             Wish::Stop => self.stop_analysis(),
             Wish::List(listed) => {
@@ -590,33 +577,6 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
 /// Where a direction comes from that isn't up to one choice: in short, and explained.
 type From = (String, String);
 
-/// What x, y and z go by when they aren't chosen one by one, to begin with once one is. Also
-/// where each comes from, if it takes the same details to work out all three.
-fn together(d: &Dataset, arrangement: Arrangement) -> ([Along; 3], Option<[From; 3]>) {
-    let random = [Along::Random; 3];
-    match arrangement {
-        Arrangement::Axes => (d.along, None),
-        Arrangement::Links => ([Along::Links; 3], None),
-        Arrangement::Scattered | Arrangement::Random => (random, None),
-        Arrangement::Globe => (map_along(d).unwrap_or(random), from_globe(d)),
-        Arrangement::Folders => {
-            let hint = "Files from the same folder are together";
-            (
-                random,
-                Some([(); 3].map(|()| ("folder".into(), hint.into()))),
-            )
-        }
-        Arrangement::Orbits => {
-            let columns = orbits::columns(&d.network).join(", ");
-            let hint = format!("Worked out from {columns}, and the links to what each orbits");
-            (
-                random,
-                Some([(); 3].map(|()| (columns.clone(), hint.clone()))),
-            )
-        }
-    }
-}
-
 /// Which columns places on a globe come from.
 fn from_globe(d: &Dataset) -> Option<[From; 3]> {
     let (latitude, longitude) = d.coordinates?;
@@ -645,14 +605,31 @@ fn can_overlap(arrangement: Arrangement) -> bool {
     }
 }
 
-/// Choosing what decides x, y and z, and how far each is stretched. Choosing one of them
-/// puts nodes along axes, if they weren't yet.
+/// How far everything is stretched, when x, y and z don't come from details one by one.
+fn scales(ui: &mut egui::Ui, looks: &mut Looks) {
+    ui.horizontal(|ui| {
+        ui.label("Scale");
+        // Each direction has its own once they aren't locked.
+        let shown = if looks.scale.locked { 1 } else { 3 };
+        for (axis, name) in DIRECTIONS.into_iter().enumerate().take(shown) {
+            if shown > 1 {
+                ui.weak(name);
+            }
+            scale_value(ui, &mut looks.scale, axis);
+        }
+    });
+    checks(ui, looks);
+}
+
+/// Choosing what decides x, y and z, and how far each is stretched. On a globe, choosing one
+/// of them puts nodes along axes.
 fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
     let is_along = looks.arrangement == Arrangement::Axes;
-    let (mut along, from) = together(d, looks.arrangement);
-    if is_along {
-        along = [0, 1, 2].map(|i| d.read_along(&looks.along[i]));
-    }
+    let (mut along, from) = if is_along {
+        ([0, 1, 2].map(|i| d.read_along(&looks.along[i])), None)
+    } else {
+        (map_along(d).unwrap_or([Along::Random; 3]), from_globe(d))
+    };
     let mut is_chosen = false;
     for (i, name) in DIRECTIONS.into_iter().enumerate() {
         ui.horizontal(|ui| {
@@ -664,6 +641,11 @@ fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
         looks.arrangement = Arrangement::Axes;
         looks.along = along.map(|a| d.write_along(a));
     }
+    checks(ui, looks);
+}
+
+/// The settings below the scales.
+fn checks(ui: &mut egui::Ui, looks: &mut Looks) {
     ui.horizontal(|ui| {
         lock(ui, &mut looks.scale);
         if can_overlap(looks.arrangement) {
@@ -708,7 +690,7 @@ fn scale_value(ui: &mut egui::Ui, scale: &mut Scale, axis: usize) {
     }
 }
 
-/// A picker for what decides one axis. If all three are decided together, it says from what.
+/// A picker for what decides one axis. On a globe, it says which columns it comes `from`.
 /// Returns whether something else was chosen.
 fn axis_choice(
     ui: &mut egui::Ui,
@@ -726,14 +708,18 @@ fn axis_choice(
             _ => format!("{name}: {}", part.word()),
         }
     };
-    let links = linkers::sources(d);
+    let sources = linkers::sources(d);
+    let links = match sources.as_slice() {
+        [one] => one.clone(),
+        several => format!("from {} tools", several.len()),
+    };
     let reach = d.random_reach(i);
     let decimals = if reach < 10.0 { 1 } else { 0 };
     let shown = match now {
         None => from.map(|(short, _)| short.clone()).unwrap_or_default(),
         Some(Along::Flat) => "flat".into(),
         Some(Along::Random) => "random".into(),
-        Some(Along::Links) => links.clone(),
+        Some(Along::Links) => "links".into(),
         Some(Along::Column { column, part, .. }) => title(column, part),
     };
     // Going by the column alone, since the scale has its own check tool.
@@ -782,7 +768,10 @@ fn axis_choice(
                 }
             }
         });
-    let by_links = format!("Linked nodes pull together. Links come from: {links}");
+    let by_links = format!(
+        "Linked nodes pull together, and where they end up is their place. Links come from:\n{}",
+        sources.join("\n")
+    );
     let by_chance = format!(
         "Each node gets a number of its own, from {:.decimals$} to {reach:.decimals$}. They only \
          spread nodes out, and mean nothing.",

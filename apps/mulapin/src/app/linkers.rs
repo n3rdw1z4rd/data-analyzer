@@ -86,16 +86,11 @@ pub(super) fn describe(linker: &Linker) -> String {
     }
 }
 
-/// What the links that are there were made from, such as `int1 → id`.
-pub(super) fn sources(d: &Dataset) -> String {
+/// What the links that are there were made from, such as `int1 → id`, for each tool.
+pub(super) fn sources(d: &Dataset) -> Vec<String> {
     let used = d.parts.iter().filter(|part| !part.links.is_empty());
-    let all: Vec<String> = used
-        .map(|part| source(&part.making.linker, &d.names_are))
-        .collect();
-    if all.is_empty() {
-        return "no links".into();
-    }
-    all.join(", ")
+    used.map(|part| source(&part.making.linker, &d.names_are))
+        .collect()
 }
 
 /// What one kind makes links from. `names_are` is the column with the names.

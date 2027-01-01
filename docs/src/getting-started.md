@@ -449,7 +449,8 @@ suits this best, but any links with a direction will do.
 
 - Set **links lead to** first, so the app knows which way links point. In a `Cargo.lock`
   it's what's needed.
-- **Arrange in layers**, or **in layers** in the **Layout** tool, makes height the layer, while links decide the rest.
+- **Arrange in layers** makes height the layer, while links decide the rest. That's **along axes** in the **Layout**
+  tool, with **layer** for y and **links** for x and z.
 - **Needed by** and **Needs** count nodes directly or through others. Nodes are sized by how
   many need them.
 - **Circles** are nodes that all need each other. They share a layer. If most of the network
@@ -481,7 +482,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Invert** | Passes on what didn't come in |
 | **Links from File**, **Link by ID or Name**, **Link by Similarity**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
 | **Appearance** | Gives the nodes that come in a [color and size](#color-and-size), and passes them all on. Takes any number of wires. |
-| **Layout** | Decides where nodes go: by links, by folder, on a globe, in layers, by orbit, along axes of your choice, or at random |
+| **Layout** | Decides where nodes go: by links, by folder, on a globe, by orbit, along axes of your choice, or at random |
 | **Timeline** | Which detail to [play through](#move-through-time), such as a date |
 | **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | Look for [patterns](#find-patterns) among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
@@ -637,7 +638,7 @@ values you typed into tools are in it, and so are names of nodes you picked with
 
 In the node graph, choose **along axes** in the **Layout** tool. Each of x, y and z can then be:
 
-- **links**: linked nodes pull together. Once chosen, it shows what the links were made from, like `int1 → id`
+- **links**: linked nodes pull together. Hover over it once it's chosen to see what the links were made from
 - **flat**: every node is level
 - **random**: nodes are spread out, which means nothing but keeps them apart. The same nodes always go to the same
   places. The more nodes, the further out they go, so that they stay about equally far apart.
@@ -646,9 +647,8 @@ In the node graph, choose **along axes** in the **Layout** tool. Each of x, y an
 The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
 words, where it begins.
 
-Nodes on a globe, at random, or arranged in any other way have x, y and z too. They show which details the places
-come from: on a globe, y is the latitude, and x and z take both longitude and latitude. Choose something else for one
-of them, and nodes go along axes from then on.
+**On a globe** has x, y and z too, which show the columns they come from: y is the latitude, and x and z take both
+longitude and latitude. Choose something else for one of them, and nodes go along axes from then on.
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
 a timeline. For a flat map of places on Earth, choose longitude for x, latitude for y and **flat** for z.
@@ -669,8 +669,8 @@ Distances then keep their proportions.
 When everything sits on top of each other, stretch it out: hold Shift and scroll in the 3D view. Nodes stay as large
 as they are and only their distances change, which isn't the same as zooming in. What's in the middle of the view stays there.
 
-The **Layout** tool has the same as numbers, from ×0.05 to ×200, next to x, y and z. They're there however nodes are
-arranged, so you can also stretch a globe, or nodes at random. Drag a number, or click it and type. ×1 is the usual size.
+The **Layout** tool has the same as numbers, from ×0.05 to ×200: next to x, y and z, or after **Scale** if the layout
+doesn't have those. So you can also stretch nodes that are by links, or at random. Drag a number, or click it and type. ×1 is the usual size.
 
 - **lock scales** keeps x, y and z equal. It's checked to begin with.
 - Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer. If axes are
