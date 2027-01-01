@@ -112,11 +112,12 @@ impl App {
 
     /// Keep the reminder and the window's title up to date.
     pub(super) fn notice_changes(&mut self, ctx: &egui::Context) {
+        // Rust: `checked_sub` gives `None` where a plain minus would crash, once it's been longer.
         if let Some(looked) = self.unsaved.looked
-            && looked.elapsed() < LOOK_EVERY
+            && let Some(rest) = LOOK_EVERY.checked_sub(looked.elapsed())
         {
             // The last change may come right before everything stands still.
-            ctx.request_repaint_after(LOOK_EVERY - looked.elapsed());
+            ctx.request_repaint_after(rest);
             return;
         }
         self.unsaved.looked = Some(Instant::now());

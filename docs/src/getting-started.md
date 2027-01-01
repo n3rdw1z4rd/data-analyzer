@@ -25,7 +25,7 @@ To install it like any other app, with its own icon, see [Packages](packages.md)
 - **Help > About** has links to the source code and this guide.
 - **The cube** at the lower left of the 3D view turns along with it. Click a side to look from there, or
   one of its flat corners for a view at an angle. Drag it to orbit.
-- **The Work Panel** has two tabs. **Table** lists the nodes; point at a column's name to see what kind of
+- **The Work Panel** has three tabs. **Pins** lists [what you pinned](#pin-what-you-find), with your notes. **Table** lists the nodes; point at a column's name to see what kind of
   detail it is, and how many are different or missing. **Node Graph** begins with what's open, in the
   **Data** tool, and decides how everything is [arranged](#layout-and-timeline), [looks](#color-and-size) and is [filtered](#filter-with-the-node-graph), and has
   the [tools](#find-patterns) that find things.
@@ -434,9 +434,10 @@ Select a node and press **Pin** to keep it, with a note on why it matters. Odd l
 their own **Pin** button. If the app knows why something is odd, the note starts with that
 reason, so you keep the evidence even if you later compare other groups.
 
-- **View > Pins and Notes** lists them all, and so does **List** in a **Filter** tool for **pinned**. Click one to go there.
+- The **Pins** tab lists them all, each with its note. Click one to go there. **List** in a **Filter** tool for **pinned** opens
+  the tab too.
 - In the 3D view they're gold and named, as far as there's room for names.
-- **Unpin** takes one off, and **Undo** in the list brings back the last one, note included.
+- **Unpin**, in the tab or the Inspector, takes one off, and **Undo** in the tab brings back the last one, note included.
 - **Copy all** copies every pin and note as Markdown, to paste in a document.
 
 Pins are saved in the `.network` file.
@@ -471,7 +472,7 @@ and passes on others, and shows how many. The network changes as you build.
 | Tool | What it does |
 |---|---|
 | **Data** | Says what's open, and passes on all of it |
-| **Table** | Lists every column, to [turn it into something else](#turn-columns-into-something-else), like text into x and y |
+| **Table** | Has columns of your choice, to [turn them into something else](#turn-columns-into-something-else), like text into x and y |
 | **Filter** | Keeps nodes by name, number of links, any detail, or whether they're selected or pinned. Dates can be a year, a month or a day. |
 | **Folder** | Keeps the files in one folder, and lists all folders to choose from |
 | **Git**, **Mercurial**, **Subversion**, **CVS** | Brings in the [history of the open folder](#look-into-a-codebase) |
@@ -663,8 +664,8 @@ Distances then keep their proportions.
 
 ### Put places on a globe
 
-With places on Earth, choose **on a globe** in the **Layout** tool. It finds the columns with **longitude** and
-**latitude** by itself. If those aren't the right ones, or there are several, choose others below it. Nodes without a
+Choose **on a globe** in the **Layout** tool, then the columns for **longitude** and **latitude** below it. The app begins
+with those that look like degrees, but any column with numbers can be chosen, in any data. Nodes without a
 real place are hidden and counted.
 
 ### Make room between nodes
@@ -743,14 +744,14 @@ Selected nodes and their links show through whatever is in front of them.
 ### Fly through the network
 
 Click **Fly** beside the cube, press `Shift+F`, or choose **View > Fly**. The mouse pointer is captured until you
-press `Esc`, and moving the mouse looks around.
+click a node or press `Esc`, and moving the mouse looks around.
 
 | | |
 |---|---|
 | `W`, `A`, `S`, `D` | Forward, left, back and right |
 | `Q`, `E` | Down and up |
 | `Shift` | Four times as fast |
-| Click | Select what's in the middle of the view. The view stays where it is. Hold `Cmd` (Mac) or `Ctrl` to add to the selection. |
+| Click | Select the node in the middle of the view, and stop flying. The view stays where it is, with the pointer on that node. Hold `Cmd` (Mac) or `Ctrl` to add to the selection and fly on. |
 | `F` | Go to the selection, or to where everything is in view |
 
 You go slower the closer the nearest node is. After `Esc`, the view turns around what's ahead of you, and the
@@ -802,7 +803,7 @@ seed always gives the same rows; it starts at 42.
 | **float1** to **float3** | Numbers from -1 to 1. They decide x, y and z at first, in the **Layout** tool. |
 | **string1** | Six hexadecimal digits, which are a color |
 | **string2** | Eight letters |
-| **string3** | A place, like `Point(-122.3321, 47.6062)`: longitude, then latitude |
+| **string3** | A point, like `Point(-122.3321, 47.6062, 81.5043)`. x and z are from -180 to 180, y from -90 to 90, so x and y can be a longitude and latitude. |
 | **time_stamp** | A moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as plain text. Some come in [bursts](#bursts-of-time-stamps). |
 
 **Colors in the data:** if every value in a column is six hexadecimal digits, with or without a `#`, **Color by**
@@ -825,8 +826,9 @@ The other rows are anywhere in those six years.
 
 ### Turn columns into something else
 
-A **Table** tool lists every column, with an example of what's in it. Choose what to turn a column into, and what comes
-of it is added as new details. The column itself stays as it is.
+In a **Table** tool, choose a column, then what to turn it into. The list of columns has an example of what's in each. What
+comes of it is added as new details, and the column itself stays as it is. **+** in the tool's title adds another column,
+and **×** after a line drops that one.
 
 | Choose | To get |
 |---|---|
@@ -839,15 +841,15 @@ of it is added as new details. The column itself stays as it is.
 | **TEXT** | Text, so that nodes can be colored by it |
 | **all numbers** | Every number in a text, up to 8 |
 
-In the sample, choose **XY** for **string3**, which makes **string3 x** and **string3 y**. Use them like any other
-detail: along an axis, for sizes or in a filter. For **time_stamp**, choose **TIME**. Then add a **Timeline** tool, choose
+In the sample, choose **string3**, then **XYZ**. That makes **string3 x**, **string3 y** and **string3 z**. Use them like any other
+detail: along an axis, for sizes or in a filter. For the time, press **+**, and choose **time_stamp** and **TIME**. Then add a **Timeline** tool, choose
 **time_stamp time** there, and press **Play** to see the rows appear one after the other.
 
 - Every row is read, wherever the tool is in the graph.
-- The new details go when you choose **as it is**, or take out the tool.
+- The new details go when you choose **as it is**, drop the line, or take out the tool.
 - Point at the names of the new details to see their lowest and highest values.
 - **«** at the right of the tool's title hides the list of new details, so that the tool takes less room. **»** brings it back.
-- For two things from the same column, add another **Table** tool.
+- For two things from the same column, choose it on two lines.
 - Numbers can be anywhere in the text: `(1, 2, 3)`, `5km` or `POINT (-122.3 47.6)`. Codes like `3f7a00` only count as colors.
 - If **XY** gives points on Earth, **on a globe** in the **Layout** tool works too.
 - Dates can look like `2020-03-04`, `3/4/2020 5:30 PM` or `4.3.2020`. The year needs four digits. Times with a time zone

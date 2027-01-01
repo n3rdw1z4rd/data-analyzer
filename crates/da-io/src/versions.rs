@@ -1,12 +1,12 @@
 //! Several versions of one network, from several files or from one file's history
 //! in Git.
 
-use std::cmp::Ordering;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use da_core::history::{History, Recorder, Version};
+use da_core::order::natural;
 
 use crate::{Import, MAX_FILE, Problems, TableChoice, import, import_bytes};
 
@@ -93,32 +93,6 @@ pub fn from_files(paths: &[PathBuf]) -> Result<HistoryImport, String> {
         all.add(version, import);
     }
     all.finish()
-}
-
-/// Order text the way people do: "v9" before "v10".
-fn natural(a: &str, b: &str) -> Ordering {
-    // Cut into runs of digits and runs of anything else.
-    fn parts(text: &str) -> impl Iterator<Item = &str> {
-        text.as_bytes()
-            .chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit())
-            .scan(0, move |at, run| {
-                let start = *at;
-                *at += run.len();
-                Some(&text[start..*at])
-            })
-    }
-    let number = |part: &str| part.parse::<u128>().ok();
-    for (a, b) in parts(a).zip(parts(b)) {
-        let order = match (number(a), number(b)) {
-            (Some(x), Some(y)) => x.cmp(&y),
-            _ => a.cmp(b),
-        };
-        if order != Ordering::Equal {
-            return order;
-        }
-    }
-    // One goes on where the other ends, or they differ only in zeros: 01 and 1.
-    parts(a).count().cmp(&parts(b).count()).then(a.cmp(b))
 }
 
 /// Whether a file seems to be in a Git repository, without running Git.
@@ -290,6 +264,8 @@ pub fn from_git(path: &Path, choice: TableChoice) -> Result<HistoryImport, Strin
 
 #[cfg(test)]
 mod tests {
+    use std::cmp::Ordering;
+
     use super::*;
 
     /// A folder of its own, removed afterward.

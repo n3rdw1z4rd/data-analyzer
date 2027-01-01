@@ -17,6 +17,7 @@ use da_analysis::place::{self, Places};
 use da_core::History;
 use da_core::generate::Planted;
 use da_core::history::LinkSpan;
+use da_core::order::alphabetical;
 use da_core::repository::Repository;
 use da_core::sample::Sample;
 use da_core::{Column, Network, Summary, Values};
@@ -490,7 +491,10 @@ impl Dataset {
         match view.get("arrangement").map(String::as_str) {
             // The file doesn't say who's hidden, but the columns do.
             Some("globe") => {
-                self.place_on_globe();
+                // It can be that nobody chose the columns yet.
+                if !self.place_on_globe() {
+                    self.arrangement = Arrangement::Globe;
+                }
             }
             Some("axes") => {
                 let along = ["axis x", "axis y", "axis z"].map(|name| {
@@ -1062,12 +1066,11 @@ impl Dataset {
         self.fields = alike::fields(&self.network, &self.summaries);
     }
 
-    /// Every column with its place, in the order to list them in: the names go first.
+    /// Every column with its place, in the order that lists to choose from have them.
     pub fn listed(&self) -> impl Iterator<Item = (usize, &Column)> {
-        let all = || self.network.columns.iter().enumerate();
-        let is_names = |c: &Column| c.name == self.names_are;
-        let first = all().filter(move |(_, c)| is_names(c));
-        first.chain(all().filter(move |(_, c)| !is_names(c)))
+        let mut all: Vec<_> = self.network.columns.iter().enumerate().collect();
+        all.sort_by(|(_, a), (_, b)| alphabetical(&a.name, &b.name));
+        all.into_iter()
     }
 
     /// The columns that say something about a node besides its name.
@@ -1175,6 +1178,34 @@ impl Dataset {
         let name = |column: usize| self.network.columns[column].name.clone();
         self.globe_columns()
             .map(|(lat, lon)| [name(lon), name(lat)])
+    }
+
+    /// Columns to begin with on a globe, longitude first, if it's not known which are right.
+    /// The x and y that a tool read from text come first, then any that could be degrees.
+    pub fn globe_guess(&self) -> Option<[String; 2]> {
+        let fits = |name: &String, most: f64| {
+            let column = self.network.columns.iter().find(|c| c.name == *name);
+            column.is_some_and(|c| match &c.values {
+                Values::Number(all) => all.iter().flatten().all(|n| n.abs() <= most),
+                _ => false,
+            })
+        };
+        let is_pair = |x: &String, y: &String| fits(x, 180.0) && fits(y, 90.0);
+        let made = self.extracted.values().find_map(|made| match &made[..] {
+            [x, y, ..] if x.ends_with(" x") && is_pair(x, y) => Some([x.clone(), y.clone()]),
+            _ => None,
+        });
+        if made.is_some() {
+            return made;
+        }
+        let numbers = self.network.columns.iter();
+        let numbers = numbers.filter(|c| matches!(c.values, Values::Number(_)));
+        let names: Vec<String> = numbers.map(|c| c.name.clone()).collect();
+        let all = || names.iter().filter(|name| fits(name, 90.0)).chain(&names);
+        let first = all().next()?;
+        // With a single one, it has to do for both.
+        let second = all().find(|name| *name != first).unwrap_or(first);
+        Some([first.clone(), second.clone()])
     }
 
     /// The columns with these names, if both are there and have numbers.
@@ -1733,6 +1764,13 @@ mod tests {
         assert_eq!(d.globe_names(), names("size", "lat"));
         // The last has no size.
         assert_eq!(d.missing, [false, false, false, true]);
+        // Without any that are known, it begins with what could be degrees.
+        let known = d.coordinates.take();
+        d.globe = None;
+        assert_eq!(d.globe_columns(), None);
+        let [a, b] = d.globe_guess().unwrap();
+        assert!(a != b && d.numbers_named(&[a, b]).is_some());
+        d.coordinates = known;
         // Words are no good, and neither is a column that isn't there.
         for other in ["kind", "none"] {
             d.globe = names(other, "lat");

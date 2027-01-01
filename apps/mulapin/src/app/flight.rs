@@ -186,6 +186,7 @@ impl App {
         ctx.send_viewport_cmd(ViewportCommand::CursorVisible(true));
         self.glide = None;
         self.following = false;
+        self.holds_still = true;
         let Some(d) = &self.dataset else { return };
         let (eye, forward) = (self.camera.eye(), self.camera.forward());
         let pointed = self.hovered.map(|n| (d.place(n) - eye).dot(forward));
@@ -196,6 +197,14 @@ impl App {
             .or(Some(center).filter(|depth| *depth > 0.0));
         if let Some(depth) = depth {
             self.camera.reach_to(depth);
+        }
+    }
+
+    /// The same, if there's a flight, but with the pointer here instead of where it was.
+    pub(super) fn land_at(&mut self, ctx: &egui::Context, at: egui::Pos2) {
+        if let Some(flight) = &mut self.flight {
+            flight.pointer = Some(at);
+            self.land(ctx);
         }
     }
 

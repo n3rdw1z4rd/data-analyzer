@@ -109,7 +109,11 @@ impl App {
         let Some(d) = &mut self.dataset else { return };
         let from = d.positions.clone();
         let was_globe = d.arrangement == Arrangement::Globe;
-        if d.place_on_globe() {
+        if !d.place_on_globe() {
+            // Until someone chooses columns for it, the nodes stay where they are.
+            d.arrangement = Arrangement::Globe;
+            self.layout = None;
+        } else {
             self.layout = None;
             if !was_globe {
                 self.turn = None;

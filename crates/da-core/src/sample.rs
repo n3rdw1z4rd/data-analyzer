@@ -16,6 +16,8 @@ pub const MOST_ROWS: u32 = 1_000_000;
 
 /// Where the bursts' own random numbers begin.
 const BURST: u32 = 11;
+/// The stream for the z of points.
+const DEPTH: u64 = 12;
 /// After this many rows, there are new bursts.
 const ROWS_PER_BURST: u32 = 2_000;
 
@@ -69,8 +71,8 @@ impl Sample {
     /// - `float1` to `float3`: -1 to 1, with four decimals.
     /// - `string1`: a color, as six hexadecimal digits.
     /// - `string2`: eight letters.
-    /// - `string3`: a place, like `Point(-122.3321, 47.6062)`. As usual for these, x is the
-    ///   longitude and y the latitude.
+    /// - `string3`: a point, like `Point(-122.3321, 47.6062, 81.5043)`. x and z are from -180 to
+    ///   180, and y from -90 to 90, so x and y can be a longitude and latitude.
     /// - `time_stamp`: a moment from 2020 to 2025, like `2022-08-29T06:03:07Z`, as text.
     ///   About half are in bursts: many within a minute, an hour or a week, and a few at
     ///   exactly the same moment.
@@ -95,10 +97,13 @@ impl Sample {
             let letter = |_| char::from(b'a' + rng.below(26) as u8);
             (0..8).map(letter).collect()
         });
+        // From a stream of its own, so x and y are what they were before there was a z.
+        let mut depths = self.stream(DEPTH);
         let place = self.texts(9, |rng| {
             let x = within(rng, 1_800_000) as f64 / 10_000.0;
             let y = within(rng, 900_000) as f64 / 10_000.0;
-            format!("Point({x:.4}, {y:.4})")
+            let z = within(&mut depths, 1_800_000) as f64 / 10_000.0;
+            format!("Point({x:.4}, {y:.4}, {z:.4})")
         });
         let moment = self.moments();
         for (name, texts) in [
@@ -154,7 +159,7 @@ impl Sample {
         Values::Number((0..self.rows).map(|_| Some(make(&mut rng))).collect())
     }
 
-    fn texts(&self, column: u64, make: impl Fn(&mut Pcg32) -> String) -> Values {
+    fn texts(&self, column: u64, mut make: impl FnMut(&mut Pcg32) -> String) -> Values {
         let mut rng = self.stream(column);
         Values::Text((0..self.rows).map(|_| make(&mut rng)).collect::<Words>())
     }
@@ -209,7 +214,11 @@ mod tests {
                         7 => assert!(texts.iter().all(|t| {
                             t.len() == 8 && t.chars().all(|c| c.is_ascii_lowercase())
                         })),
-                        8 => assert!(first.starts_with("Point(") && first.ends_with(')')),
+                        8 => assert!(
+                            first.starts_with("Point(")
+                                && first.ends_with(')')
+                                && texts.iter().all(|t| t.split(", ").count() == 3)
+                        ),
                         _ => assert!(texts.iter().all(|t| {
                             t.len() == 20 && ("2020-01-01".."2026-01-01").contains(&t)
                         })),

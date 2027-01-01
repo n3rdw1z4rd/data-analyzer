@@ -3,6 +3,7 @@
 use da_analysis::alike::{Field, MILE, Source, Unit};
 use da_analysis::linking::{Detail, Linker, Making, PointsTo, Same, can_point};
 use da_core::language;
+use da_core::order::alphabetical;
 use eframe::egui;
 
 use super::looks::Controls;
@@ -165,8 +166,8 @@ fn choices(d: &Dataset) -> Vec<(Option<String>, Field)> {
     let is_from_analysis =
         |name: &Option<String>| name.as_ref().is_some_and(|n| d.maker(n).is_some());
     let mut all: Vec<_> = all.filter(|(name, _)| !is_from_analysis(name)).collect();
-    // The names first. Rust: this keeps the order of equals.
-    all.sort_by_key(|(name, _)| name.as_ref() != Some(&d.names_are));
+    let title = |name: &Option<String>| name.clone().unwrap_or("place".into());
+    all.sort_by(|(a, _), (b, _)| alphabetical(&title(a), &title(b)));
     all
 }
 
@@ -223,15 +224,16 @@ fn points_to(ui: &mut egui::Ui, d: &Dataset, points: &mut PointsTo) {
             egui::ComboBox::from_id_salt(label)
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
-                    if is_to {
-                        let example = d.network.names.first().cloned();
-                        if details::line(ui, now.is_empty(), or, example, widest) {
-                            now.clear();
-                        }
-                    }
-                    for (_, column) in d.listed().filter(|(_, c)| can_point(&c.values)) {
-                        // That's the first choice already.
+                    for (_, column) in d.listed() {
+                        // Going by what nodes are called works in any data.
                         if is_to && column.name == d.names_are {
+                            let example = d.network.names.first().cloned();
+                            if details::line(ui, now.is_empty(), or, example, widest) {
+                                now.clear();
+                            }
+                            continue;
+                        }
+                        if !can_point(&column.values) {
                             continue;
                         }
                         // Links can't depend on what analyses found, which depends on links.

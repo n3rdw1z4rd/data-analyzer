@@ -1,5 +1,6 @@
 //! The tool that everything begins with: what's open, and how it was read.
 
+use da_core::order::alphabetical;
 use da_io::{Rows, TableChoice};
 use eframe::egui;
 
@@ -40,7 +41,9 @@ impl Controls<'_> {
                         .selected_text(&tables.names[at])
                         .truncate()
                         .show_ui(ui, |ui| {
-                            for (i, name) in tables.names.iter().enumerate() {
+                            let mut names: Vec<_> = tables.names.iter().enumerate().collect();
+                            names.sort_by(|(_, a), (_, b)| alphabetical(a, b));
+                            for (i, name) in names {
                                 ui.selectable_value(&mut at, i, name);
                             }
                         });

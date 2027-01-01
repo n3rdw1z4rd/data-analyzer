@@ -400,7 +400,11 @@ impl App {
         if let Some(is_adding) = self.flight_click().or(click) {
             match self.hovered.map(Spot::Node).or(folder.map(Spot::Folder)) {
                 Some(what) if is_adding => self.choose_more_at(what),
-                Some(what) => self.go_to_spot(what),
+                Some(what) => {
+                    self.go_to_spot(what);
+                    // It's what the flight was for, and now there's something to read.
+                    self.land_at(ctx, rect.center());
+                }
                 // Just missed one, probably.
                 None if is_adding => {}
                 None => self.clear_selection(),

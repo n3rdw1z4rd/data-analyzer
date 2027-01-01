@@ -9,44 +9,61 @@ use crate::pins::Spot;
 pub(super) const GOLD: egui::Color32 = egui::Color32::from_rgb(0xff, 0xd7, 0x4a);
 
 impl App {
-    /// The list of pins, with a click to go to one.
-    pub(super) fn pins_section(&mut self, ui: &mut egui::Ui) {
+    /// The tab with every pin and its note. A click goes to one.
+    pub(super) fn pins_tab(&mut self, ui: &mut egui::Ui) {
         let chosen = self.chosen();
         let Some(d) = &mut self.dataset else { return };
-        let mut undo = false;
-        if let Some(pin) = d.pins.removed() {
-            let title = pin.spot.title(&d.network, d.folders());
-            ui.weak(format!("Unpinned {title}"));
-            undo = ui.button("Undo").clicked();
-        }
-        if undo {
-            d.pins.undo();
-        }
+        self.work.bar(ui, |ui| {
+            let hint = "Copies all pins and notes as text, to paste in a document";
+            let copy = egui::Button::new("Copy all");
+            let has_any = !d.pins.list().is_empty();
+            if ui.add_enabled(has_any, copy).on_hover_text(hint).clicked() {
+                ui.ctx()
+                    .copy_text(d.pins.as_text(&d.network, d.folders(), &d.title));
+            }
+            if let Some(pin) = d.pins.removed() {
+                let title = pin.spot.title(&d.network, d.folders());
+                let undo = ui.button("Undo").clicked();
+                ui.weak(format!("Unpinned {title}"));
+                if undo {
+                    d.pins.undo();
+                }
+            }
+        });
+        ui.add_space(4.0);
         if d.pins.list().is_empty() {
             ui.weak("Select a node and press Pin to keep it here, with a note.");
             return;
         }
-        let mut go_to = None;
-        panel::tall_list(ui, "pins", |ui| {
-            for pin in d.pins.list() {
-                let is_selected = chosen == Some(pin.spot);
-                let title = pin.spot.title(&d.network, d.folders());
-                let line = ui.selectable_label(is_selected, title);
-                if line.on_hover_text(&pin.note).clicked() {
-                    go_to = Some(pin.spot);
+        let (mut go_to, mut unpinned) = (None, None);
+        let height = ui.available_height();
+        panel::list(ui, "pins", height, |ui| {
+            egui::Grid::new("pins").num_columns(3).show(ui, |ui| {
+                for pin in d.pins.list() {
+                    let is_selected = chosen == Some(pin.spot);
+                    let title = pin.spot.title(&d.network, d.folders());
+                    let line = ui.selectable_label(is_selected, title);
+                    if line.on_hover_text(&pin.note).clicked() {
+                        go_to = Some(pin.spot);
+                    }
+                    if ui.small_button("Unpin").clicked() {
+                        unpinned = Some(pin.spot);
+                    }
+                    ui.horizontal(|ui| {
+                        if !pin.spot.is_there(&d.network) {
+                            ui.weak("Not linked now");
+                        }
+                        let mut lines = pin.note.lines();
+                        if let Some(first) = lines.find(|l| !l.trim().is_empty()) {
+                            ui.weak(first.trim()).on_hover_text(&pin.note);
+                        }
+                    });
+                    ui.end_row();
                 }
-                if !pin.spot.is_there(&d.network) {
-                    ui.weak("  Not linked now");
-                }
-                if let Some(first) = pin.note.lines().find(|l| !l.trim().is_empty()) {
-                    ui.weak(format!("  {}", first.trim()));
-                }
-            }
+            });
         });
-        let hint = "Copies all pins and notes as text, to paste in a document";
-        if ui.button("Copy all").on_hover_text(hint).clicked() {
-            ui.ctx()
-                .copy_text(d.pins.as_text(&d.network, d.folders(), &d.title));
+        if let Some(spot) = unpinned {
+            d.pins.remove(spot);
         }
         if let Some(spot) = go_to {
             self.go_to_spot(spot);

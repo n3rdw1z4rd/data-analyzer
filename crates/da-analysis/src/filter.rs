@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use da_core::time::{DateOrder, parse, start_of_month, year_and_month};
 use da_core::{Network, Values};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::extract::Convert;
 use crate::gradient::Gradient;
@@ -116,7 +116,7 @@ pub enum Step {
     Analyze(Analysis),
     /// Where the app reads something else out of columns, such as x and y from text. Nodes
     /// just pass through, with that as new details.
-    Table(BTreeMap<String, Convert>),
+    Table(#[serde(deserialize_with = "read_conversions")] Vec<Conversion>),
     /// Make links between the nodes that come in, which all pass through.
     Link(Linker),
     /// Go by what a version control system, such as Git, knows about the files. While this
@@ -125,6 +125,43 @@ pub enum Step {
     History(String),
     /// The end: do something with the nodes.
     Show(Show),
+}
+
+/// A column to turn into something else.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conversion {
+    /// The column's name. Empty until one is chosen.
+    pub column: String,
+    /// What to turn it into, if that's chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Convert>,
+}
+
+/// Reads what a table tool converts. There's always something to choose in it, so an empty
+/// one gets a line.
+fn read_conversions<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Conversion>, D::Error> {
+    // Rust: "untagged" tries one after the other, until the data fits.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        List(Vec<Conversion>),
+        /// How projects had it when the tool listed every column.
+        ByName(BTreeMap<String, Convert>),
+    }
+    let mut all = match Saved::deserialize(from)? {
+        Saved::List(all) => all,
+        Saved::ByName(all) => all
+            .into_iter()
+            .map(|(column, to)| Conversion {
+                column,
+                to: Some(to),
+            })
+            .collect(),
+    };
+    if all.is_empty() {
+        all.push(Conversion::default());
+    }
+    Ok(all)
 }
 
 /// What to look for.

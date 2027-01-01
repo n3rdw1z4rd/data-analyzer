@@ -4,7 +4,6 @@
 use eframe::egui::{self, AtomExt, Key, KeyboardShortcut, Modifiers};
 
 use super::App;
-use super::analyses::Listed;
 use super::histories;
 use super::several::MAX_PINS;
 use super::unsaved::ago;
@@ -33,8 +32,6 @@ pub(super) enum Command {
     PinSelection,
     BringBackPin,
     CopyPins,
-    /// List the pins beside the node graph.
-    ListPins,
     Fit,
     FitSelection,
     /// Move through the network instead of around it.
@@ -124,7 +121,7 @@ const MENUS: &[(&str, &[Item])] = &[
             Line,
             Do(C::Tab(Tab::Graph)),
             Do(C::Tab(Tab::Table)),
-            Do(C::ListPins),
+            Do(C::Tab(Tab::Pins)),
         ],
     ),
     (
@@ -155,7 +152,6 @@ impl Command {
             C::PinSelection => "Pin Selection",
             C::BringBackPin => "Bring Back Last Pin",
             C::CopyPins => "Copy Pins and Notes",
-            C::ListPins => "Pins and Notes",
             C::Fit => "Fit All",
             C::FitSelection => "Fit the Selection",
             C::Fly => "Fly",
@@ -419,9 +415,8 @@ impl App {
                 if let Some(d) = &mut self.dataset {
                     d.pins.undo();
                 }
-                self.show_list(Listed::Pins);
+                self.show_tab(Tab::Pins);
             }
-            C::ListPins => self.show_list(Listed::Pins),
             C::CopyPins => {
                 if let Some(d) = &self.dataset {
                     ctx.copy_text(d.pins.as_text(&d.network, d.folders(), &d.title));
