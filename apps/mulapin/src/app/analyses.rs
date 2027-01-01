@@ -316,7 +316,7 @@ impl App {
         // Wait until things settle: every step of playing or dragging would start one.
         let is_playing = d.versions.as_ref().is_some_and(|v| v.playing)
             || self.timeline.as_ref().is_some_and(|t| t.playing);
-        if is_playing || ctx.egui_is_using_pointer() || !self.tools.on {
+        if is_playing || ctx.egui_is_using_pointer() {
             return;
         }
         let groups = self.odd_groups().map(|c| d.network.columns[c].name.clone());

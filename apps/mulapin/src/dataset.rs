@@ -74,7 +74,6 @@ fn as_view(filter: &Filter) -> BTreeMap<String, String> {
     let yes = || "true".to_string();
     let view = [
         ("node graph", text),
-        ("node graph on", yes()),
         ("node graph has settings", yes()),
         ("node graph has tools", yes()),
         (HAS_LINKS, yes()),

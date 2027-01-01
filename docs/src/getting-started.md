@@ -488,7 +488,7 @@ and passes on others, and shows how many. The network changes as you build.
 
 **Appearance**, **Layout**, **Timeline** and **Result** take any number of wires, and get the nodes of all of them. In other
 tools a new wire replaces the old one. While you drag a wire, it's in front of the
-tools, and afterward behind them.
+tools, and afterward behind them, where it's a faint dotted line.
 
 **Fit All** brings every tool back into view, and so does a double-click on the background.
 
@@ -551,8 +551,7 @@ settings for the whole network:
 - There's one of each at most. Taking out **Layout** scatters the nodes at random, and taking out **Timeline** shows every
   moment at once.
 - They follow along when something else changes a setting, like **Dependencies**.
-- **Undo** takes back those changes too. **Use it** switches the filtering off, and the colors that only some
-  nodes get.
+- **Undo** takes back those changes too.
 
 ### Filter step by step
 
@@ -615,8 +614,6 @@ the Inspector of a folder, chooses that folder in the **Folder** tool.
 - Take a tool out with its **×**, or with **Delete** when you right-click it. The tools beside it are joined.
   **Delete** on a wire takes out just that wire.
 - **Undo**, or `Cmd+Z` (`Ctrl+Z`), takes back changes to the tools.
-- **Use it** switches the whole graph on and off. So does **Turn it off** in the line at the
-  bottom of the window.
 
 A tool that can't work says why, and passes nothing on. A result with no other wires then does nothing. The graph works along with
 the table's search, and follows you through versions. It's saved with the project.

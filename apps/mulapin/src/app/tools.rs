@@ -103,8 +103,6 @@ pub(super) struct Tools {
     narrow: HashSet<NodeId>,
     /// The tools that are switched off.
     off: HashSet<NodeId>,
-    /// Whether they have any effect.
-    pub on: bool,
     /// How many nodes come out of each tool, or what's wrong with it.
     outcomes: HashMap<NodeId, Result<usize, String>>,
     /// The nodes that come out of each tool that looks inside files.
@@ -130,6 +128,8 @@ pub(super) struct Tools {
     by_hand: bool,
     /// How large each tool is, once it was drawn.
     sizes: HashMap<NodeId, egui::Vec2>,
+    /// Where each of them is, among the tools.
+    rects: HashMap<NodeId, egui::Rect>,
     /// How large they were when they were last brought into view.
     fitted: HashMap<NodeId, egui::Vec2>,
     /// How much room there was then.
@@ -247,7 +247,6 @@ struct Basis {
     pinned: Vec<u32>,
     directed: usize,
     reversed: bool,
-    on: bool,
     answers: Arc<HashMap<Search, Outcome>>,
 }
 
@@ -260,7 +259,7 @@ impl Basis {
             && from_the_top(&self.filter) == from_the_top(&other.filter)
             && self.absent == other.absent
             && (&self.selected, &self.pinned) == (&other.selected, &other.pinned)
-            && (self.directed, self.reversed, self.on) == (other.directed, other.reversed, other.on)
+            && (self.directed, self.reversed) == (other.directed, other.reversed)
     }
 }
 
@@ -284,19 +283,18 @@ fn same_logic(a: &Filter, b: &Filter) -> bool {
 
 impl Default for Tools {
     fn default() -> Self {
-        Self::new(Filter::usual(), true)
+        Self::new(Filter::usual())
     }
 }
 
 impl Tools {
-    fn new(filter: Filter, on: bool) -> Self {
+    fn new(filter: Filter) -> Self {
         let snarl = to_snarl(&filter);
         Self {
             colors: colors_in(&snarl, &filter),
             narrow: those_in(&snarl, &filter, |b| b.narrow),
             off: those_in(&snarl, &filter, |b| b.off),
             snarl,
-            on,
             outcomes: HashMap::new(),
             passed: HashMap::new(),
             focus_search: false,
@@ -310,6 +308,7 @@ impl Tools {
             fit: true,
             by_hand: false,
             sizes: HashMap::new(),
+            rects: HashMap::new(),
             fitted: HashMap::new(),
             fitted_to: egui::Vec2::ZERO,
             loose: HashMap::new(),
@@ -361,7 +360,6 @@ impl Tools {
     /// The tools as they were saved. If they make no sense, the usual ones.
     pub fn restore(view: &BTreeMap<String, String>) -> Self {
         let filter = view.get("node graph").and_then(|text| older::read(text));
-        let on = view.get("node graph on").is_none_or(|v| v != "false");
         let filter = filter.filter(|f| f.check().is_ok());
         let mut tools = match filter {
             None => Self::default(),
@@ -369,7 +367,7 @@ impl Tools {
                 if !view.contains_key(HAS_SETTINGS) {
                     filter.add_settings();
                 }
-                let mut tools = Self::new(filter, on);
+                let mut tools = Self::new(filter);
                 // Older projects don't say, so leave their tools alone.
                 tools.by_hand = view.get(BY_HAND).is_none_or(|v| v != "false");
                 // Unless some became other tools, which take more room than there was.
@@ -433,7 +431,6 @@ impl Tools {
         }
         if let Ok(text) = toml::to_string(&filter) {
             put("node graph", text);
-            put("node graph on", self.on.to_string());
             put(HAS_SETTINGS, "true".into());
             put(HAS_ANALYSES, "true".into());
             put(HAS_FOLDERS, "true".into());
@@ -454,7 +451,7 @@ impl Tools {
 
     /// Tools from such a file.
     pub fn shared(filter: Filter, settings: &BTreeMap<String, String>) -> Self {
-        let mut tools = Self::new(filter, true);
+        let mut tools = Self::new(filter);
         tools.by_hand = settings.get(BY_HAND).is_some_and(|v| v == "true");
         tools
     }
@@ -511,9 +508,6 @@ impl Tools {
 
     /// Whether something picked from a list is one of the last filters.
     pub fn is_picked(&self, pick: &Pick) -> bool {
-        if !self.on {
-            return false;
-        }
         let step = pick.step();
         let (filters, _) = self.last_filters();
         let mut filters = filters.iter().filter(|b| !self.off.contains(b));
@@ -525,7 +519,7 @@ impl Tools {
         let (filters, _) = self.last_filters();
         let filters = filters.into_iter().filter(|b| !self.off.contains(b));
         let mut steps = filters.map(|b| &self.snarl[b]);
-        steps.find(|step| self.on && kind.is_kind(step))
+        steps.find(|step| kind.is_kind(step))
     }
 
     /// The folder that was picked.
@@ -552,7 +546,6 @@ impl Tools {
             self.unpick(pick);
             return;
         }
-        self.on = true;
         let step = pick.step();
         let (filters, end) = self.last_filters();
         if let Some(&old) = filters.iter().find(|&&b| pick.is_kind(&self.snarl[b])) {
@@ -895,6 +888,7 @@ impl Tools {
         self.wire_clicked = None;
         // Numbers of tools may stand for others now.
         self.sizes.clear();
+        self.rects.clear();
         self.last = filter;
         // Going back is no change to undo.
         self.last_looks = None;
@@ -975,7 +969,7 @@ impl Tools {
         } else if there.is_none() {
             self.add(Step::Search(Search::default()));
         }
-        (self.on, self.focus_search, self.fit) = (true, true, true);
+        (self.focus_search, self.fit) = (true, true);
     }
 
     /// How every tool for that says nodes look.
@@ -1186,6 +1180,7 @@ impl Tools {
         self.narrow.remove(&node);
         self.off.remove(&node);
         self.sizes.remove(&node);
+        self.rects.remove(&node);
     }
 
     /// Add a tool. One that passes nodes on goes right before the end, if it's clear
@@ -1303,14 +1298,12 @@ impl App {
                 .layering
                 .as_ref()
                 .map_or(self.links_reversed, |l| l.reversed),
-            on: self.tools.on,
             answers: self.searching.answers(),
             filter,
         };
         // Going back to everything just before there's an answer would flicker.
-        let is_like_before = |b: &Basis| {
-            Arc::ptr_eq(&b.network, &basis.network) && b.absent == basis.absent && b.on == basis.on
-        };
+        let is_like_before =
+            |b: &Basis| Arc::ptr_eq(&b.network, &basis.network) && b.absent == basis.absent;
         if self.tools.from.as_ref().is_some_and(is_like_before) && self.searching.is_nearly_there()
         {
             return;
@@ -1371,11 +1364,7 @@ impl App {
             _ => None,
         });
         self.tools.passed = passed.collect();
-        let mut looks = basis.filter.looks(&outcomes);
-        if !basis.on {
-            // What's still there is what's for every node.
-            looks.retain(|(_, _, nodes)| is_all(nodes));
-        }
+        let looks = basis.filter.looks(&outcomes);
         let (painted, paint) = paint(d, &looks, &ids);
         let sizes = looks
             .iter()
@@ -1393,8 +1382,8 @@ impl App {
             d.resize();
         }
         let effect = Some(basis.filter.effect(&outcomes));
-        let effect = effect.filter(|e| basis.on && !e.is_nothing(&basis.absent));
-        let is_empty = basis.on && !basis.filter.has_result();
+        let effect = effect.filter(|e| !e.is_nothing(&basis.absent));
+        let is_empty = !basis.filter.has_result();
         let effect = match is_empty {
             true => Effect {
                 shown: vec![false; basis.absent.len()],
@@ -1471,8 +1460,6 @@ impl App {
             if ui.button("Tidy Up").on_hover_text(hint).clicked() {
                 tools.tidy_up();
             }
-            ui.checkbox(&mut tools.on, "Use it")
-                .on_hover_text("Uncheck to see every node again, and keep the tools");
             // Not worth a line of its own, where lines wrap.
             if !ui.layout().main_wrap() {
                 let hint = "Drag from dot to dot to connect. Right-click for more.";
@@ -1630,6 +1617,8 @@ impl App {
             shift,
             fit: fits.then(|| fitting(tools.canvas, &tools.snarl, &tools.fitted)),
             sizes: &mut tools.sizes,
+            rects: &mut tools.rects,
+            hidden: Vec::new(),
             has_grown: false,
             was_placed: false,
             menu_at: tools.menu_at,
@@ -1638,9 +1627,12 @@ impl App {
             change: None,
             removed: Vec::new(),
         };
+        let is_dragging = ui.data_mut(|data| data.remove_temp::<bool>(wire_dragged()));
+        if is_dragging != Some(true) {
+            viewer.hidden = viewer.hidden_wires(&tools.snarl, pin);
+        }
         // Wires go behind tools, except while one is being dragged. It would be hard to see
         // where that goes.
-        let is_dragging = ui.data_mut(|data| data.remove_temp::<bool>(wire_dragged()));
         let wire_layer = match is_dragging {
             Some(true) => WireLayer::AboveNodes,
             _ => WireLayer::BehindNodes,
@@ -1754,11 +1746,11 @@ impl App {
         }
     }
 
-    /// Say that the node graph leaves some nodes out, with a way to stop that.
+    /// Say that the node graph leaves some nodes out, or that a tool in it has a problem.
     pub(super) fn graph_status(&mut self, ui: &mut egui::Ui) {
         let Some(d) = &self.dataset else { return };
         // A tool that can't work would otherwise go unnoticed while the table shows.
-        let has_problem = self.tools.on && self.tools.outcomes.values().any(Result::is_err);
+        let has_problem = self.tools.outcomes.values().any(Result::is_err);
         if has_problem && self.work.tab != Tab::Graph {
             ui.weak("·");
             let warning =
@@ -1780,18 +1772,7 @@ impl App {
             .filter(|&n| !d.absent[n as usize] && d.effect.passes(n))
             .count();
         let passed = with_commas(passed as u64);
-        let text = format!("· {passed} pass the");
-        ui.weak(text);
-        if ui
-            .small_button("node graph")
-            .on_hover_text("Show it")
-            .clicked()
-        {
-            self.show_tab(Tab::Graph);
-        }
-        if ui.small_button("Turn it off").clicked() {
-            self.tools.on = false;
-        }
+        ui.weak(format!("· {passed} pass the node graph"));
     }
 }
 
@@ -1827,6 +1808,12 @@ fn room_for(step: &Step) -> egui::Vec2 {
         _ => TOOL,
     }
 }
+
+/// The color of the dots that wires go to, and of most wires.
+const DOT: egui::Color32 = egui::Color32::from_gray(170);
+
+/// How much of a wire's color is left where it's behind a tool.
+const HIDDEN: f32 = 0.45;
 
 /// How close to a wire a tool has to be let go to become part of it.
 const CLOSE: f32 = 12.0;
@@ -2065,6 +2052,10 @@ struct Viewer<'a> {
     fit: Option<TSTransform>,
     /// How large each tool turns out.
     sizes: &'a mut HashMap<NodeId, egui::Vec2>,
+    /// Where each of them was drawn last.
+    rects: &'a mut HashMap<NodeId, egui::Rect>,
+    /// Dots along each wire, for where that's behind a tool.
+    hidden: Vec<(egui::Rect, Vec<egui::Shape>)>,
     /// A tool was added at a place of someone's choice.
     was_placed: bool,
     /// Where that is: where the menu was opened.
@@ -2102,6 +2093,15 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) {
+        if let Some(rect) = self.rects.get(&node).copied() {
+            // As much room below the title as above it.
+            let (top, line) = (
+                ui.cursor().top(),
+                ui.text_style_height(&egui::TextStyle::Body),
+            );
+            let bottom = top + line + (top - rect.top());
+            self.show_hidden(ui, rect.with_max_y(bottom));
+        }
         let title = egui::RichText::new(title(&snarl[node])).strong();
         let title = match self.off.contains(&node) {
             true => ui.weak(title.strikethrough()),
@@ -2133,6 +2133,9 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
+        if pin.id.input == 0 {
+            self.show_hidden_behind(ui, pin.id.node);
+        }
         if let Step::Combine(_) = snarl[pin.id.node] {
             ui.weak(["first", "second"][pin.id.input]);
         }
@@ -2146,22 +2149,13 @@ impl SnarlViewer<Step> for Viewer<'_> {
         ui: &mut egui::Ui,
         snarl: &mut Snarl<Step>,
     ) -> impl SnarlPin + 'static {
+        if snarl[pin.id.node].inputs() == 0 {
+            self.show_hidden_behind(ui, pin.id.node);
+        }
         if let Some(Ok(count)) = self.outcomes.get(&pin.id.node) {
             self.show_count(ui, *count);
         }
-        let color = match &snarl[pin.id.node] {
-            _ if self.off.contains(&pin.id.node) => None,
-            Step::Appearance(look) => match look.color {
-                ColorBy::Custom(color) => Some(color),
-                _ => None,
-            },
-            step if step.can_color() => self.colors.get(&pin.id.node).copied(),
-            _ => None,
-        };
-        let dot = match color {
-            Some([r, g, b]) => dot_in(egui::Color32::from_rgb(r, g, b)),
-            None => dot(),
-        };
+        let dot = dot_in(self.dot_color(pin.id.node, snarl));
         dot.of(AnyPin::Out(pin.id))
     }
 
@@ -2315,6 +2309,7 @@ impl SnarlViewer<Step> for Viewer<'_> {
         _: &mut Snarl<Step>,
     ) {
         self.sizes.insert(node, rect.size());
+        self.rects.insert(node, rect);
     }
 
     fn has_node_menu(&mut self, _: &Step) -> bool {
@@ -2410,6 +2405,64 @@ impl Viewer<'_> {
                     None => self.colors.remove(&node),
                 };
             }
+        }
+    }
+
+    /// The color of the dot that wires leave a tool from, and of the wires there.
+    fn dot_color(&self, node: NodeId, snarl: &Snarl<Step>) -> egui::Color32 {
+        let color = match &snarl[node] {
+            _ if self.off.contains(&node) => None,
+            Step::Appearance(look) => match look.color {
+                ColorBy::Custom(color) => Some(color),
+                _ => None,
+            },
+            step if step.can_color() => self.colors.get(&node).copied(),
+            _ => None,
+        };
+        color.map_or(DOT, |[r, g, b]| egui::Color32::from_rgb(r, g, b))
+    }
+
+    /// Faint dots along every wire, and the room each takes. `pin` says where the ends are.
+    fn hidden_wires(
+        &self,
+        snarl: &Snarl<Step>,
+        pin: impl Fn(AnyPin) -> Option<egui::Pos2>,
+    ) -> Vec<(egui::Rect, Vec<egui::Shape>)> {
+        // The same size on screen however far away the tools are.
+        let size = 1.0 / self.to_screen.scaling;
+        let wires = snarl.wires().filter_map(|(from, to)| {
+            let points = curve(pin(AnyPin::Out(from))?, pin(AnyPin::In(to))?);
+            let room = egui::Rect::from_points(&points);
+            let start = self.dot_color(from.node, snarl);
+            let mut dots = egui::Shape::dotted_line(&points, DOT, 6.0 * size, size);
+            let last = dots.len().max(2) - 1;
+            for (i, dot) in dots.iter_mut().enumerate() {
+                if let egui::Shape::Circle(dot) = dot {
+                    // Wires go from one dot's color to the other's.
+                    let color = start.lerp_to_gamma(DOT, i as f32 / last as f32);
+                    dot.fill = color.gamma_multiply(HIDDEN);
+                }
+            }
+            Some((room.expand(size), dots))
+        });
+        wires.collect()
+    }
+
+    /// Show the wires that go behind a tool, below everything that's in it.
+    fn show_hidden_behind(&self, ui: &egui::Ui, node: NodeId) {
+        if let Some(rect) = self.rects.get(&node) {
+            self.show_hidden(ui, *rect);
+        }
+    }
+
+    fn show_hidden(&self, ui: &egui::Ui, within: egui::Rect) {
+        let painter = ui.painter().with_clip_rect(within);
+        for (_, dots) in self
+            .hidden
+            .iter()
+            .filter(|(room, _)| room.intersects(within))
+        {
+            painter.extend(dots.iter().cloned());
         }
     }
 
@@ -2674,7 +2727,7 @@ impl Dot {
 }
 
 fn dot() -> Dot {
-    dot_in(egui::Color32::from_gray(170))
+    dot_in(DOT)
 }
 
 fn dot_in(color: egui::Color32) -> Dot {
@@ -2881,7 +2934,7 @@ mod tests {
 
     /// Tools with nothing between the start and the end.
     fn plain() -> Tools {
-        Tools::new(Filter::new(), true)
+        Tools::new(Filter::new())
     }
 
     fn wires(tools: &Tools) -> Vec<(usize, usize, usize)> {
@@ -3368,11 +3421,9 @@ mod tests {
             keep: false,
         }));
         tools.add(Step::Show(Show::Color([1, 2, 3])));
-        tools.on = false;
         tools.by_hand = true;
         let again = Tools::restore(&view_of(&tools));
         assert_eq!(to_filter(&again.snarl).0, to_filter(&tools.snarl).0);
-        assert!(!again.on);
 
         let nonsense = [("node graph".to_string(), "boxes = 3".to_string())];
         let usual = Tools::restore(&nonsense.into());
@@ -3582,7 +3633,7 @@ mod tests {
         let filter = tools.filter().0;
         let text = toml::to_string(&filter).unwrap();
         assert_eq!(text.matches("narrow").count(), 1, "{text}");
-        let again = Tools::new(older::read(&text).unwrap(), true);
+        let again = Tools::new(older::read(&text).unwrap());
         assert_eq!(again.filter().0, filter);
         assert_eq!(again.narrow.len(), 1);
     }
@@ -3636,10 +3687,6 @@ mod tests {
         // And leaves no trace: the end is back where it was.
         let end = to_filter(&tools.snarl).0.tools[1].at[0];
         assert!(end <= APART, "{end}");
-        // Picking while it's off turns it on.
-        tools.on = false;
-        tools.pick(&folder("src"));
-        assert!(tools.on && tools.is_picked(&folder("src")));
     }
 
     #[test]
@@ -3659,7 +3706,7 @@ mod tests {
         assert!(steps.iter().any(|b| b.step == folder("src").step()));
         assert!(tools.is_picked(&folder("test")));
         // Without any end, there will be one.
-        let mut empty = Tools::new(Filter::default(), true);
+        let mut empty = Tools::new(Filter::default());
         empty.pick(&folder("src"));
         assert_eq!(wires(&empty), [(1, 0, 0)]);
     }
