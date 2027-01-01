@@ -372,6 +372,9 @@ impl Controls<'_> {
                 looks.arrangement = Arrangement::Axes;
             }
         }
+        if chosen.is_some() && !has_lock(looks.arrangement) {
+            looks.scale.lock(true);
+        }
         match looks.arrangement {
             Arrangement::Axes => {
                 ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
@@ -628,7 +631,8 @@ fn can_overlap(arrangement: Arrangement) -> bool {
 fn scales(ui: &mut egui::Ui, looks: &mut Looks) {
     ui.horizontal(|ui| {
         ui.label("Scale");
-        // Each direction has its own once they aren't locked.
+        // Each direction has its own once they aren't locked. Older projects can have that
+        // for any layout.
         let shown = if looks.scale.locked { 1 } else { 3 };
         for (axis, name) in DIRECTIONS.into_iter().enumerate().take(shown) {
             if shown > 1 {
@@ -697,20 +701,26 @@ fn globe(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
 
 /// The settings below the scales.
 fn checks(ui: &mut egui::Ui, looks: &mut Looks) {
-    ui.horizontal(|ui| {
+    if has_lock(looks.arrangement) {
         lock(ui, &mut looks.scale);
-        if can_overlap(looks.arrangement) {
-            let hint = match looks.arrangement {
-                Arrangement::Axes | Arrangement::Globe => {
-                    "Moves nodes at exactly the same spot a little away from each other, so that \
-                     each can be seen"
-                }
-                _ => "Keeps nodes from being right on top of each other",
-            };
-            ui.checkbox(&mut looks.spread, "separate overlapping nodes")
-                .on_hover_text(hint);
-        }
-    });
+    }
+    if can_overlap(looks.arrangement) {
+        let hint = match looks.arrangement {
+            Arrangement::Axes | Arrangement::Globe => {
+                "Moves nodes at exactly the same spot a little away from each other, so that \
+                 each can be seen"
+            }
+            _ => "Keeps nodes from being right on top of each other",
+        };
+        ui.checkbox(&mut looks.spread, "separate overlapping nodes")
+            .on_hover_text(hint);
+    }
+}
+
+/// Whether x, y and z can have scales of their own. For nodes arranged in other ways, one
+/// direction means no more than another.
+fn has_lock(arrangement: Arrangement) -> bool {
+    matches!(arrangement, Arrangement::Axes | Arrangement::Globe)
 }
 
 /// Whether x, y and z have the same scale.

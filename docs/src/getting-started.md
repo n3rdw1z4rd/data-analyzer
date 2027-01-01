@@ -675,7 +675,8 @@ as they are and only their distances change, which isn't the same as zooming in.
 The **Layout** tool has the same as numbers, from ×0.05 to ×200: next to x, y and z **along axes**, and after **Scale** for
 every other layout. So you can also stretch a globe, or nodes at random. Drag a number, or click it and type. ×1 is the usual size.
 
-- **lock scales** keeps x, y and z equal. It's checked to begin with.
+- **lock scales**, for **along axes** and **on a globe**, keeps x, y and z equal. It's checked to begin with. Every
+  other layout has one scale for all three.
 - Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer. If axes are
   drawn, that one lights up while you hold Shift.
 - Projects keep the scales, and so does a node graph saved by itself. **Undo** takes a change back.
