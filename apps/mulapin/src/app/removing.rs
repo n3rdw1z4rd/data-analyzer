@@ -59,7 +59,7 @@ pub(super) struct Along3 {
     along: [Along; 3],
     written: [String; 3],
     arrangement: Arrangement,
-    had_coordinates: bool,
+    globe: Option<[String; 2]>,
 }
 
 impl Along3 {
@@ -68,7 +68,7 @@ impl Along3 {
             along: d.along,
             written: d.along.map(|a| d.write_along(a)),
             arrangement: d.arrangement,
-            had_coordinates: d.coordinates.is_some(),
+            globe: d.globe_names(),
         }
     }
 }
@@ -231,9 +231,10 @@ impl App {
         let is_flat = |all: [Along; 3]| all.map(|a| a == Along::Flat);
         let lost_axis =
             before.arrangement == Arrangement::Axes && is_flat(before.along) != is_flat(d.along);
-        let lost_globe = before.arrangement == Arrangement::Globe
-            && before.had_coordinates
-            && d.coordinates.is_none();
+        let other_globe = before.arrangement == Arrangement::Globe
+            && d.arrangement == Arrangement::Globe
+            && before.globe != d.globe_names();
+        let has_globe = d.globe_columns().is_some();
         let now = d.along;
         if let Some(table) = &mut self.table {
             table.update(&d.network);
@@ -241,7 +242,9 @@ impl App {
         self.match_again();
         if lost_axis && now != [Along::Flat; 3] {
             self.arrange_on_axes(ctx, now);
-        } else if lost_axis || lost_globe {
+        } else if other_globe && has_globe {
+            self.arrange_on_globe();
+        } else if lost_axis || other_globe {
             self.scatter();
         }
         self.recolor();

@@ -37,7 +37,7 @@ mod keys;
 mod layers;
 mod legend;
 mod linkers;
-mod looks;
+pub(crate) mod looks;
 mod matching;
 mod menu;
 mod navigate;
@@ -536,6 +536,7 @@ impl App {
                     put(name, d.write_along(along));
                 }
             }
+            looks::save_globe(d.globe.as_ref(), &mut put);
             put("spread", d.spread.to_string());
             if let Some(t) = &self.timeline {
                 put("time", d.network.columns[t.column].name.clone());

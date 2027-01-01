@@ -647,9 +647,6 @@ In the node graph, choose **along axes** in the **Layout** tool. Each of x, y an
 The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
 words, where it begins.
 
-**On a globe** has x, y and z too, which show the columns they come from: y is the latitude, and x and z take both
-longitude and latitude. Choose something else for one of them, and nodes go along axes from then on.
-
 You can mix them. With a date along x and the rest from links, clusters spread out along
 a timeline. For a flat map of places on Earth, choose longitude for x, latitude for y and **flat** for z.
 Distances then keep their proportions.
@@ -664,13 +661,19 @@ Distances then keep their proportions.
   are. Uncheck it for exact places. It's there for **on a globe** too, and for **at random**, where it keeps nodes from
   being right on top of each other.
 
+### Put places on a globe
+
+With places on Earth, choose **on a globe** in the **Layout** tool. It finds the columns with **longitude** and
+**latitude** by itself. If those aren't the right ones, or there are several, choose others below it. Nodes without a
+real place are hidden and counted.
+
 ### Make room between nodes
 
 When everything sits on top of each other, stretch it out: hold Shift and scroll in the 3D view. Nodes stay as large
 as they are and only their distances change, which isn't the same as zooming in. What's in the middle of the view stays there.
 
-The **Layout** tool has the same as numbers, from ×0.05 to ×200: next to x, y and z, or after **Scale** if the layout
-doesn't have those. So you can also stretch nodes that are by links, or at random. Drag a number, or click it and type. ×1 is the usual size.
+The **Layout** tool has the same as numbers, from ×0.05 to ×200: next to x, y and z **along axes**, and after **Scale** for
+every other layout. So you can also stretch a globe, or nodes at random. Drag a number, or click it and type. ×1 is the usual size.
 
 - **lock scales** keeps x, y and z equal. It's checked to begin with.
 - Unchecked, each axis has its own. Shift-scroll then changes the axis closest to the pointer. If axes are

@@ -145,6 +145,8 @@ impl App {
         // If it's still waiting for a column, what's there now is only a stopgap.
         let kept = self.resting.layout.as_ref();
         let is_waiting = kept.is_some_and(|l| l.place_columns().iter().any(is_missing));
+        // With the columns that a globe goes by, so that it can wait for them too.
+        let looks = &looks.clone().with_globe_of(d);
         let goes_by_it = looks.place_columns().iter().any(is_made);
         if goes_by_it || (*step == Step::Layout && !is_waiting) {
             self.resting.layout = Some(looks.clone());

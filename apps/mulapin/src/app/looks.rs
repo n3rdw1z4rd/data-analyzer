@@ -38,6 +38,8 @@ pub(super) struct Looks {
     arrangement: Arrangement,
     /// What decides x, y and z, as project files say it.
     along: [String; 3],
+    /// The columns with longitude and latitude that someone chose for a globe.
+    globe: Option<[String; 2]>,
     pub spread: bool,
     pub scale: Scale,
     pub time: Option<String>,
@@ -48,6 +50,22 @@ pub(super) struct Looks {
 /// What x, y and z are called where settings are written down.
 const AXES: [&str; 3] = ["axis x", "axis y", "axis z"];
 
+/// The same for the columns that a globe goes by.
+const GLOBE: [&str; 2] = ["globe longitude", "globe latitude"];
+
+/// The longitude and latitude that were chosen for a globe, if any were.
+pub(crate) fn globe_in(settings: &BTreeMap<String, String>) -> Option<[String; 2]> {
+    let [lon, lat] = GLOBE.map(|name| settings.get(name).cloned());
+    Some([lon?, lat?])
+}
+
+/// Write those down.
+pub(super) fn save_globe(globe: Option<&[String; 2]>, put: &mut impl FnMut(&str, String)) {
+    for (name, column) in GLOBE.iter().zip(globe.into_iter().flatten()) {
+        put(name, column.clone());
+    }
+}
+
 impl Looks {
     /// Write them down by the names that projects use.
     pub fn save(&self, put: &mut impl FnMut(&str, String)) {
@@ -55,6 +73,7 @@ impl Looks {
         for (name, along) in AXES.iter().zip(&self.along) {
             put(name, along.clone());
         }
+        save_globe(self.globe.as_ref(), put);
         put("spread", self.spread.to_string());
         self.scale.save(put);
         put("links percent", self.percent.to_string());
@@ -78,6 +97,7 @@ impl Looks {
                 .and_then(|word| Arrangement::from_word(word))
                 .unwrap_or(now.arrangement),
             along: [axis(0, x), axis(1, y), axis(2, z)],
+            globe: globe_in(settings),
             spread: is_on("spread", now.spread),
             scale: Scale::read(settings).unwrap_or(now.scale),
             time: get("time").cloned(),
@@ -88,16 +108,28 @@ impl Looks {
 
     /// The columns that decide places and time.
     pub fn columns(&self) -> Vec<String> {
+        let is_globe = self.arrangement == Arrangement::Globe;
+        let globe = self.globe.iter().flatten().filter(|_| is_globe).cloned();
         let is_used = self.arrangement == Arrangement::Axes;
         let axes = self.along.iter().filter(|_| is_used);
         // As `Dataset::write_along` puts it.
         let axes = axes.filter_map(|text| text.strip_prefix("column|")?.splitn(3, '|').nth(2));
-        axes.map(String::from).chain(self.time.clone()).collect()
+        let places = axes.map(String::from).chain(globe);
+        places.chain(self.time.clone()).collect()
     }
 
     /// The columns that decide places.
     pub fn place_columns(&self) -> Vec<String> {
         self.clone().without_time().columns()
+    }
+
+    /// The same, saying which columns a globe goes by even if nobody chose them.
+    pub fn with_globe_of(self, d: &Dataset) -> Self {
+        let globe = match self.arrangement {
+            Arrangement::Globe => d.globe_names(),
+            _ => self.globe,
+        };
+        Self { globe, ..self }
     }
 
     /// The same without what a Timeline tool decides.
@@ -107,7 +139,8 @@ impl Looks {
 
     /// Whether nodes are in the same places.
     pub fn has_same_places(&self, other: &Self) -> bool {
-        (self.arrangement, &self.along) == (other.arrangement, &other.along)
+        (self.arrangement, &self.along, &self.globe)
+            == (other.arrangement, &other.along, &other.globe)
     }
 
     /// The same with nodes in the places of `other`.
@@ -115,6 +148,7 @@ impl Looks {
         Self {
             arrangement: other.arrangement,
             along: other.along.clone(),
+            globe: other.globe.clone(),
             ..self.clone()
         }
     }
@@ -132,7 +166,12 @@ impl Looks {
         let is_nowhere = self.arrangement == Arrangement::Axes
             && (along == [Along::Flat; 3]
                 || along.contains(&Along::Links) && d.draw_links.is_empty());
-        if is_nowhere || place.is_some_and(|p| p.suits(d).is_err()) {
+        let is_chosen = self.arrangement == Arrangement::Globe
+            && self
+                .globe
+                .as_ref()
+                .is_some_and(|g| d.numbers_named(g).is_some());
+        if is_nowhere || !is_chosen && place.is_some_and(|p| p.suits(d).is_err()) {
             self.arrangement = d.arrangement;
             self.along = d.along.map(|a| d.write_along(a));
         }
@@ -247,24 +286,13 @@ impl Place {
         let (can, or) = match self {
             Self::Links => (!d.draw_links.is_empty(), "There are no links"),
             Self::Folders => (d.files.is_some(), "Only for a repository or folder"),
-            Self::Globe => (d.coordinates.is_some(), "Needs latitude and longitude"),
+            Self::Globe => (d.globe_columns().is_some(), "Needs latitude and longitude"),
             Self::Orbits => (d.has_orbits(), "Only for planets, moons and the like"),
             Self::Axes | Self::Random => (true, ""),
         };
         // Rust: `then_some(()).ok_or(..)` turns a yes or no into a `Result`.
         can.then_some(()).ok_or(or)
     }
-}
-
-/// Longitude and latitude along x and y, if they're known.
-fn map_along(d: &Dataset) -> Option<[Along; 3]> {
-    let column = |column| Along::Column {
-        column,
-        part: Part::Whole,
-        log: false,
-    };
-    let (latitude, longitude) = d.coordinates?;
-    Some([column(longitude), column(latitude), Along::Flat])
 }
 
 /// The first few numbers and dates, or anything else if there are none.
@@ -345,8 +373,11 @@ impl Controls<'_> {
             }
         }
         match looks.arrangement {
-            Arrangement::Axes | Arrangement::Globe => {
+            Arrangement::Axes => {
                 ui.add_enabled_ui(!self.busy, |ui| axes(ui, d, looks));
+            }
+            Arrangement::Globe => {
+                ui.add_enabled_ui(!self.busy, |ui| globe(ui, d, looks));
             }
             _ => scales(ui, looks),
         }
@@ -412,6 +443,7 @@ impl App {
         Some(Looks {
             arrangement: d.arrangement,
             along: d.along.map(|along| d.write_along(along)),
+            globe: d.globe.clone(),
             spread: d.spread,
             scale: d.scale,
             time: self.timeline.as_ref().map(|t| name(t.column)),
@@ -431,8 +463,17 @@ impl App {
         self.set_scale(new.scale);
         let Some(d) = &mut self.dataset else { return };
         d.spread = new.spread;
+        let was_globe = d.globe_columns();
+        if (new.globe.as_ref()).is_none_or(|g| d.numbers_named(g).is_some()) {
+            d.globe.clone_from(&new.globe);
+            // The app finds the usual ones by itself, also in other data.
+            if d.globe_columns() == d.coordinates {
+                d.globe = None;
+            }
+        }
         let is_moved = new.arrangement != now.arrangement
             || (new.arrangement == Arrangement::Axes && new.along != now.along)
+            || (new.arrangement == Arrangement::Globe && d.globe_columns() != was_globe)
             || (can_overlap(new.arrangement) && new.spread != now.spread);
         if is_moved {
             let along = [0, 1, 2].map(|i| d.read_along(&new.along[i]));
@@ -574,28 +615,6 @@ fn size_choice(ui: &mut egui::Ui, d: &Dataset, chosen: &mut SizeBy) {
         });
 }
 
-/// Where a direction comes from that isn't up to one choice: in short, and explained.
-type From = (String, String);
-
-/// Which columns places on a globe come from.
-fn from_globe(d: &Dataset) -> Option<[From; 3]> {
-    let (latitude, longitude) = d.coordinates?;
-    let name = |column: usize| &d.network.columns[column].name;
-    let (lat, lon) = (name(latitude), name(longitude));
-    let around = (
-        format!("{lon}, {lat}"),
-        format!(
-            "{lon} is how far around the globe a node is, and {lat} how close to a pole, where \
-             the way around is shorter"
-        ),
-    );
-    let up = (
-        lat.clone(),
-        format!("{lat} is how far north a node is. North is up."),
-    );
-    Some([around.clone(), up, around])
-}
-
 /// Whether nodes arranged like this can be at the same spot. Other ways keep them apart.
 fn can_overlap(arrangement: Arrangement) -> bool {
     match arrangement {
@@ -621,27 +640,59 @@ fn scales(ui: &mut egui::Ui, looks: &mut Looks) {
     checks(ui, looks);
 }
 
-/// Choosing what decides x, y and z, and how far each is stretched. On a globe, choosing one
-/// of them puts nodes along axes.
+/// Choosing what decides x, y and z, and how far each is stretched.
 fn axes(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
-    let is_along = looks.arrangement == Arrangement::Axes;
-    let (mut along, from) = if is_along {
-        ([0, 1, 2].map(|i| d.read_along(&looks.along[i])), None)
-    } else {
-        (map_along(d).unwrap_or([Along::Random; 3]), from_globe(d))
-    };
-    let mut is_chosen = false;
     for (i, name) in DIRECTIONS.into_iter().enumerate() {
-        ui.horizontal(|ui| {
-            let from = from.as_ref().map(|from| &from[i]);
-            is_chosen |= axis_choice(ui, d, name, (&mut along[i], from), i, &mut looks.scale);
-        });
-    }
-    if is_along || is_chosen {
-        looks.arrangement = Arrangement::Axes;
-        looks.along = along.map(|a| d.write_along(a));
+        let mut along = d.read_along(&looks.along[i]);
+        ui.horizontal(|ui| axis_choice(ui, d, name, &mut along, i, &mut looks.scale));
+        looks.along[i] = d.write_along(along);
     }
     checks(ui, looks);
+}
+
+/// Choosing which columns say where nodes are on a globe.
+fn globe(ui: &mut egui::Ui, d: &Dataset, looks: &mut Looks) {
+    let Some(mut chosen) = d.globe_names() else {
+        return;
+    };
+    let rows = [
+        (
+            "longitude",
+            "How far around the globe, in degrees: from -180 to 180, or from 0 to 360",
+        ),
+        (
+            "latitude",
+            "How far north, in degrees: from -90 at the South Pole to 90 at the North Pole",
+        ),
+    ];
+    let widest = details::widest(&d.network.columns);
+    let mut is_changed = false;
+    for ((title, hint), now) in rows.into_iter().zip(&mut chosen) {
+        ui.horizontal(|ui| {
+            // Both are equally wide, so that the lists line up.
+            ui.label(format!("{title:<9}")).on_hover_text(hint);
+            let list = egui::ComboBox::from_id_salt(title)
+                .width(170.0)
+                .truncate()
+                .selected_text(now.as_str())
+                .show_ui(ui, |ui| {
+                    for (_, c) in d.listed() {
+                        let is_it = c.name == *now;
+                        if matches!(c.values, Values::Number(_))
+                            && details::line(ui, is_it, &c.name, c.values.example(), widest)
+                        {
+                            now.clone_from(&c.name);
+                            is_changed = true;
+                        }
+                    }
+                });
+            list.response.on_hover_text(hint);
+        });
+    }
+    if is_changed {
+        looks.globe = Some(chosen);
+    }
+    scales(ui, looks);
 }
 
 /// The settings below the scales.
@@ -690,17 +741,16 @@ fn scale_value(ui: &mut egui::Ui, scale: &mut Scale, axis: usize) {
     }
 }
 
-/// A picker for what decides one axis. On a globe, it says which columns it comes `from`.
-/// Returns whether something else was chosen.
+/// A picker for what decides one axis.
 fn axis_choice(
     ui: &mut egui::Ui,
     d: &Dataset,
     name: &str,
-    (choice, from): (&mut Along, Option<&From>),
+    choice: &mut Along,
     i: usize,
     scale: &mut Scale,
-) -> bool {
-    let now = from.is_none().then_some(*choice);
+) {
+    let now = *choice;
     let title = |column: usize, part: Part| {
         let name = &d.network.columns[column].name;
         match part {
@@ -716,32 +766,28 @@ fn axis_choice(
     let reach = d.random_reach(i);
     let decimals = if reach < 10.0 { 1 } else { 0 };
     let shown = match now {
-        None => from.map(|(short, _)| short.clone()).unwrap_or_default(),
-        Some(Along::Flat) => "flat".into(),
-        Some(Along::Random) => "random".into(),
-        Some(Along::Links) => "links".into(),
-        Some(Along::Column { column, part, .. }) => title(column, part),
+        Along::Flat => "flat".into(),
+        Along::Random => "random".into(),
+        Along::Links => "links".into(),
+        Along::Column { column, part, .. } => title(column, part),
     };
     // Going by the column alone, since the scale has its own check tool.
-    let is_chosen = |c: usize, p: Part| matches!(now, Some(Along::Column { column, part, .. }) if (column, part) == (c, p));
+    let is_chosen = |c: usize, p: Part| matches!(now, Along::Column { column, part, .. } if (column, part) == (c, p));
     let mut picked = None;
     let list = egui::ComboBox::new(("axis", i), name)
         .width(170.0)
         .truncate()
         .selected_text(shown)
         .show_ui(ui, |ui| {
-            if ui
-                .selectable_label(now == Some(Along::Flat), "flat")
-                .clicked()
-            {
+            if ui.selectable_label(now == Along::Flat, "flat").clicked() {
                 picked = Some(Along::Flat);
             }
             let widest = details::widest(&d.network.columns);
-            let is_random = now == Some(Along::Random);
+            let is_random = now == Along::Random;
             if details::line(ui, is_random, "random", None, widest) {
                 picked = Some(Along::Random);
             }
-            let by_links = now == Some(Along::Links);
+            let by_links = now == Along::Links;
             if !d.draw_links.is_empty()
                 && details::line(ui, by_links, "links", Some(links.clone()), widest)
             {
@@ -778,10 +824,9 @@ fn axis_choice(
         -reach
     );
     let hint = match now {
-        None => from.map(|(_, hint)| hint.as_str()),
-        Some(Along::Random) => Some(by_chance.as_str()),
-        Some(Along::Links) => Some(by_links.as_str()),
-        Some(_) => None,
+        Along::Random => Some(by_chance.as_str()),
+        Along::Links => Some(by_links.as_str()),
+        Along::Flat | Along::Column { .. } => None,
     };
     if let Some(hint) = hint {
         list.response.on_hover_text(hint);
@@ -789,17 +834,15 @@ fn axis_choice(
     if let Some(picked) = picked {
         *choice = picked;
     }
-    if now.is_none() || *choice != Along::Flat {
+    if *choice != Along::Flat {
         scale_value(ui, scale, i);
     }
-    if now.is_some()
-        && let Along::Column { column, log, .. } = choice
+    if let Along::Column { column, log, .. } = choice
         && matches!(d.network.columns[*column].values, Values::Number(_))
     {
         ui.checkbox(log, "log")
             .on_hover_text("Makes each power of ten equally long. Only shows values above 0.");
     }
-    picked.is_some_and(|picked| now != Some(picked))
 }
 
 #[cfg(test)]
@@ -809,6 +852,7 @@ impl Looks {
         Self {
             arrangement: Arrangement::Random,
             along: ["flat", "flat", "flat"].map(String::from),
+            globe: None,
             spread: true,
             scale: Scale::default(),
             time: None,

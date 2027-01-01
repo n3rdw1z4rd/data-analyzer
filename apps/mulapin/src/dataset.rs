@@ -24,6 +24,7 @@ use da_io::versions::{HistoryImport, is_in_git};
 use da_io::{Problems, Project, Rows, TableChoice, Tables, title_of};
 use glam::Vec3;
 
+use crate::app::looks::globe_in;
 use crate::app::older;
 use crate::app::values::{self, Extracted};
 use crate::color::Coloring;
@@ -330,6 +331,8 @@ pub struct Dataset {
     pub fields: Vec<Field>,
     /// The columns with latitude and longitude, if any.
     pub coordinates: Option<(usize, usize)>,
+    /// The columns with longitude and latitude that someone chose for a globe instead.
+    pub globe: Option<[String; 2]>,
     /// The communities that were found, if any.
     pub groups: Option<Groups>,
     /// The key nodes that were found, if any.
@@ -479,6 +482,7 @@ impl Dataset {
         self.restore_point_columns();
         // Everything after this can go by the links.
         self.scale = Scale::read(&view).unwrap_or_default();
+        self.globe = globe_in(&view);
         self.spread = view.get("spread").is_none_or(|v| v != "false");
         self.view = view;
         self.link_by_tools();
@@ -999,6 +1003,7 @@ impl Dataset {
             summaries,
             names_are: String::new(),
             coordinates: network.coordinates(),
+            globe: None,
             arrangement: Arrangement::Links,
             groups: None,
             keys: None,
@@ -1158,10 +1163,35 @@ impl Dataset {
         self.move_to(place::in_ball(self.positions.len(), 1, self.spread));
     }
 
+    /// The columns with latitude and longitude that a globe goes by: those someone chose, if
+    /// they're there.
+    pub fn globe_columns(&self) -> Option<(usize, usize)> {
+        let chosen = self.globe.as_ref().and_then(|g| self.numbers_named(g));
+        chosen.map(|[lon, lat]| (lat, lon)).or(self.coordinates)
+    }
+
+    /// What those are called, longitude first.
+    pub fn globe_names(&self) -> Option<[String; 2]> {
+        let name = |column: usize| self.network.columns[column].name.clone();
+        self.globe_columns()
+            .map(|(lat, lon)| [name(lon), name(lat)])
+    }
+
+    /// The columns with these names, if both are there and have numbers.
+    pub fn numbers_named(&self, names: &[String; 2]) -> Option<[usize; 2]> {
+        let columns = &self.network.columns;
+        let find = |name: &String| {
+            let is_it = |c: &Column| c.name == *name && matches!(c.values, Values::Number(_));
+            columns.iter().position(is_it)
+        };
+        let [a, b] = names;
+        Some([find(a)?, find(b)?])
+    }
+
     /// Put the nodes on a globe by their coordinates, hiding any without.
     /// Returns whether there are coordinates to go by.
     pub fn place_on_globe(&mut self) -> bool {
-        let Some((lat, lon)) = self.coordinates else {
+        let Some((lat, lon)) = self.globe_columns() else {
             return false;
         };
         let columns = &self.network.columns;
@@ -1690,6 +1720,34 @@ mod tests {
         let d = Dataset::load(&Source::Table(path.clone(), links)).unwrap();
         assert!(d.needs_layout && d.arrangement == Arrangement::Links);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_globe_can_go_by_other_columns() {
+        let mut d = towns();
+        let names = |a: &str, b: &str| Some([a.to_string(), b.to_string()]);
+        assert_eq!(d.globe_names(), names("lon", "lat"));
+        let usual = d.positions.clone();
+        d.globe = names("size", "lat");
+        assert!(d.place_on_globe() && d.positions != usual);
+        assert_eq!(d.globe_names(), names("size", "lat"));
+        // The last has no size.
+        assert_eq!(d.missing, [false, false, false, true]);
+        // Words are no good, and neither is a column that isn't there.
+        for other in ["kind", "none"] {
+            d.globe = names(other, "lat");
+            assert_eq!(d.globe_names(), names("lon", "lat"));
+        }
+        // Projects keep it.
+        let view = [
+            ("arrangement", "globe"),
+            ("globe longitude", "size"),
+            ("globe latitude", "lat"),
+        ];
+        d.view = view.map(|(a, b)| (a.into(), b.into())).into();
+        d.restore();
+        assert_eq!(d.globe_names(), names("size", "lat"));
+        assert_eq!(d.missing, [false, false, false, true]);
     }
 
     /// Four towns; the last has no size.
