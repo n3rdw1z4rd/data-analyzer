@@ -1,7 +1,7 @@
 # The guide, built with mdBook. `docs/build.sh` adds the API reference beside it.
 [book]
 title = "mul.apin"
-description = "Explore large networks in 3D"
+description = "Investigate data in 3D: see how things are connected, and find what isn't obvious"
 language = "en"
 src = "src"
 

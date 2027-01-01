@@ -8,6 +8,7 @@ use glam::Vec2;
 
 use super::App;
 use super::menu::Command;
+use super::words::count_of;
 use crate::dataset::Arrangement;
 use crate::detail::matching_opacity;
 use crate::pins::Spot;
@@ -438,7 +439,7 @@ impl App {
                 }
             }
             if !d.draw_links.is_empty() {
-                text += &format!("\n{} links", d.network.degree(n));
+                text += &format!("\n{}", count_of(d.network.degree(n), "link"));
             }
             r.clone().on_hover_text_at_pointer(text);
         }

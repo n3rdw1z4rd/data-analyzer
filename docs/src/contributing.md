@@ -28,7 +28,8 @@ make that a failure instead.
 
 ## Docs
 
-The guide is Markdown in `docs/src`. To build the whole site, install
+The guide is Markdown in `docs/src`, with a page for each thing that people want to do. What changes for them also goes into the
+[release notes](release-notes.md). To build the whole site, install
 [mdBook](https://rust-lang.github.io/mdBook/), then:
 
 ```bash

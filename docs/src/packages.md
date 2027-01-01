@@ -1,7 +1,28 @@
 # Packages
 
-`cargo run` is all you need to try the app. To have it in Applications, with its own icon, make a
-package. Install the tool for that once:
+## Open a package you downloaded
+
+Packages aren't signed by a registered developer, which takes paid accounts. So systems are careful with downloaded ones.
+
+**On a Mac,** open the disk image and drag the app to Applications. Then:
+
+1. Open the app once. The Mac says that it wasn't opened. Press **Done**.
+2. Open **System Settings > Privacy & Security** and scroll down to **Security**.
+3. Press **Open Anyway** next to the message about mul.apin, and confirm.
+
+That's needed once for each version you download.
+
+**On Windows,** a blue window may say that it protected your PC. Choose **More info**, then **Run anyway**.
+
+**On Linux,** install the package from a terminal, in the folder that has it:
+
+```bash
+sudo apt install ./mulapin_*.deb
+```
+
+## Make one yourself
+
+To have your own build in Applications, with its own icon, make a package. Install the tool for that once:
 
 ```bash
 cargo install cargo-packager --version 0.11.8 --locked
@@ -9,7 +30,7 @@ cargo install cargo-packager --version 0.11.8 --locked
 
 A package is for the system it's made on. All of them end up in `target/packages`.
 
-## Mac
+### Mac
 
 ```bash
 cargo packager --release -p mulapin --formats app
@@ -29,25 +50,17 @@ apps/mulapin/mac-image.sh
 
 That makes `target/packages/mulapin-mac.dmg`. Open it, and drag the app to Applications.
 
-A package you made yourself opens like any app. It isn't signed by a registered developer, which takes a paid
-Apple account, so a Mac refuses one that was downloaded. To allow it:
+A package you made yourself opens like any app.
 
-1. Open the app once. The Mac says that it wasn't opened. Press **Done**.
-2. Open **System Settings > Privacy & Security** and scroll down to **Security**.
-3. Press **Open Anyway** next to the message about mul.apin, and confirm.
-
-That's needed once for each version you download.
-
-## Windows
+### Windows
 
 ```bash
 cargo packager --release -p mulapin --formats nsis
 ```
 
-That makes an installer. Windows may warn that it doesn't know who made it, since that isn't signed
-either. The installed app has no console, so it can't print its `--help`.
+That makes an installer. The installed app has no console, so it can't print its `--help`.
 
-## Linux
+### Linux
 
 ```bash
 cargo packager --release -p mulapin --formats deb
@@ -55,7 +68,7 @@ cargo packager --release -p mulapin --formats deb
 
 That's for Debian and Ubuntu. Use `appimage` for a file that runs on most others.
 
-## From GitHub
+### From GitHub
 
 Open [Package app](https://github.com/n3rdw1z4rd/mulapin/actions/workflows/package.yml), in the list
 of workflows on the Actions tab, and choose **Run workflow**. It makes the Linux package, and the ones for macOS
