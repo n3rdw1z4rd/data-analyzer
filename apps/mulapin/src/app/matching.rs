@@ -411,11 +411,7 @@ impl App {
             self.matching.combine(network.names.len());
             self.connect();
         }
-        // The lines are about this node, so it should be easy to come back to.
-        if checks.is_some_and(|(_, on)| on) {
-            self.pin(Spot::Node(node));
-        }
-        // Below the checks, or they'd move away from the pointer when that adds a pin.
+        // Below the checks, or they'd move away from the pointer when a pin is added.
         self.pins_on(ui, Spot::Node(node));
         self.matches(ui);
     }
