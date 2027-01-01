@@ -1,6 +1,7 @@
 # mul.apin: plan
 
-Status: milestones 0, 1 and 2 are done. Moving through 100,000 nodes and 500,000 links
+Status: milestones 0 to 5 are done, and the first release is next. The [release notes](release-notes.md) say what the app can do
+today; this page is about where it goes and why. Moving through 100,000 nodes and 500,000 links
 runs at 60 FPS on the reference machine, by drawing fewer links until it stops.
 
 A desktop app for investigating large networks: load entities and their links,
@@ -29,7 +30,7 @@ on the same build and data gives the same answer.
 | App and UI | eframe / egui | Mostly panels, tables and filters around one 3D view |
 | 3D | Our own wgpu renderer | A network is a few large buffers, not a scene of objects |
 | Project file | SQLite | One file, safe writes, simple migrations |
-| Import | CSV and TSV tables of links or of nodes with details, GraphML, GEXF and JSON networks, `Cargo.lock` and repositories. Later: Excel, JSON lists, SQLite, Parquet | Covers general data and the first dataset |
+| Import | CSV and TSV tables of links or of nodes with details, GraphML, GEXF and JSON networks, Excel, LibreOffice, SQLite and repositories. Later: JSON lists, Parquet | Covers general data |
 
 Left out until something needs them: DuckDB (see [Large tables](#large-tables)), GPU layout
 (if the CPU layout misses its target), a web build, live data, multi-user work.
@@ -318,8 +319,8 @@ Real data often has no links. Finding them comes before analyzing them.
 
 No new features before it, only fixes. The app is called **mul.apin** now, and what's left is:
 
-1. Make the packages for all three systems, and try each one.
-2. Write down what's in it, and what isn't yet.
+1. Try the packages on all three systems. The Mac's and the Linux one work; Windows still needs somebody to try it.
+2. **Done:** the [release notes](release-notes.md) say what's in it, and what isn't yet.
 3. The version number, the tag and the release itself, which the maintainer does by hand.
 
 Right after it: several **Layout** tools, where each places only the nodes that reach it.
@@ -420,8 +421,5 @@ reference machine, an Apple M5 laptop.
 
 ## Open questions
 
-- Is Rust dependency data the right first dataset?
 - Which headset comes first? It decides the platform for VR and AR.
-- Which systems to test and package for? CI covers Linux on every push, and
-  macOS and Windows on request. Milestone 10 packages for the Mac.
-- Final name and crate prefix.
+- Whether to pay for signing, so that Macs and Windows open downloaded packages without a warning.

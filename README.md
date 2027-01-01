@@ -10,7 +10,7 @@
 A desktop app for investigating data in 3D: see how things are connected, find what isn't obvious, and
 keep the evidence.
 
-![The solar system in 3D: the Sun, planets with their moons, and belts of asteroids in the colors of their groups, above the node graph that arranges and colors them](docs/src/images/solar-system.webp)
+![The solar system in 3D: the Sun, planets with their moons, and belts of asteroids in the colors of their groups, above the node graph that links, arranges and colors them](docs/src/images/solar-system.webp)
 
 Open a table, a database, a folder of source code or a network from another program. Every row,
 file or package becomes a **node** in space. Then build up what you want to know with tools in a **node graph**,
@@ -28,10 +28,19 @@ about 3,000 years ago: people looked at scattered points, and saw how they belon
 commands, it's `mulapin`.
 
 It runs on Linux, macOS and Windows, on your own computer. It's written in Rust, and draws with the graphics card. It's meant for up to
-about 100,000 nodes and 500,000 links, and opens larger tables. It's early: there's no release yet, so you build it
-yourself.
+about 100,000 nodes and 500,000 links, and opens larger tables. It's still early: the
+[release notes](https://n3rdw1z4rd.github.io/mulapin/release-notes.html) say what's in it and what isn't.
 
-## Install, build and run
+## Install it
+
+Get your system's file from [Releases](https://github.com/n3rdw1z4rd/mulapin/releases): `.dmg` for Macs with Apple silicon, `.exe`
+for Windows, `.deb` for Ubuntu 24.04, Debian 13 and later. They aren't signed, so your system may refuse or warn:
+[here's how to open them anyway](https://n3rdw1z4rd.github.io/mulapin/packages.html#open-a-package-you-downloaded). If there's none for your
+system, build it yourself.
+
+Then [take a first look](https://n3rdw1z4rd.github.io/mulapin/getting-started.html#a-first-look).
+
+## Build it yourself
 
 All three systems need [Git](https://git-scm.com) and [Rust](https://rustup.rs). The right version of Rust installs itself
 on the first build, which takes a few minutes.
@@ -111,7 +120,7 @@ Then run the one for your system. It ends up in `target/packages`.
 
 ### Open nearly anything
 
-CSV, Excel, LibreOffice and SQLite, folders, `Cargo.lock`, and networks as GraphML, GEXF or JSON.
+CSV, Excel, LibreOffice and SQLite, networks as GraphML, GEXF or JSON, and folders of files.
 
 - Explore an export from a database or a spreadsheet that's too large to scroll through.
 - Go on with a network from Gephi, NetworkX or Cytoscape.
@@ -164,7 +173,8 @@ Files are nodes, folders contain them, and imports are links. It reads the histo
 
 | | On the website | In this repository |
 |---|---|---|
-| How to use it | [Getting started](https://n3rdw1z4rd.github.io/mulapin/getting-started.html) | [getting-started.md](docs/src/getting-started.md) |
+| How to use it | [Guide](https://n3rdw1z4rd.github.io/mulapin/) | [docs/src](docs/src/introduction.md) |
+| What's in this version | [Release notes](https://n3rdw1z4rd.github.io/mulapin/release-notes.html) | [release-notes.md](docs/src/release-notes.md) |
 | The code, crate by crate | [API reference](https://n3rdw1z4rd.github.io/mulapin/api-reference.html) | [crates](crates) |
 | Style, tests, docs and CI | [Contributing](https://n3rdw1z4rd.github.io/mulapin/contributing.html) | [contributing.md](docs/src/contributing.md) |
 | What's next, such as 4D | [Plan](https://n3rdw1z4rd.github.io/mulapin/plan.html) | [plan.md](docs/src/plan.md) |
