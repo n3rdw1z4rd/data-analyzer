@@ -294,7 +294,7 @@ What you find elsewhere is still about the version you're looking at, without wh
 
 Select a node and press **More** in the Inspector to see everything known about it. Behind each detail is the
 number of other nodes that share it. Check one, and lines go to all of them, in the color
-of that detail's name. That also [pins](#pin-what-you-find) the node, so you find it again by its gold ring.
+of that detail's name. To find the node again later, [pin](#pin-what-you-find) it.
 What a **Table** tool made of a detail is right below it, and comes first while the Inspector is small.
 
 - **Words** match when they're the same, whatever their capitals.
