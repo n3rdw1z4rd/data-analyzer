@@ -744,14 +744,14 @@ Selected nodes and their links show through whatever is in front of them.
 ### Fly through the network
 
 Click **Fly** beside the cube, press `Shift+F`, or choose **View > Fly**. The mouse pointer is captured until you
-press `Esc`, and moving the mouse looks around.
+click a node or press `Esc`, and moving the mouse looks around.
 
 | | |
 |---|---|
 | `W`, `A`, `S`, `D` | Forward, left, back and right |
 | `Q`, `E` | Down and up |
 | `Shift` | Four times as fast |
-| Click | Select what's in the middle of the view. The view stays where it is. Hold `Cmd` (Mac) or `Ctrl` to add to the selection. |
+| Click | Select the node in the middle of the view, and stop flying. The view stays where it is, with the pointer on that node. Hold `Cmd` (Mac) or `Ctrl` to add to the selection and fly on. |
 | `F` | Go to the selection, or to where everything is in view |
 
 You go slower the closer the nearest node is. After `Esc`, the view turns around what's ahead of you, and the

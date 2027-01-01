@@ -172,6 +172,8 @@ pub struct App {
     following: bool,
     /// The part of the 3D view that the inspector leaves free.
     free: inspector::Free,
+    /// Don't slide the view to what the inspector leaves free, until it goes somewhere.
+    holds_still: bool,
     /// Width over height of the 3D view.
     aspect: f32,
     settings: Settings,
@@ -308,6 +310,7 @@ impl App {
             turn: None,
             following: false,
             free: inspector::Free::default(),
+            holds_still: false,
             aspect: 1.5,
             settings: Settings::default(),
             links_percent: 100.0,
@@ -853,6 +856,7 @@ impl App {
             self.turn = None;
             self.free = inspector::Free::default();
             self.camera.aside = 0.0;
+            self.holds_still = false;
             self.camera
                 .frame(dataset.center, dataset.radius, self.aspect);
             self.camera.distance *= stage.distance;

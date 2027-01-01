@@ -154,9 +154,12 @@ impl App {
         {
             self.turn = None;
         }
+        self.holds_still &= self.glide.is_none() && !self.is_flying();
         // What's aimed at while flying is right in the middle.
         let aside = if self.is_flying() {
             0.0
+        } else if self.holds_still {
+            self.camera.aside
         } else {
             self.free.aside
         };

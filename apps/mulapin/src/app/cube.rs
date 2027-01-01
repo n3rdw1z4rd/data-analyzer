@@ -181,7 +181,7 @@ impl App {
         let at = cube.right_bottom() + egui::vec2(4.0, -34.0);
         if self.is_flying() {
             let hint = "WASD move · Q, E down and up · Shift faster\n\
-                        Click selects · Esc stops flying";
+                        Click a node to select it and stop · Esc stops";
             let color = ui.visuals().text_color();
             let font = egui::FontId::monospace(11.0);
             let text = ui.painter().layout_no_wrap(hint.into(), font, color);
