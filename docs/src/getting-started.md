@@ -637,7 +637,7 @@ values you typed into tools are in it, and so are names of nodes you picked with
 
 In the node graph, choose **along axes** in the **Layout** tool. Each of x, y and z can then be:
 
-- **from links**: linked nodes pull together
+- **links**: linked nodes pull together. Once chosen, it shows what the links were made from, like `int1 → id`
 - **flat**: every node is level
 - **random**: nodes are spread out, which means nothing but keeps them apart. The same nodes always go to the same
   places. Once chosen, it shows between which values they are, like `-27 to 27`.

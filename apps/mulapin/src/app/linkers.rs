@@ -86,6 +86,39 @@ pub(super) fn describe(linker: &Linker) -> String {
     }
 }
 
+/// What the links that are there were made from, such as `int1 → id`.
+pub(super) fn sources(d: &Dataset) -> String {
+    let used = d.parts.iter().filter(|part| !part.links.is_empty());
+    let all: Vec<String> = used
+        .map(|part| source(&part.making.linker, &d.names_are))
+        .collect();
+    if all.is_empty() {
+        return "no links".into();
+    }
+    all.join(", ")
+}
+
+/// What one kind makes links from. `names_are` is the column with the names.
+fn source(linker: &Linker, names_are: &str) -> String {
+    match linker {
+        Linker::File => "links in the file".into(),
+        Linker::PointsTo(points) => {
+            let to = match points.to.as_str() {
+                "" => names_are,
+                to => to,
+            };
+            format!("{} → {to}", points.from)
+        }
+        Linker::Same(same) => {
+            let words: Vec<String> = same.details.iter().map(in_words).collect();
+            words.join(if same.all { " and " } else { " or " })
+        }
+        Linker::Imports => "imports".into(),
+        Linker::Code(language) => format!("{language} imports"),
+        Linker::Together => "commits".into(),
+    }
+}
+
 /// A detail and how near is near enough.
 fn in_words(detail: &Detail) -> String {
     let name = detail.column.as_deref().unwrap_or("place");
@@ -415,5 +448,36 @@ impl App {
         self.update_tools();
         self.gather_again();
         self.connect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_say_what_they_come_from() {
+        let to = |to: &str| {
+            let (from, to) = ("int1".into(), to.into());
+            source(&Linker::PointsTo(PointsTo { from, to }), "name")
+        };
+        assert_eq!(
+            (to("id").as_str(), to("").as_str()),
+            ("int1 → id", "int1 → name")
+        );
+        let detail = |column: &str| Detail {
+            column: Some(column.into()),
+            within: 0.0,
+        };
+        let details = vec![detail("kind"), detail("owner")];
+        let same = |all| {
+            let details = details.clone();
+            source(&Linker::Same(Same { details, all }), "name")
+        };
+        assert_eq!(
+            (same(true).as_str(), same(false).as_str()),
+            ("kind and owner", "kind or owner")
+        );
+        assert_eq!(source(&Linker::Code("Rust".into()), "name"), "Rust imports");
     }
 }

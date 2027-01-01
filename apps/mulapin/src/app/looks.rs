@@ -17,6 +17,7 @@ use super::analyses::{Choices, Listed, Summary};
 use super::details;
 use super::files::FolderTool;
 use super::legend::Legend;
+use super::linkers;
 use super::searching::Searching;
 use super::switching::Resting;
 use super::tools::Pick;
@@ -725,6 +726,7 @@ fn axis_choice(
             _ => format!("{name}: {}", part.word()),
         }
     };
+    let links = linkers::sources(d);
     let reach = d.random_reach(i);
     let decimals = if reach < 10.0 { 1 } else { 0 };
     let random = format!("{:.decimals$} to {reach:.decimals$}", -reach);
@@ -732,7 +734,7 @@ fn axis_choice(
         None => from.map(|(short, _)| short.clone()).unwrap_or_default(),
         Some(Along::Flat) => "flat".into(),
         Some(Along::Random) => random.clone(),
-        Some(Along::Links) => "from links".into(),
+        Some(Along::Links) => links.clone(),
         Some(Along::Column { column, part, .. }) => title(column, part),
     };
     // Going by the column alone, since the scale has its own check tool.
@@ -754,10 +756,9 @@ fn axis_choice(
             if details::line(ui, is_random, "random", Some(random.clone()), widest) {
                 picked = Some(Along::Random);
             }
+            let by_links = now == Some(Along::Links);
             if !d.draw_links.is_empty()
-                && ui
-                    .selectable_label(now == Some(Along::Links), "from links")
-                    .clicked()
+                && details::line(ui, by_links, "links", Some(links.clone()), widest)
             {
                 picked = Some(Along::Links);
             }
@@ -782,11 +783,13 @@ fn axis_choice(
                 }
             }
         });
+    let by_links = format!("Linked nodes pull together. Links come from: {links}");
     let hint = match now {
         None => from.map(|(_, hint)| hint.as_str()),
         Some(Along::Random) => {
             Some("Places made up at random between these, to spread nodes out. They mean nothing.")
         }
+        Some(Along::Links) => Some(by_links.as_str()),
         Some(_) => None,
     };
     if let Some(hint) = hint {
