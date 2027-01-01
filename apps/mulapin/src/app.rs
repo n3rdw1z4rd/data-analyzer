@@ -535,8 +535,8 @@ impl App {
                 for (name, along) in ["axis x", "axis y", "axis z"].iter().zip(d.along) {
                     put(name, d.write_along(along));
                 }
-                put("spread", d.spread.to_string());
             }
+            put("spread", d.spread.to_string());
             if let Some(t) = &self.timeline {
                 put("time", d.network.columns[t.column].name.clone());
                 put("time at", t.at.to_string());

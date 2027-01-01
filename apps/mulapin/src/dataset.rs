@@ -479,6 +479,7 @@ impl Dataset {
         self.restore_point_columns();
         // Everything after this can go by the links.
         self.scale = Scale::read(&view).unwrap_or_default();
+        self.spread = view.get("spread").is_none_or(|v| v != "false");
         self.view = view;
         self.link_by_tools();
         let view = std::mem::take(&mut self.view);
@@ -488,7 +489,6 @@ impl Dataset {
                 self.place_on_globe();
             }
             Some("axes") => {
-                self.spread = view.get("spread").is_none_or(|v| v != "false");
                 let along = ["axis x", "axis y", "axis z"].map(|name| {
                     let text = view.get(name).map_or("flat", String::as_str);
                     self.read_along(text)
@@ -1155,7 +1155,7 @@ impl Dataset {
         self.arrangement = Arrangement::Random;
         self.along = [Along::Flat; 3];
         self.set_missing(vec![false; self.positions.len()]);
-        self.move_to(place::in_ball(self.positions.len(), 1));
+        self.move_to(place::in_ball(self.positions.len(), 1, self.spread));
     }
 
     /// Put the nodes on a globe by their coordinates, hiding any without.
@@ -1170,7 +1170,7 @@ impl Dataset {
         else {
             return false;
         };
-        let places = place::on_globe(lat, lon);
+        let places = place::on_globe(lat, lon, self.spread);
         self.arrangement = Arrangement::Globe;
         self.set_missing(places.missing);
         self.move_to(places.at);
@@ -1314,6 +1314,15 @@ impl Dataset {
         };
         place::spread(&mut places);
         places.at
+    }
+
+    /// How far nodes at random go either side of the middle, along x, y or z.
+    pub fn random_reach(&self, axis: usize) -> f32 {
+        let reach = match self.arrangement {
+            Arrangement::Axes => self.half_size(),
+            _ => place::ball_radius(self.network.names.len()),
+        };
+        reach * self.stretch()[axis]
     }
 
     /// How far axes go either side of the middle: more for more nodes.

@@ -108,10 +108,13 @@ impl App {
     pub(super) fn arrange_on_globe(&mut self) {
         let Some(d) = &mut self.dataset else { return };
         let from = d.positions.clone();
+        let was_globe = d.arrangement == Arrangement::Globe;
         if d.place_on_globe() {
             self.layout = None;
-            self.turn = None;
-            self.camera.face(d.center);
+            if !was_globe {
+                self.turn = None;
+                self.camera.face(d.center);
+            }
             self.start_moving(from);
         }
     }

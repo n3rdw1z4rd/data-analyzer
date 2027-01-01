@@ -481,7 +481,7 @@ and passes on others, and shows how many. The network changes as you build.
 | **Invert** | Passes on what didn't come in |
 | **Links from File**, **Link by ID or Name**, **Link by Similarity**, **Imports**, languages, **Changed Together** | [Make links](#make-links) between the nodes wired in, and pass all of them on |
 | **Appearance** | Gives the nodes that come in a [color and size](#color-and-size), and passes them all on. Takes any number of wires. |
-| **Layout** | Decides where nodes go: by links, by folder, on a globe or flat map, in layers, by orbit, along axes of your choice, or at random |
+| **Layout** | Decides where nodes go: by links, by folder, on a globe, in layers, by orbit, along axes of your choice, or at random |
 | **Timeline** | Which detail to [play through](#move-through-time), such as a date |
 | **Communities**, **Key Nodes**, **Anomalies**, **Dependencies** | Look for [patterns](#find-patterns) among the nodes wired in, and pass them all on |
 | **Result** | Fades or hides the rest, or gives the nodes a color. Also says how many links show, and whether nodes without links do. Takes any number of wires. |
@@ -640,17 +640,19 @@ In the node graph, choose **along axes** in the **Layout** tool. Each of x, y an
 - **from links**: linked nodes pull together
 - **flat**: every node is level
 - **random**: nodes are spread out, which means nothing but keeps them apart. The same nodes always go to the same
-  places.
+  places. Once chosen, it shows between which values they are, like `-27 to 27`.
 - **any column**, with its values marked along a line
 
 The axes meet at zero. If a column doesn't go that far, they meet at its end nearest to zero, and for dates and
 words, where it begins.
 
-Nodes on a globe, at random, or arranged in any other way have x, y and z too. Choose something for one of them,
-and nodes go along axes from then on.
+Nodes on a globe, at random, or arranged in any other way have x, y and z too. They show which details the places
+come from: on a globe, y is the latitude, and x and z take both longitude and latitude. Choose something else for one
+of them, and nodes go along axes from then on.
 
 You can mix them. With a date along x and the rest from links, clusters spread out along
-a timeline. For places on Earth, **on a globe** and **on a flat map** set all three at once.
+a timeline. For a flat map of places on Earth, choose longitude for x, latitude for y and **flat** for z.
+Distances then keep their proportions.
 
 - **Dates** can go by the hour, the day of the week or the month alone, to look for
   patterns that repeat.
@@ -659,7 +661,8 @@ a timeline. For places on Earth, **on a globe** and **on a flat map** set all th
   It's checked for you when a column needs it, and leaves out anything that isn't above 0.
 - **Nodes without a value** for one of the axes are hidden and counted.
 - **separate overlapping nodes** moves nodes at the same spot slightly, so you can see how many there
-  are. Uncheck it for exact places.
+  are. Uncheck it for exact places. It's there for **on a globe** too, and for **at random**, where it keeps nodes from
+  being right on top of each other.
 
 ### Make room between nodes
 

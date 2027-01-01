@@ -38,6 +38,20 @@ pub fn has_orbits(network: &Network) -> bool {
         .all(|name| numbers(network, name).is_some())
 }
 
+/// The columns that describe orbits, of those that a network has.
+pub fn columns(network: &Network) -> Vec<&'static str> {
+    let all = [
+        DISTANCE,
+        ANOMALY,
+        ECCENTRICITY,
+        INCLINATION,
+        NODE,
+        PERIAPSIS,
+    ];
+    let is_there = |name: &&str| numbers(network, name).is_some();
+    all.into_iter().filter(is_there).collect()
+}
+
 /// Put every node on its orbit around what its first link leads to, looking only at the
 /// first `directed` links. What orbits nothing is in the middle. `None` without
 /// [`has_orbits`].
